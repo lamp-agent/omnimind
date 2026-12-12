@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
     <meta name="referrer" content="no-referrer" />
-    <title>OmniMind · 全模态知识库</title>
+    <title data-en="OmniMind · Multimodal knowledge base">OmniMind · 全模态知识库</title>
     <link rel="icon" href="/static/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/static/app.css" />
     <script defer src="/static/app.js"></script>
@@ -104,10 +104,20 @@
       <symbol id="i-retry" viewBox="0 0 24 24">
         <path d="M4 10A8 8 0 0 1 18 6L20 9M20 4V9H15M20 14A8 8 0 0 1 6 18L4 15M4 20V15H9" />
       </symbol>
+      <symbol id="i-language" viewBox="0 0 24 24">
+        <path
+          d="M22 12A10 10 0 1 1 2 12 10 10 0 1 1 22 12Z M12 2C6.5 6 6.5 18 12 22 17.5 18 17.5 6 12 2Z M2.5 12H21.5"
+        />
+      </symbol>
+      <symbol id="i-review" viewBox="0 0 24 24">
+        <path
+          d="M2 7V4A2 2 0 0 1 4 2H7 M17 2H20A2 2 0 0 1 22 4V7 M22 17V20A2 2 0 0 1 20 22H17 M7 22H4A2 2 0 0 1 2 20V17 M4 12Q12 2 20 12Q12 22 4 12Z M14 12A2 2 0 1 1 10 12 2 2 0 1 1 14 12"
+        />
+      </symbol>
       <symbol id="i-spin" viewBox="0 0 24 24"><path d="M20 12A8 8 0 1 1 12 4" /></symbol>
     </svg>
     <div class="veil" id="veil" hidden></div>
-    <aside id="sidebar" aria-label="工作空间">
+    <aside id="sidebar" aria-label="工作空间" data-en-label="Workspace">
       <div class="brand">
         <img src="/static/logo.svg" width="31" height="31" alt="" />OmniMind
         <button
@@ -116,26 +126,30 @@
           data-icon="close"
           id="closeNav"
           aria-label="收起导航"
+          data-en-label="Close menu"
         ></button>
       </div>
       <nav id="nav">
-        <button id="explore" data-icon="search" aria-current="page">知识检索<kbd>/</kbd></button>
+        <button id="explore" data-icon="search" aria-current="page">
+          <span data-en="Search">知识检索</span><kbd>/</kbd>
+        </button>
         <button id="library" data-icon="pages">
-          文件管理<span id="fileCount" class="count"></span>
+          <span data-en="Files">文件管理</span><span id="fileCount" class="count"></span>
         </button>
       </nav>
       <div class="shelf-title">
-        <span>知识库</span>
+        <span data-en="Collections">知识库</span>
         <button
           class="icon"
           data-icon="plus"
           id="newShelf"
           aria-label="新建知识库"
+          data-en-label="New collection"
           title="新建知识库"
           hidden
         ></button>
       </div>
-      <nav id="shelves" aria-label="知识库列表"></nav>
+      <nav id="shelves" aria-label="知识库列表" data-en-label="Collections"></nav>
       <div class="sidebar-bottom">
         <button id="identity">
           <span class="workspace-icon" data-icon="stack"></span>
@@ -153,12 +167,23 @@
           id="menu"
           data-icon="menu"
           aria-label="展开导航"
+          data-en-label="Open menu"
           aria-controls="sidebar"
         ></button>
         <div class="crumbs">
           <span id="location">知识检索</span><span class="muted" data-icon="right"></span
           ><strong id="scope">全部知识库</strong>
         </div>
+        <button
+          class="button quiet"
+          id="language"
+          data-icon="language"
+          type="button"
+          title="Switch to English"
+          aria-label="Switch to English"
+        >
+          <span lang="en">EN</span>
+        </button>
         <a
           class="button quiet"
           id="docs"
@@ -167,30 +192,40 @@
           rel="noopener noreferrer"
           data-icon="api"
         >
-          API 文档<span data-icon="out"></span>
+          <span data-en="API docs">API 文档</span><span data-icon="out"></span>
         </a>
-        <button class="button dark" id="import" data-icon="upload" hidden>上传文件</button>
+        <button class="button dark" id="import" data-icon="upload" hidden>
+          <span data-en="Upload">上传文件</span>
+        </button>
       </header>
 
       <section class="stage" id="stage">
         <div id="searchView">
           <div class="intro">
             <div class="signal"><img src="/static/logo.svg" width="60" height="60" alt="" /></div>
-            <h1>搜索你的知识库</h1>
+            <h1 data-en="Search your knowledge base">搜索你的知识库</h1>
           </div>
-          <form id="search" class="composer" aria-label="知识检索">
+          <form id="search" class="composer" aria-label="知识检索" data-en-label="Knowledge search">
             <div id="attachment" hidden></div>
             <textarea
               id="query"
               aria-label="问题或搜索内容"
+              data-en-label="Question or search query"
               rows="2"
               maxlength="4096"
               placeholder="输入关键词，或拖入一张图片、一段音频或视频…"
             ></textarea>
             <div class="toolbar">
               <div class="switch">
-                <button type="button" id="find" data-icon="search" aria-pressed="true">检索</button>
-                <button type="button" id="ask" data-icon="sparks" aria-pressed="false">问答</button>
+                <button type="button" id="find" data-icon="search" aria-pressed="true">
+                  <span data-en="Search">检索</span>
+                </button>
+                <button type="button" id="ask" data-icon="sparks" aria-pressed="false">
+                  <span data-en="Ask">问答</span>
+                </button>
+                <button type="button" id="perceive" data-icon="review" aria-pressed="false" hidden>
+                  <span data-en="Review media">感知问答</span>
+                </button>
               </div>
               <span class="toolbar-divider"></span>
               <input id="media" type="file" hidden />
@@ -201,12 +236,13 @@
                 data-icon="attach"
                 title="添加查询文件"
                 aria-label="添加查询文件"
+                data-en-label="Attach query file"
               ></button>
               <div class="select" id="modeControl" data-icon="sliders">
-                <select id="mode" aria-label="检索策略">
-                  <option value="hybrid">混合检索</option>
-                  <option value="lexical">关键词检索</option>
-                  <option value="dense">向量检索</option>
+                <select id="mode" aria-label="检索策略" data-en-label="Search method">
+                  <option value="hybrid" data-en="Hybrid">混合检索</option>
+                  <option value="lexical" data-en="Keyword">关键词检索</option>
+                  <option value="dense" data-en="Vector">向量检索</option>
                 </select>
                 <span data-icon="down"></span>
               </div>
@@ -216,26 +252,42 @@
                 data-icon="up"
                 title="提交 (Enter)"
                 aria-label="提交"
+                data-en-label="Submit"
+                data-en-title="Submit (Enter)"
               ></button>
             </div>
+            <p id="mediaNotice" role="note" hidden>
+              <span
+                data-en="Submitting may send your question and original evidence (pages, images, video frames or audio clips) to the configured model."
+                >提交后，你的问题和原始证据（文档页、图片、视频帧或音频片段）可能会发送给配置的模型。</span
+              >
+            </p>
           </form>
           <div id="output" aria-live="polite"></div>
         </div>
         <section id="filesView" hidden>
           <div class="file-heading">
-            <h1>文件管理</h1>
-            <button id="refresh" class="button outline" data-icon="retry">刷新</button>
+            <h1 data-en="Files">文件管理</h1>
+            <button id="refresh" class="button outline" data-icon="retry">
+              <span data-en="Refresh">刷新</span>
+            </button>
           </div>
           <div id="stats"></div>
           <div class="list-toolbar">
             <div class="filter-text" data-icon="search">
-              <input type="search" id="filter" placeholder="筛选文件名、标签…" aria-label="筛选文件" />
+              <input
+                type="search"
+                id="filter"
+                placeholder="筛选文件名、标签…"
+                aria-label="筛选文件"
+                data-en-label="Filter files"
+              />
             </div>
             <div id="types"></div>
           </div>
           <div id="documents"></div>
         </section>
-        <noscript>请启用 JavaScript 使用知识库。</noscript>
+        <noscript>请启用 JavaScript 使用知识库。Enable JavaScript to use OmniMind.</noscript>
       </section>
     </main>
     <dialog id="modal" aria-labelledby="modalTitle"></dialog>

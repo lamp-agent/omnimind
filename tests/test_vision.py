@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -91,8 +92,12 @@ def test_real_two_way_knowledge_base_and_no_label_leaks(tmp_path, monkeypatch):
         path = tmp_path / f"private-{i}.jpg"
         Image.new("RGB", (64, 64), color).save(path)
         examples.append(vision.Example(i, path, (f"A {color} panel",) * 5))
+    fast = vision._batched(examples, vision.DIRECTIONS)
     for direction in vision.DIRECTIONS:
         scores = vision._evaluate(examples, tmp_path, direction)
+        assert {k: v for k, v in fast[direction].items() if not k.endswith("_seconds")} == {
+            k: v for k, v in scores.items() if not k.endswith("_seconds")
+        }
         assert scores["R@1"] == 1
         assert scores["gallery"] == (2 if direction == "text-to-image" else 10)
         assert scores["queries"] == (10 if direction == "text-to-image" else 2)
@@ -106,3 +111,90 @@ def test_reject_repeated_id_and_incomplete_gallery(tmp_path, monkeypatch):
     for direction, last in zip(vision.DIRECTIONS, (one, short), strict=True):
         with pytest.raises(ValueError, match="unique row"):
             vision._evaluate([one, last], tmp_path, direction)
+
+
+def test_dependency_reporting_does_not_require_a_gpu():
+    assert "torch" not in vision._dependencies("local")
+    neural = vision._dependencies("gemma")
+    assert all(neural.get(name) for name in ("torch", "torchvision", "transformers", "python"))
+
+
+def test_output_cannot_replace_cached_artifact(tmp_path, monkeypatch):
+    source = tmp_path / "sample.parquet"
+    source.write_bytes(b"source")
+    monkeypatch.setattr(vision, "_data_file", lambda root, download: source)
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_ANN", "exact")
+    with pytest.raises(SystemExit):
+        vision.main(["--output", str(source)])
+    assert source.read_bytes() == b"source"
+
+
+def test_batched_vectors_share_images_and_separate_caption_prompts(tmp_path, monkeypatch):
+    batches = []
+
+    class Probe:
+        name = "probe"
+        similarities = None
+
+        def encode(self, segments):
+            batches.append(segments)
+            return np.ones((len(segments), 1), dtype=np.float32)
+
+    monkeypatch.setattr(vision, "Encoder", Probe)
+    path = tmp_path / "one.png"
+    Image.new("RGB", (30, 24), "red").save(path)
+    vision._batched([vision.Example(0, path, ("description",) * 5)], vision.DIRECTIONS)
+    images, queries, docs = batches
+    assert len(images) == 1 and images[0].image.startswith(b"\xff\xd8")
+    assert not images[0].text
+    assert len(queries) == len(docs) == 5
+    assert all(q.meta["is_query"] is True for q in queries)
+    assert all(s.meta["is_query"] is False for s in docs)
+
+
+def test_batched_rank_combines_blocks_and_preserves_cutoff_and_ties():
+    gallery = np.zeros((1029, 2), dtype=np.float32)
+    gallery[1] = [0.4, 0]
+    gallery[2] = [0.000001, 0]
+    gallery[1024] = [1, 0]
+    gallery[1025] = [0.4, 0]
+    queries = np.array([[1, 0], [0, 1]], dtype=np.float32)
+    assert list(vision._rank_vectors(gallery, queries, None)) == [[1024, 1, 1025], []]
+
+
+def test_dense_replay_with_duplicate_payloads_and_roles():
+    from types import SimpleNamespace
+
+    from omnimind.types import Segment
+
+    cache = vision._ReplayEncoder(SimpleNamespace(name="probe", similarities=None))
+    doc = Segment(text="same")
+    query = Segment(text="same", meta={"is_query": True})
+    cache.remember([doc, query, doc], np.array([[1], [2], [3]]))
+    assert cache.encode([doc, doc, query]).ravel().tolist() == [1, 3, 2]
+    with pytest.raises(ValueError, match="unmatched"):
+        cache.encode([doc])
+
+
+def test_catalog_replay_checks_both_directions_and_fails_mismatch(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_ANN", "exact")
+    path = tmp_path / "red.png"
+    Image.new("RGB", (50, 40), "red").save(path)
+    examples = [vision.Example(0, path, ("red",) * 5)]
+    ok = vision._batched(examples, vision.DIRECTIONS, tmp_path)
+    assert all(item["catalog_replay_verified"] for item in ok.values())
+    monkeypatch.setattr(vision, "_rank_vectors", lambda _m, queries, _s: iter([[]] * len(queries)))
+    another = tmp_path / "other"
+    another.mkdir()
+    with pytest.raises(RuntimeError, match="disagrees"):
+        vision._batched(examples, vision.DIRECTIONS, another)
+
+
+def test_catalog_rounds_before_final_stable_sort():
+    low = np.float32(0.25)
+    high = np.nextafter(low, np.float32(1))
+    assert high > low and round(float(low), 7) == round(float(high), 7)
+    matrix = np.array([[low], [high]], dtype=np.float32)
+    assert list(vision._rank_vectors(matrix, np.ones((1, 1), dtype=np.float32), None)) == [[0, 1]]

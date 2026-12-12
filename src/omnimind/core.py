@@ -229,6 +229,29 @@ class KnowledgeBase(Catalog):
             who, query, media, collection, modalities, limit, mode, as_of, evidence_id
         )
 
+    def perceive(
+        self,
+        who: Principal,
+        query: str,
+        *,
+        collection: str | None = None,
+        limit: int = 4,
+        media: Path | None = None,
+        evidence_id: str | None = None,
+    ) -> dict:
+        """Re-open authorized media before answering with a configured multimodal model."""
+        from .perception import perceive
+
+        return perceive(
+            self,
+            who,
+            query,
+            collection=collection,
+            limit=limit,
+            media=media,
+            evidence_id=evidence_id,
+        )
+
     def answer(
         self, who: Principal, query: str, *, collection: str | None = None, limit: int = 6
     ) -> dict:

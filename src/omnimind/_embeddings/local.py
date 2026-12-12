@@ -380,6 +380,25 @@ def _balance_audio(rows: np.ndarray, queries: np.ndarray, dots: np.ndarray) -> N
 
 class LocalEncoder:
     name = "local-v2"
+    dimension = _DIM
+
+    @staticmethod
+    def tonal_agreement(rows: np.ndarray, queries: np.ndarray) -> np.ndarray:
+        """Trust pitch only for concentrated spectra and a sound-only probe."""
+        bands = slice(_AUDIO.start, _AUDIO.start + 192)
+
+        def select(matrix):
+            spectrum = _unit_rows(matrix[:, bands])
+            energy = np.partition(spectrum, -5, axis=1)[:, -5:] ** 2
+            return spectrum, np.clip((energy.sum(axis=1) - 0.55) / 0.20, 0, 1)
+
+        right, qweight = select(queries)
+        qweight[np.any(queries[:, _IMAGE], axis=1)] = 0
+        if not qweight.any():
+            return np.zeros((len(rows), len(queries)), dtype=np.float32)
+        left, weight = select(rows)
+        cosine = np.einsum("ij,kj->ik", left, right)
+        return np.clip((cosine - 0.8) / 0.15, 0, 1) * weight[:, None] * qweight
 
     @staticmethod
     def similarities(rows: np.ndarray, queries: np.ndarray) -> np.ndarray:

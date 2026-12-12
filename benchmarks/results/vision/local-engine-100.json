@@ -1,0 +1,62 @@
+{
+  "artifact_sha256": "f3bc4c3548ec1d9bb3c445c871cfcd3aca6003e3d4786e404fc9356b5215410d",
+  "dataset": "jxie/flickr8k",
+  "dependencies": {
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.10",
+    "scipy": "1.18.1"
+  },
+  "device": "cpu",
+  "images": 100,
+  "omnimind": "0.1.0",
+  "protocol": "flickr8k-retrieval-v1",
+  "retrieval": "KnowledgeBase.search / dense / exact / raw",
+  "revision": "56f58c967835f7c508d684f36bd7897cca9d7634",
+  "scores": {
+    "image-to-text": {
+      "MRR@10": 0.050623,
+      "R@1": 0.03,
+      "R@10": 0.12,
+      "R@5": 0.07,
+      "encoder": "local-v2",
+      "gallery": 500,
+      "hits": {
+        "1": 3,
+        "10": 12,
+        "5": 7
+      },
+      "nonempty": 100,
+      "queries": 100,
+      "relevant_per_query": 5,
+      "uniform_random_expectation": {
+        "R@1": 0.01,
+        "R@10": 0.09645,
+        "R@5": 0.049203
+      }
+    },
+    "text-to-image": {
+      "MRR@10": 0.025693,
+      "R@1": 0.008,
+      "R@10": 0.08,
+      "R@5": 0.048,
+      "encoder": "local-v2",
+      "gallery": 100,
+      "hits": {
+        "1": 4,
+        "10": 40,
+        "5": 24
+      },
+      "nonempty": 166,
+      "queries": 500,
+      "relevant_per_query": 1,
+      "uniform_random_expectation": {
+        "R@1": 0.01,
+        "R@10": 0.1,
+        "R@5": 0.05
+      }
+    }
+  },
+  "split": "test-smoke-100"
+}

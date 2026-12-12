@@ -55,7 +55,7 @@ for hit in kb.search(user, "project timeline", collection="talks"):
 
 - `meta.ocr` stores recognized lines. `meta.ocr_regions` preserves text, a model score, and `quad`, four normalized `[x, y]` corners in preview coordinates with the origin at the top left. A video's `time` value is in seconds on the source clock. Recognition scores below 0.60 are filtered out. Scores are model outputs, not independently calibrated probabilities.
 - `meta.transcript`, `meta.language` and `meta.utterances` keep the transcript and timing. Each utterance includes text, absolute start/end seconds and aligned words when available. The timestamp estimates can drift. Silence and voice activity filtering can remove quiet speech.
-- Within one input batch, contiguous video shots are transcribed jointly for up to 28 seconds to retain context around camera cuts. Each aligned word is assigned once using its midpoint. Displayed bounds are clipped to the selected shot. Audio-only windows may overlap deliberately, so concatenating all search hits will repeat some audio.
+- Within one input batch, contiguous shots or audio windows are transcribed jointly for up to 28 seconds to retain context across cuts. Each sample is decoded once within that group. Words are assigned by their midpoints, with bounds clipped to the relevant segment. Audio-only windows may overlap deliberately, so adjacent hits can share words.
 - `meta.caption` is generated text. Treat every enrichment as a search aid, and verify consequential answers against the cited source. In particular, a caption may omit or invent a detail, and a transcript cannot represent background sounds faithfully.
 - The segment keeps native text and adds nonduplicate recognition results. Identical frames within a batch share inference. The per-batch result cache ends at the file batch boundary. Call `Enricher.enrich` directly only with ordered segments from one file.
 - Missing requested model packages, invalid configuration, or a failing caption endpoint raise errors. Ingestion should report the failure instead of silently creating a partial index.
@@ -89,3 +89,36 @@ $env:OMNIMIND_ASR_LANGUAGE = "zh"
 在同一终端启动服务或执行导入。混合语种的资料可省略最后一项，让模型自动判断。文档扫描件和图像会保留文字坐标，视频可检索镜头字幕、页面文字和讲解词，录音与视频的发言都映射到文件时间轴。若只想识别每段视频的代表帧，设为 `OMNIMIND_OCR=1` 可减少计算量。修改配置后，需要重新导入对应资料。
 
 三种增强默认均关闭。可选的视觉描述需要本机兼容图像输入的服务，同时配置 `OMNIMIND_VLM_URL` 和 `OMNIMIND_VLM_MODEL`。描述、识别文字和词级时间戳都可能有误，请通过原始文件、页码或片段复核。
+
+## Public English speech diagnostic
+
+The [73-clip LibriSpeech validation excerpt](https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/tree/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean) contains a single speaker reading three chapters. Original corpus by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, [OpenSLR 12, CC BY 4.0](https://www.openslr.org/12/). The evaluator uses a temporary copy of the audio and publishes aggregate measurements only.
+
+Use the pinned Whisper tiny model above and run from the repository root.
+
+```sh
+python -m pip install -e ".[asr]" "duckdb>=1.2" "rapidfuzz>=3"
+hf download hf-internal-testing/librispeech_asr_dummy clean/validation-00000-of-00001.parquet --repo-type dataset --revision 5be91486e11a2d616f4ec5db8d3fd248585ac07a --local-dir ./work/speech
+python tests/test_enrich_librispeech.py --corpus ./work/speech/clean/validation-00000-of-00001.parquet --model ./work/whisper-tiny --independent
+python tests/test_enrich_librispeech.py --corpus ./work/speech/clean/validation-00000-of-00001.parquet --model ./work/whisper-tiny
+hf download Systran/faster-whisper-base.en --revision 3d3d5dee26484f91867d81cb899cfcf72b96be6c --local-dir ./work/whisper-base.en
+python tests/test_enrich_librispeech.py --corpus ./work/speech/clean/validation-00000-of-00001.parquet --model ./work/whisper-base.en
+```
+
+[The evaluator](../tests/test_enrich_librispeech.py) verifies the Parquet digest, indexes every FLAC under a numeric filename and keeps the human transcript out of the index. Each query takes the middle four words, or the entire shorter transcript, from that reference. Hit@K counts queries whose source file occurs in the first K segments. MRR@5 averages reciprocal rank, assigning zero to misses. The transcript word error rate (WER) is total edit distance divided by 1,150 reference words. Tokenization lowercases English letters and digits, retaining internal apostrophes. The scorer collapses exact overlaps of up to five words at segment boundaries, which can also collapse natural repetitions. Timing and that normalization differ from official LibriSpeech evaluations.
+
+CPU measurements on Windows with Python 3.12, faster-whisper 1.2.1, CTranslate2 4.9.2, four int8 threads, English forced, local-v2 embeddings and no reranker.
+
+| ASR model and context | WER | Search | Hit@1 | Hit@5 | MRR@5 |
+|---|---:|---|---:|---:|---:|
+| Tiny, independent windows | 14.09% | Lexical | 67/73 | 70/73 | 0.93425 |
+| Tiny, independent windows | 14.09% | Dense | 66/73 | 73/73 | 0.94452 |
+| Tiny, independent windows | 14.09% | Hybrid | 68/73 | 73/73 | 0.95822 |
+| Tiny, joint windows | 11.91% | Lexical | 67/73 | 70/73 | 0.93607 |
+| Tiny, joint windows | 11.91% | Dense | 66/73 | 72/73 | 0.94110 |
+| Tiny, joint windows | 11.91% | Hybrid | 68/73 | 72/73 | 0.95479 |
+| Base.en, joint windows | 9.74% | Lexical | 68/73 | 71/73 | 0.94795 |
+| Base.en, joint windows | 9.74% | Dense | 69/73 | 73/73 | 0.96621 |
+| Base.en, joint windows | 9.74% | Hybrid | 69/73 | 73/73 | 0.96621 |
+
+With Tiny, joint context reduced transcript errors from 162 to 137. Hybrid top-1 stayed the same and top-5 lost one source. This regression illustrates why recognition and retrieval need separate measures. Switching to the [English-only Base.en checkpoint](https://huggingface.co/Systran/faster-whisper-base.en) yielded 112 errors and recovered the top-5 miss. Dense and hybrid tied on the reported metrics. This is known-phrase lookup on a small development sample used during iteration. Results do not establish performance on spontaneous conversation, multilingual recordings, nonspeech audio or general knowledge questions.

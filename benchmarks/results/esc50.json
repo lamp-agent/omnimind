@@ -1,0 +1,117 @@
+{
+  "bootstrap_samples": 1000,
+  "candidates": 50,
+  "details": {
+    "all_queries": 400,
+    "fold": 1
+  },
+  "documents": 1600,
+  "fingerprint": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+  "index": {
+    "encoder": "local-v2",
+    "omnimind_seconds": 3.47,
+    "previously_indexed": 1600,
+    "segments": 1846
+  },
+  "k": 10,
+  "min_tiou": 0.5,
+  "paired_95pct": {
+    "hybrid - dense": {
+      "n": 400,
+      "ndcg@k": {
+        "delta": 0.0,
+        "high": 0.0,
+        "low": 0.0
+      },
+      "recall@k": {
+        "delta": 0.0,
+        "high": 0.0,
+        "low": 0.0
+      }
+    }
+  },
+  "protocol": 2,
+  "qa": {
+    "by_group": {},
+    "n": 0,
+    "overall": {}
+  },
+  "queries": 400,
+  "rank_unit": "document",
+  "retrieval": {
+    "dense": {
+      "by_group": {
+        "esc50": {
+          "all@k": 0.0,
+          "hit@1": 0.3,
+          "mean_ms": 68.098426,
+          "mrr@k": 0.393393,
+          "n": 400,
+          "ndcg@k": 0.213568,
+          "p50_ms": 64.62,
+          "p95_ms": 83.682,
+          "precision@k": 0.19675,
+          "recall@k": 0.061484
+        }
+      },
+      "n": 400,
+      "overall": {
+        "all@k": 0.0,
+        "hit@1": 0.3,
+        "mean_ms": 68.098426,
+        "mrr@k": 0.393393,
+        "ndcg@k": 0.213568,
+        "p50_ms": 64.62,
+        "p95_ms": 83.682,
+        "precision@k": 0.19675,
+        "recall@k": 0.061484
+      }
+    },
+    "hybrid": {
+      "by_group": {
+        "esc50": {
+          "all@k": 0.0,
+          "hit@1": 0.3,
+          "mean_ms": 66.255801,
+          "mrr@k": 0.393393,
+          "n": 400,
+          "ndcg@k": 0.213568,
+          "p50_ms": 65.082,
+          "p95_ms": 82.093,
+          "precision@k": 0.19675,
+          "recall@k": 0.061484
+        }
+      },
+      "n": 400,
+      "overall": {
+        "all@k": 0.0,
+        "hit@1": 0.3,
+        "mean_ms": 66.255801,
+        "mrr@k": 0.393393,
+        "ndcg@k": 0.213568,
+        "p50_ms": 65.082,
+        "p95_ms": 82.093,
+        "precision@k": 0.19675,
+        "recall@k": 0.061484
+      }
+    }
+  },
+  "seed": 42,
+  "suite": "esc50",
+  "system": {
+    "asr_configured": false,
+    "chat_configured": false,
+    "ocr_requested": false,
+    "omnimind": "0.1.0",
+    "os": "Windows",
+    "packages": {
+      "Pillow": "13.0.0",
+      "av": "19.1.0",
+      "numpy": "2.5.5",
+      "pypdfium2": "5.15.2"
+    },
+    "python": "3.12.10",
+    "reranker_configured": false,
+    "vlm_configured": false
+  }
+}

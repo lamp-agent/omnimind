@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.adapters import beir, esc50
+from benchmarks.adapters import beir, esc50, esc50_taxonomy
 from benchmarks.metrics import (
     Query,
     Target,
@@ -45,6 +45,10 @@ def test_temporal_judgement_requires_correct_document_and_interval():
     row = rank_scores(hits, (target,), 4, 0.5)
     assert row["mrr@k"] == 0.25 and row["tiou@1"] == 0
     assert row["best_tiou@k"] == 0.5
+    assert row["timed_document@1"] == row["within_3s@1"] == 0
+    assert "start_error_s" not in row
+    exact = rank_scores(hits[3:], (target,), 1, 0.5)
+    assert exact["within_3s@1"] == 1 and exact["start_error_s"] == 2
     assert rank_scores(hits, (target,), 4, 0.51)["recall@k"] == 0
 
 
@@ -103,7 +107,7 @@ def test_esc50_fold_separation(tmp_path: Path):
     (data / "meta").mkdir(parents=True)
     (data / "audio").mkdir()
     (data / "meta/esc50.csv").write_text(
-        "filename,fold,target\n1-4-A-2.wav,1,2\n2-6-A-2.wav,2,2\n3-7-A-0.wav,3,0\n"
+        "filename,fold,target,category\n1-4-A-2.wav,1,2,car_horn\n2-6-A-2.wav,2,2,car_horn\n3-7-A-0.wav,3,0,dog\n"
     )
     for name in ["1-4-A-2.wav", "2-6-A-2.wav", "3-7-A-0.wav"]:
         (data / "audio" / name).touch()
@@ -112,6 +116,10 @@ def test_esc50_fold_separation(tmp_path: Path):
     assert queries[0].targets == (Target(docs[0].key),)
     assert queries[0].media not in {doc.path for doc in docs}
     assert all("-" not in d.path.name for d in docs)
+    prompts = esc50_taxonomy(data, docs)
+    assert [q.text for q in prompts] == ["the sound of car horn", "the sound of dog"]
+    assert prompts[0].targets == queries[0].targets
+    assert not any(q.media for q in prompts)
 
 
 def test_synthetic_probes_are_disjoint_and_evidence_is_reachable(tmp_path: Path):
@@ -155,3 +163,60 @@ def test_tiou_never_rewards_a_static_picture():
     scores = rank_scores([{"doc": "poster"}], target, 5, 0.5)
     assert scores["hit@1"] == 1.0
     assert scores["tiou@1"] == scores["best_tiou@k"] == 0.0
+
+
+def test_replay_real_engine_caches_only_its_own_dataset(tmp_path: Path, monkeypatch):
+    import os
+
+    from benchmarks.metrics import Document
+
+    for name in os.environ.copy():
+        if name.startswith("OMNIMIND_"):
+            monkeypatch.delenv(name)
+    path = tmp_path / "opaque.txt"
+    path.write_text(
+        "Shoreline caretaker Daria is responsible for the south coast.", encoding="utf-8"
+    )
+    case = Query("q", "text", (Target("only"),), "shoreline caretaker")
+    opts = dict(
+        suite="test",
+        modes=["lexical", "dense", "hybrid"],
+        k=1,
+        threshold=0.5,
+        seed=10,
+        bootstrap=20,
+        qa=False,
+        trace=True,
+    )
+    target = tmp_path / "new-index"
+    first = run(target, [Document("only", path)], [case], **opts)
+    second = run(target, [Document("only", path)], [case], **opts)
+    assert first["fingerprint"] == second["fingerprint"]
+    assert first["index"]["previously_indexed"] == 0
+    assert second["index"]["previously_indexed"] == 1
+    assert first["retrieval"]["hybrid"]["overall"]["recall@k"] == 1
+    assert "Shoreline" not in json.dumps(second)
+    with pytest.raises(ValueError, match="Index mismatch"):
+        run(tmp_path, [Document("only", path)], [case], **opts)
+    path.write_text("A new file was substituted.", encoding="utf-8")
+    with pytest.raises(ValueError, match="Index mismatch"):
+        run(target, [Document("only", path)], [case], **opts)
+
+
+def test_quality_gate_rejects_cherry_picking_and_unmeasured_data():
+    from benchmarks.check import check
+
+    report = dict(
+        queries=5,
+        details={"all_queries": 5},
+        retrieval={"hybrid": {"n": 4, "overall": {"recall@k": 0.875, "p95_ms": 12}}},
+        qa={"overall": {"abstention": 1}},
+    )
+    assert not check(report, "hybrid", ["qa.abstention=1", "recall@k=0.875"], ["p95_ms=20"])
+    assert len(check(report, "hybrid", ["recall@k=.9"], ["p95_ms=11"])) == 2
+    with pytest.raises(ValueError, match="unmeasured"):
+        check(report, "hybrid", ["delta.recall@k=-0.01"], [])
+    with pytest.raises(ValueError, match="Non-finite"):
+        check(report, "hybrid", ["recall@k=nan"], [])
+    with pytest.raises(ValueError, match="complete"):
+        check({**report, "queries": 4}, "hybrid", ["recall@k=0.5"], [])

@@ -121,6 +121,9 @@ class GemmaEncoder:
         self._device = os.environ.get("OMNIMIND_GEMMA_DEVICE", "cpu")
         if not re.fullmatch(r"cpu|cuda(?::\d+)?|mps", self._device):
             raise ValueError("OMNIMIND_GEMMA_DEVICE must be cpu, cuda, cuda:N or mps")
+        self._batch_size = int(os.environ.get("OMNIMIND_GEMMA_BATCH_SIZE", "1"))
+        if not 1 <= self._batch_size <= 8:
+            raise ValueError("OMNIMIND_GEMMA_BATCH_SIZE must be between 1 and 8")
         self._model = None
 
     def _load(self) -> None:
@@ -168,20 +171,38 @@ class GemmaEncoder:
             self._load()
             with self._torch.inference_mode():
                 tokenizer = self._processor.tokenizer
-                pending: list[int] = []
+                text_rows: list[int] = []
+                image_rows: list[int] = []
                 for i, segment in enumerate(segments):
-                    if segment.image or segment.frames or segment.audio is not None:
+                    if segment.frames or segment.audio is not None:
                         result[i] = self._infer(_prepare(segment, tokenizer))[0]
+                    elif segment.image:
+                        image_rows.append(i)
                     else:
-                        pending.append(i)
-                # Bound padding overhead by grouping similarly sized text.
-                pending.sort(key=lambda i: len(segments[i].text))
-                while pending:
-                    n = 1 if len(segments[pending[-1]].text) > 512 else 4
-                    indices, pending = pending[-n:], pending[:-n]
-                    texts = [_prepare(segments[i], tokenizer)["text"] for i in indices]
-                    result[indices] = self._infer({"text": texts})
+                        text_rows.append(i)
+                self._encode_group(segments, text_rows, result, images=False)
+                self._encode_group(segments, image_rows, result, images=True)
         norms = np.linalg.norm(result, axis=1, keepdims=True)
         if not np.isfinite(norms).all() or (norms < 1e-12).any():
             raise RuntimeError("EmbeddingGemma 2 produced a non-finite or empty embedding")
         return result / norms
+
+    def _encode_group(self, segments, rows, result, *, images: bool) -> None:
+        """Batch compatible rows and restore their initial ordering."""
+        rows.sort(key=lambda i: len(segments[i].text.encode("utf-8")))
+        size = self._batch_size * (1 if images else 4)
+        while rows:
+            max_bytes = len(segments[rows[-1]].text.encode("utf-8"))
+            n = 1 if max_bytes > 512 else min(size, 4096 // (max_bytes + 64))
+            indices = rows[-n:]
+            del rows[-n:]
+            data = [_prepare(segments[i], self._processor.tokenizer) for i in indices]
+            if len(data) == 1:
+                result[indices] = self._infer(data[0])
+            else:
+                # Nested lists make one image per text explicit. A flat list
+                # can also mean multiple images within a single prompt.
+                batch = {"text": [entry["text"] for entry in data]}
+                if images:
+                    batch["images"] = [[entry["images"]] for entry in data]
+                result[indices] = self._infer(batch)

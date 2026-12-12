@@ -50,11 +50,12 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 
 | Method and path | Input and result |
 | --- | --- |
-| `GET /status` | Encoder, version, tenant, write permission and authorized counts |
+| `GET /status` | Encoder, version, tenant, write permission, authorized counts and `perception` configuration flag |
 | `GET /collections` | Per-collection file and evidence counts |
 | `GET /documents` | Current documents, optionally filtered by `?collection=` |
 | `POST /documents` | Multipart `file`, `collection`, optional `title`, `source` and comma-separated `tags`. Returns document metadata |
 | `GET /documents/{id}` | One revision and its hash |
+| `GET /documents/{id}/segments` | Ordered evidence in one revision. Use `?offset=0&limit=20` for pagination. Limit 1–100. |
 | `GET /documents/{id}/versions` | All revisions of that source, newest first |
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
@@ -63,7 +64,13 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
 | `GET /evidence/{id}/preview` | JPEG for visual evidence |
 | `GET /evidence/{id}/related` | Direct neighbors and shared entities. Optional `?limit=` |
+| `POST /perceive` | [Model review](perception.md) of selected original media. Required `query`, optional `evidence_id`, `collection` and `limit` (1–6) |
+| `POST /perceive/media` | Multipart `query`, `file`, optional `collection` and `limit` (1–6). Answer from similar indexed media. |
 | `POST /answer` | Text `query`, optional `collection` and `limit`. Returns `answer`, `grounded`, and `citations` |
+
+Each evidence result reports `is_current` and `retired_at`. A direct reference can point to a retired revision. A search with `as_of` selects the revision active at the requested time, while `is_current` always describes its present status.
+
+A file query is decoded from start to finish. For more than 32 segments, the system keeps the first and last and repeatedly removes interior points with the shortest combined adjacent intervals. The ranker uses the best match across the retained windows. This bounds the number of input embeddings. Short events between samples may be missed. Use a short clip for precise matching. Ingestion still indexes **all** extracted segments. To apply configured OCR, ASR or captions to query uploads, explicitly enable `OMNIMIND_ENRICH_QUERIES=1`. Configured remote parsers or encoders can receive query content.
 
 Use a stable `source` label. The same tenant, collection and source form one revision history. A missing title or source defaults to the uploaded basename, so include a distinct source when different files have the same name. Supplying a URL as a source only sets metadata.
 

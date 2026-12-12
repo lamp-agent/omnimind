@@ -69,6 +69,35 @@ Each process lazily creates one CPU session and serializes reranking calls. The 
 
 Measure effectiveness with and without the option on the **same** corpus, questions and first-stage configuration. See [evaluation](evaluation.md) for the retrieval harness. The second pass adds computation and cannot recover an item absent from the candidate window. Text truncation may also miss relevant material near the end of a long passage.
 
+## Reproduce a paired retrieval experiment
+
+Point `DATA` at a local SciFact directory in BEIR format and `MODEL` at the verified model directory. Use a new benchmark index and the same Python environment for both commands. Keep trace files local.
+
+```sh
+export OMNIMIND_ENCODER=local
+unset OMNIMIND_RERANK_MODEL
+python -m benchmarks --suite beir --data "$DATA" --k 10 --trace \
+  --index-dir work/scifact --modes hybrid --output work/base.json
+export OMNIMIND_RERANK_MODEL="$MODEL"
+export OMNIMIND_RERANK_THREADS=4
+python -m benchmarks --suite beir --data "$DATA" --k 10 --trace \
+  --index-dir work/scifact --modes hybrid --output work/reranked.json
+python -m benchmarks.compare work/reranked.json work/base.json
+```
+
+The harness requests 50 evidence hits, removes repeated documents and scores the first ten documents. Text reranking runs before the final evidence cutoff. A positive paired change on SciFact supports a claim about this text collection only. It cannot establish visual, audio or video retrieval quality.
+
+### Observed SciFact test split
+
+This paired run used 5,183 documents, 11,221 indexed segments and 300 scored queries. Both systems used the same local-v2 index. The comparison used Windows, Python 3.12.10, ONNX Runtime 1.32.0, tokenizers 0.23.3 and four inference threads. Timings reflect a shared development machine and include retrieval. Treat them as a cost signal, not a deployment target.
+
+| Configuration | Hit@1 | Recall@10 | MRR@10 | nDCG@10 | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hybrid | 0.563333 | 0.810667 | 0.644622 | 0.679253 | 92 ms | 132 ms |
+| [Hybrid + quantized mMiniLMv2](../benchmarks/results/scifact-reranked.json) | 0.606667 | 0.827111 | 0.682769 | 0.712150 | 1,927 ms | 4,885 ms |
+
+The [paired bootstrap](../benchmarks/results/scifact-reranked-vs-hybrid.json) used 1,000 resamples and seed 42. The nDCG@10 difference was +0.0329 (95% interval +0.0134 to +0.0534). Recall@10 changed by +0.0164 (−0.0050 to +0.0394), an interval that includes zero. Against the [BM25 reference](../benchmarks/results/scifact-reranked-vs-bm25.json), the nDCG@10 difference was +0.0724. Better ordering here came at a substantial latency cost. Reranking remains opt-in.
+
 ## 中文说明
 
 可选的本地交叉编码器把问题和候选段落放在一起评分。完成上面的模型下载与校验后，指定 `OMNIMIND_RERANK_MODEL` 并重新启动服务即可，无需重新入库。默认关闭。CPU 推理默认使用两个线程。

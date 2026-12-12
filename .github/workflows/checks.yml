@@ -37,7 +37,8 @@ jobs:
       - run: python -m ruff check src tests benchmarks integrations
       - run: python -m ruff format --check src tests benchmarks integrations
       - run: python -m pytest -q -rs
-      - run: python -m benchmarks --suite synthetic --output work/development.json
+      - run: python -m benchmarks --suite synthetic --trace --output work/development.json
+      - run: python -m benchmarks.check work/development.json --mode hybrid --min recall@k=0.95 --min ndcg@k=0.9 --min qa.supported_fact_match=0.875 --min qa.abstention=1
       - run: python -m benchmarks --suite transfer --output work/transfer.json
       - run: python -m build --wheel
       - uses: actions/upload-artifact@v4

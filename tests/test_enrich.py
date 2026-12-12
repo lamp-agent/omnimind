@@ -267,10 +267,11 @@ def test_overlapping_audio_is_not_decoded_twice(tmp_path, monkeypatch):
         assert np.all(samples[:16000] == 1)
         assert np.all(samples[16000:] == 2)
         words = [
-            SimpleNamespace(word="Use", start=0.0, end=0.65),
-            SimpleNamespace(word=" headphones", start=0.65, end=1.45),
+            SimpleNamespace(word="Use", start=0.0, end=0.6),
+            SimpleNamespace(word=" stereo", start=0.6, end=0.9),
+            SimpleNamespace(word=" headphones", start=0.9, end=1.45),
         ]
-        phrase = SimpleNamespace(text="Use headphones", start=0.0, end=1.45, words=words)
+        phrase = SimpleNamespace(text="Use stereo headphones", start=0.0, end=1.45, words=words)
         return iter([phrase]), SimpleNamespace(language="en")
 
     engine._listener = SimpleNamespace(transcribe=transcribe)
@@ -280,6 +281,6 @@ def test_overlapping_audio_is_not_decoded_twice(tmp_path, monkeypatch):
             Segment(modality="audio", start=1.5, end=2.5, audio=np.full(16000, 2)),
         ]
     )
-    assert [first.text, second.text] == ["Use", "headphones"]
-    assert first.meta["utterances"][0]["end"] == 1.75
-    assert second.meta["utterances"][0]["words"][0]["end"] == 2.45
+    assert [first.text, second.text] == ["Use stereo", "stereo headphones"]
+    assert first.meta["utterances"][0]["end"] == 2.0
+    assert second.meta["utterances"][0]["words"][-1]["end"] == 2.45

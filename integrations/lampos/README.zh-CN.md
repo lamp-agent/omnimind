@@ -9,11 +9,24 @@
 | `omnimind_search` | 提供 `query`、已有 `evidence_id` 或两者。可选 `collection`、`modalities` 和 `limit`，默认 5 条，最多 10 条 | 证据 ID、标题、版本、集合、模态、页码或时间段，以及最多 450 个字符的摘录 |
 | `omnimind_evidence` | `evidence_id` 和可选的 `offset` | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取 |
 
+每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
+
 两个工具只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
 先在测试环境准备一份合成手册，放入知识库租户 `helpdesk` 的 `published-manuals` 集合。为测试人员开一个单独会话。
+
+可以用仓库自带的参观手册核验。激活虚拟环境，在 OmniMind 项目根目录的独立开发终端执行以下命令。服务端与导入端要使用相同的 `OMNIMIND_HOME` 绝对路径和编码器。PowerShell 下前两行分别改为 `$env:OMNIMIND_HOME = Join-Path $PWD ".omnimind-lamp-demo"` 和 `$env:OMNIMIND_TENANT = "helpdesk"`。
+
+```sh
+export OMNIMIND_HOME="$PWD/.omnimind-lamp-demo"
+export OMNIMIND_TENANT=helpdesk
+omnimind ingest examples/library/field-guide.md -c published-manuals
+omnimind search "Tide sound exhibit" -c published-manuals
+```
+
+搜索结果应包含“二层北厅”。用 `omnimind status` 确认租户为 `helpdesk`。若已配置 `OMNIMIND_ACCESS_FILE`，命令行将按 `OMNIMIND_TOKEN` 对应的授权决定租户。此时请由具有该集合写入权限的导入进程执行入库。只读插件不需要这个令牌。
 
 将 [bridge.example.json](bridge.example.json) 复制到项目之外，如 `/etc/omnimind/lamp.json`。按实际身份设置 `grants`。每条规则精确匹配以下六项，未命中则拒绝。多位用户分别配置。
 
@@ -33,13 +46,13 @@
 1. 把 `origin` 设为外部 HTTPS 入口，末尾不带路径或斜杠。HTTP 限本机回环开发。反向代理只向 Runtime 开放两个 POST 路径 `/integrations/lampos/search` 和 `/integrations/lampos/evidence`。远程部署请设置 `OMNIMIND_ACCESS_FILE`，专供插件使用的实例可让它指向内容为 `{"tokens":[]}` 的文件以关闭普通数据 API。未配置时只接受本机回环访问。
 2. `jwks_file` 指向可信的 LampOS 服务**公钥**文件，使用相对路径时以配置文件目录为准。Runtime 公钥需要包含 `iss=spiffe://lamp/svc/runtime`、`kid`、`kty=OKP`、`crv=Ed25519` 和 base64url 编码的 `x`。签名私钥留在 LampOS。
 3. `OMNIMIND_LAMP_CONFIG` 指向步骤 1 保存的本地 JSON。用部署系统给 OmniMind 和 LampOS Runtime 注入同一个独立的 `OMNIMIND_LAMP_HMAC`，建议使用至少 32 个随机字节编码成的文本。业务应用密钥仅在业务后端管理。
-4. 按[主项目说明](../../README.md)启动 OmniMind，指向放有手册的知识库。配置、公钥或签名密钥变更后，重启所有服务实例。轮换签名公钥时，先让验证方同时信任旧公钥和新公钥。
+4. 按[主项目说明](../../README.md)启动 OmniMind，指向放有手册的知识库。更改 `grants` 后原子替换完整的授权文件。同一会话的下一次检索或展开会重新核对授权，已开始的请求沿用原授权快照。文件丢失或格式错误时，服务返回 503，直到恢复有效配置。修改外部入口地址、公钥或签名密钥后，需重启所有服务实例。轮换签名公钥时，先让验证方同时信任旧公钥和新公钥。
 
 接入层校验 HTTP 原始请求体的签名，以及与具体目标地址、工具、会话和 Agent 绑定的短时凭证。代理转发须保留原始正文和签名相关请求头。各主机保持时钟同步。
 
 ## 3. 安装扩展并发布业务调用
 
-先编辑 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，将两个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
+先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将两个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
 
 由业务后端通过 LampOS 的应用管理身份发送以下请求。沿用平台规定的应用与操作者身份请求头，正文直接发送扩展清单的完整 YAML。
 
@@ -78,11 +91,12 @@ go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 
 ### 业务验收
 
-从业务 Agent API 提问手册里的具体问题，检查工具是否被调用、引用的版本和页码是否正确。使用另一个未获授权的参与者重复测试，确认不能看到手册。查看安装清单只验证注册成功，远程服务是否正常仍需实际调用。
+从业务 Agent API 提问手册里的具体问题，检查工具是否被调用、证据 ID 和版本是否对应原文，有页码或时间段时一并确认。用示例手册可以提问“潮汐声音展在哪里？”，预期回答为“二层北厅”。使用另一个未获授权的参与者重复测试，确认不能看到手册。查看安装清单只验证注册成功，远程服务是否正常仍需实际调用。
 
 | 返回状态 | 核查内容 |
 | --- | --- |
 | 401 | Runtime 公钥、请求体签名、外部地址、时钟和工具名称 |
 | 403 | 应用、Agent、用户、实际参与者、知识集合的授权 |
-| 404 | 证据不存在，或当前身份无权读取 |
-| 413 / 422 | 请求体超过 16 KiB，或工具参数不符合约定 |
+| 413 | 请求体超过 16 KiB |
+| 422 | 工具参数无效，或证据无法读取。LampOS 可尝试更正输入。普通 REST API 仍使用 404 表示证据不可用。 |
+| 503 | 授权文件不可用、信任配置与启动时不一致，或模型处理不可用 |

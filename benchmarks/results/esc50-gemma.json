@@ -1,0 +1,75 @@
+{
+  "bootstrap_samples": 1000,
+  "candidates": 50,
+  "details": {
+    "all_queries": 400,
+    "fold": 1
+  },
+  "documents": 1600,
+  "fingerprint": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+  "index": {
+    "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+    "omnimind_seconds": 502.472,
+    "previously_indexed": 0,
+    "segments": 1846
+  },
+  "k": 10,
+  "min_tiou": 0.5,
+  "paired_95pct": {},
+  "protocol": 2,
+  "qa": {
+    "by_group": {},
+    "n": 0,
+    "overall": {}
+  },
+  "queries": 400,
+  "rank_unit": "document",
+  "retrieval": {
+    "hybrid": {
+      "by_group": {
+        "esc50": {
+          "all@k": 0.0,
+          "hit@1": 0.67,
+          "mean_ms": 329.399382,
+          "mrr@k": 0.764095,
+          "n": 400,
+          "ndcg@k": 0.587705,
+          "p50_ms": 294.567,
+          "p95_ms": 528.935,
+          "precision@k": 0.5605,
+          "recall@k": 0.175156
+        }
+      },
+      "n": 400,
+      "overall": {
+        "all@k": 0.0,
+        "hit@1": 0.67,
+        "mean_ms": 329.399382,
+        "mrr@k": 0.764095,
+        "ndcg@k": 0.587705,
+        "p50_ms": 294.567,
+        "p95_ms": 528.935,
+        "precision@k": 0.5605,
+        "recall@k": 0.175156
+      }
+    }
+  },
+  "seed": 42,
+  "suite": "esc50",
+  "system": {
+    "asr_configured": false,
+    "chat_configured": false,
+    "ocr_requested": false,
+    "omnimind": "0.1.0",
+    "os": "Windows",
+    "packages": {
+      "Pillow": "13.0.0",
+      "av": "19.1.0",
+      "numpy": "2.5.5",
+      "pypdfium2": "5.15.2"
+    },
+    "python": "3.13.12",
+    "reranker_configured": false,
+    "vlm_configured": false
+  }
+}

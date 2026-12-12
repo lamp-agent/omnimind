@@ -7,7 +7,6 @@ import os
 import threading
 from collections import OrderedDict
 from contextlib import closing
-from itertools import islice
 
 import numpy as np
 
@@ -29,6 +28,22 @@ def _score_block(block, queries, k, measure=None):
     scores = similarities.max(axis=1)
     best = np.argpartition(-scores, k - 1)[:k] if len(scores) > k else range(len(scores))
     return [(int(ids[i]), float(scores[i])) for i in best if scores[i] > 0.00001]
+
+
+def _sample_windows(stream, limit=32):
+    """Keep both ends and compact the closest interior windows in a single pass."""
+    if limit < 2:
+        raise ValueError("Need room for the start and end")
+    windows = []
+    for index, segment in enumerate(stream):
+        windows.append((index, segment))
+        if len(windows) > limit:
+            # Removing a point merges its two adjacent intervals. Minimize that gap.
+            drop = min(
+                range(1, len(windows) - 1), key=lambda i: windows[i + 1][0] - windows[i - 1][0]
+            )
+            windows.pop(drop)
+    return [segment for _, segment in windows]
 
 
 class Retriever:
@@ -111,13 +126,15 @@ class Retriever:
         rows = []
         if file is not None:
             with closing(media.extract(file)) as stream:
-                for _ in range(4):
-                    batch = list(islice(stream, 8))
-                    if not batch:
-                        break
-                    for segment in batch:
-                        segment.meta["is_query"] = True
-                    rows.append(self.kb.encode(batch))
+                sample = _sample_windows(stream)
+            for start in range(0, len(sample), 8):
+                batch = sample[start : start + 8]
+                if os.getenv("OMNIMIND_ENRICH_QUERIES") == "1":
+                    with self.kb._model:
+                        batch = self.kb.enricher.enrich(batch)
+                for segment in batch:
+                    segment.meta["is_query"] = True
+                rows.append(self.kb.encode(batch))
         elif evidence_id:
             filt, params = scope(who, as_of=as_of)
             row = db.execute(

@@ -1,8 +1,10 @@
 # OmniMind · 全模态知识库
 
-[English](README.md) · [LampOS 插件](integrations/lampos/README.zh-CN.md) · [MCP](docs/mcp.md) · [服务接口](docs/server.md)
+[English](README.md) · [LampOS 插件](integrations/lampos/README.zh-CN.md) · [MCP](docs/mcp.md) · [服务接口](docs/server.md) · [容器部署](docs/deployment.md) · [评测](docs/evaluation.md)
 
 OmniMind 可以把文字、文档、图片、录音和视频放进同一座知识库。你可以输入文字、拖入一段媒体，或从已找到的证据继续查相似内容。原件、页码、音视频时间段和历史版本都能回查。
+
+![OmniMind 中文工作台](docs/assets/home-zh.png)
 
 ## 在本机运行
 
@@ -19,7 +21,7 @@ python -m venv .venv
 .venv\Scripts\omnimind serve
 ~~~
 
-打开 [本地工作台](http://127.0.0.1:8765/)，可以自行上传资料、提问、查看证据。默认资料保存在当前工作目录的 `.omnimind` 下。需要让多个客户端共用同一个库时，请将 `OMNIMIND_HOME` 设置成相同的绝对路径。
+也可以使用 [Windows 启动脚本](docs/local.md)，选择本地模型和单独的资料目录。打开 [本地工作台](http://127.0.0.1:8765/)，可以自行上传资料、提问、查看证据。默认资料保存在当前工作目录的 `.omnimind` 下。需要让多个客户端共用同一个库时，请将 `OMNIMIND_HOME` 设置成相同的绝对路径。
 
 ## 选择检索方案
 
@@ -29,6 +31,8 @@ python -m venv .venv
 | 本机语义检索 | [EmbeddingGemma 2](docs/gemma.md)，可联合处理图像、声音和视频采样帧 |
 | 独立 GPU 推理服务 | [WeMM-Embedding-Omni](docs/embeddings.md)，配置官方 Transformers HTTP 接口 |
 | 搜录音内容或截图文字 | 开启 [ASR 或 OCR](docs/enrich.md)，保留时间和区域信息 |
+| 比对相同音轨或近似画面 | 使用 [gemma+signal](docs/embeddings.md)，为原始声学和画面特征单独计分 |
+| 直接核对原始画面和音频 | 显式启用[原始媒体复核](docs/perception.md)，将选定的证据发送给已配置的模型 |
 | 给 Agent 接入 | [MCP 六个只读工具](docs/mcp.md) 或 [LampOS 运行时扩展](integrations/lampos/README.zh-CN.md) |
 
 请在首次入库前选定编码器。切换模型需要新建索引。默认方案没有通用语义理解能力。问答从文字证据中提取答案，依赖视觉和声音细节的问题需要额外启用转写、OCR 或描述，也可接入[受约束的模型合成](docs/answers.md)。
@@ -38,6 +42,13 @@ python -m venv .venv
 同一租户和集合中，相同来源标识代表同一份资料。内容改变时发布新版本，默认只检索最新版。旧引用仍可打开。删除文件会删除该来源的全部版本。不同目录中同名文件应当指定不同的来源标识。
 
 默认仅供本机使用。联网部署前请配置访问授权，并合理隔离资料目录。原件和索引以明文落盘。手动配置的外部模型服务可能收到资料内容。详见[服务说明](docs/server.md)。
+
+## 已知效果与代价
+
+- 在 [SciFact 的 300 道测试题](docs/evaluation.md)中，本地 BM25 基线、混合检索、叠加 [ONNX 重排](docs/rerank.md)的 nDCG@10 分别为 0.640、0.679、0.712。开发过程中已查看测试结果。CPU 重排把单次查询的中位耗时从 92 毫秒提高到 1.93 秒。
+- [ESC-50](docs/evaluation.md) 第一折的 400 条声音查询，以另外 1,600 条声音为候选。首条返回同类声音的比例，默认轻量模式为 30%，EmbeddingGemma 2 为 67%。
+- [Flickr8k 图文双向检索](docs/vision.md)分别记录图库大小、查询数与成绩。切换图库规模后，成绩不能直接横向比较。
+- 在 7 万条合成向量上，[USearch 近似检索](docs/ann.md)与精确检索的前十条重合率为 97.8%。该数字只衡量索引近似程度。
 
 ## 如何验证
 

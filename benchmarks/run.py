@@ -120,6 +120,7 @@ def run(
     qa: bool,
     trace: bool,
     details: dict | None = None,
+    index_queries: list[Query] | None = None,
 ) -> dict:
     if not docs or not queries or not modes:
         raise ValueError("Missing documents, queries or modes")
@@ -142,6 +143,9 @@ def run(
         },
     }
     fingerprint = _fingerprint(docs, queries)
+    # ESC-50 text probes reuse the exact same unlabeled WAV index as sound probes.
+    # The comparison fingerprint still distinguishes the two retrieval tasks.
+    index_id = _fingerprint(docs, index_queries) if index_queries is not None else fingerprint
     rng = random.Random(seed)
     docs, queries = list(docs), list(queries)
     rng.shuffle(docs)
@@ -160,11 +164,11 @@ def run(
         started = time.perf_counter()
         marker = root / ".benchmark-index"
         if root.exists():
-            if not marker.is_file() or marker.read_text() != fingerprint:
+            if not marker.is_file() or marker.read_text() != index_id:
                 raise ValueError("Index mismatch. Choose an empty NEW benchmark path.")
         else:
             root.mkdir(parents=True, exist_ok=False)
-            marker.write_text(fingerprint)
+            marker.write_text(index_id)
         kb = KnowledgeBase(root)
         indexed = {r["source"]: r for r in kb.documents(principal, "benchmark")}
         if indexed.keys() - {d.path.name for d in docs}:

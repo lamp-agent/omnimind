@@ -48,7 +48,7 @@ def _remove(folder: Path) -> None:
 def _prune(folder: Path, epoch: int, *, reserve: int = 1) -> None:
     current = []
     for path in folder.iterdir():
-        if path.name.startswith(".build-"):
+        if re.fullmatch(r"\.build-[a-z0-9_]{8}", path.name):
             _remove(path)  # Under the singleton builder lock, so no builds are live.
         match = _SCOPE.fullmatch(path.name)
         if match and not path.is_symlink():
@@ -128,7 +128,9 @@ def _digest(path: Path, identity: tuple) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _read(path: Path, queries: np.ndarray, count: int, excluded: int = 0) -> list[int]:
+def _read(
+    path: Path, queries: np.ndarray, count: int, excluded: int, expansion: int | None
+) -> list[int]:
     from usearch.index import Index
 
     manifest = json.loads((path / "manifest.json").read_bytes())
@@ -137,7 +139,6 @@ def _read(path: Path, queries: np.ndarray, count: int, excluded: int = 0) -> lis
     checksums = manifest["shards"]
     if not isinstance(checksums, list) or not checksums:
         raise ValueError("Incomplete snapshot")
-    configured = os.getenv("OMNIMIND_ANN_EXPANSION")
     best: dict[int, float] = {}
     query = np.ascontiguousarray(queries, dtype=np.float32)
     for n, expected in enumerate(checksums):
@@ -157,7 +158,7 @@ def _read(path: Path, queries: np.ndarray, count: int, excluded: int = 0) -> lis
                     raise ValueError("Incompatible index")
                 # Higher-dimensional and larger shards need a wider frontier.
                 auto = max(1024, min(4096, len(index) * min(index.ndim, 256) // 4096))
-                breadth = int(configured) if configured else auto
+                breadth = expansion if expansion is not None else auto
                 index.expansion_search = min(8192, max(count, breadth))
                 result = index.search(
                     query, count=min(len(index), count + bool(excluded)), threads=1
@@ -201,6 +202,8 @@ def candidates(
     cache_bytes = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
     default_min = max(4096, 1 + cache_bytes // (4 * dim + 8))
     threshold = max(0, int(os.getenv("OMNIMIND_ANN_MIN_ROWS", str(default_min))))
+    configured = os.getenv("OMNIMIND_ANN_EXPANSION")
+    expansion = int(configured) if configured else None
     try:
         from usearch import __version__
     except ImportError as exc:
@@ -238,7 +241,7 @@ def candidates(
         return None
     if path.is_dir():
         try:
-            return _read(path, queries, count, excluded)
+            return _read(path, queries, count, excluded, expansion)
         except _TRANSIENT:
             _LOG.warning("Rebuilding unreadable ANN snapshot")
     if (
@@ -261,13 +264,13 @@ def candidates(
         with FileLock(str(folder / "build.lock"), timeout=0):
             if path.is_dir():
                 try:
-                    return _read(path, queries, count, excluded)
+                    return _read(path, queries, count, excluded, expansion)
                 except _TRANSIENT:
                     _remove(path)
             _prune(folder, epoch)
             if not _build(path, db, where, params, dim):
                 return []
-        return _read(path, queries, count, excluded)
+        return _read(path, queries, count, excluded, expansion)
     except Timeout:
         return None
     except _TRANSIENT:

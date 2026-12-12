@@ -18,6 +18,7 @@ On Linux or macOS run:
 
 ```sh
 export OMNIMIND_ENCODER=gemma
+export OMNIMIND_HOME="$PWD/.omnimind-gemma"
 export OMNIMIND_GEMMA_PATH="$PWD/../models/embeddinggemma-2"
 export OMNIMIND_GEMMA_DEVICE=cpu
 export HF_HUB_OFFLINE=1
@@ -29,6 +30,7 @@ On Windows PowerShell use:
 
 ```powershell
 $env:OMNIMIND_ENCODER = "gemma"
+$env:OMNIMIND_HOME = ".omnimind-gemma"
 $env:OMNIMIND_GEMMA_PATH = (Resolve-Path "../models/embeddinggemma-2").Path
 $env:OMNIMIND_GEMMA_DEVICE = "cpu"
 $env:HF_HUB_OFFLINE = "1"
@@ -44,9 +46,15 @@ Set `OMNIMIND_GEMMA_DEVICE=cuda` or `cuda:0` for a CUDA-enabled PyTorch installa
 
 - The encoder uses the upstream [task instructions](https://huggingface.co/google/embeddinggemma-2#1-task-specific-prompts) for search and document text, including English and non-English input. Raw media is accepted without a prefix. Captions, extracted page text and transcripts can accompany raw inputs.
 - For a video window the processor receives the time-ordered RGB frames and synchronized mono 16 kHz waveform together. A still frame is used when a segment has no frame sequence. Silent video and standalone audio are valid inputs. The index keeps one vector per window. It does not encode an entire movie into one point.
-- Each contextual token is projected to 768 dimensions. Mean pooling over non-padding tokens, including any prompt, is followed by L2 normalization. The export is contiguous float32. Text-only inputs can be batched. Media windows are evaluated individually to bound peak memory.
+- Each contextual token is projected to 768 dimensions. Mean pooling over non-padding tokens, including any prompt, is followed by L2 normalization. The export is contiguous float32. Text-only inputs can be batched. Images are evaluated individually by default. To improve throughput on a GPU, set `OMNIMIND_GEMMA_BATCH_SIZE=4` for up to four images or sixteen short texts per forward call. The range is 1–8. Long inputs, audio and video windows remain individual to bound peak memory. Numeric differences from padding and reduced precision can affect near-ties.
 - Inputs are bounded to 32 pre-sampled video frames, 30 seconds of mono audio, and up to 2,048 text tokens per window. Longer media must be segmented. Text beyond the token budget is omitted from the dense representation. The source and lexical search remain separate. Placeholder strings written in documents are treated as literal text.
 - The real checkpoint test is opt-in through `OMNIMIND_GEMMA_TEST_PATH`. It exercises image retrieval with a text query, Chinese semantic search, standalone sound, video with and without an audio track, and non-padding pooling. It validates that inference runs. Use the benchmark suite to measure ranking on a larger corpus.
+
+## Comparing retrieval quality
+
+Run the [four-modality development suite and ESC-50 protocol](evaluation.md) with the same model directory and explicit dtype to reproduce a comparison. The [Flickr8k protocol](vision.md) compares a text query with photos and a photo query with captions. Record the model revision, device, dtype, batch size and split. Scores on the 100-photo smoke subset and the entire collection use different candidate sets.
+
+For a local diagnosis, keep the semantic run under `OMNIMIND_ENCODER=gemma` and use a different index for `gemma+signal`. The latter adds an independent visual and acoustic similarity channel. This is useful when you seek an excerpt of a known recording or video. A similar sound and a matching phrase can be different retrieval tasks.
 
 ## 中文说明
 

@@ -2,15 +2,19 @@
 
 **Search a page, a sound or a moment. Give your agent the evidence.**
 
-[简体中文](README.zh-CN.md) · [LampOS](integrations/lampos/README.md) · [MCP](docs/mcp.md) · [API](docs/server.md) · [Experiments](benchmarks/)
+[![Verify](https://github.com/lamp-agent/omnimind/actions/workflows/checks.yml/badge.svg)](https://github.com/lamp-agent/omnimind/actions/workflows/checks.yml)
+
+[简体中文](README.zh-CN.md) · [LampOS](integrations/lampos/README.md) · [MCP](docs/mcp.md) · [API](docs/server.md) · [Evaluation](docs/evaluation.md) · [Docker](docs/deployment.md)
 
 OmniMind is a self-hosted knowledge base for documents, images, audio and video. It keeps the original file and maps search results to immutable evidence IDs, ordered passages, PDF pages and time ranges. You can open a result, follow shared references, or use the evidence itself as a new query.
 
 It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
 
+![The bilingual local knowledge workspace](docs/assets/home-en.png)
+
 ## Try it locally
 
-Use Python 3.11 or later and a recent SQLite build with FTS5. From a clean checkout:
+Use Python 3.11 or later and a recent SQLite build with FTS5. On Windows, you can use the [local launcher](docs/local.md). Run the following commands in a clean checkout.
 
 ~~~sh
 git clone https://github.com/lamp-agent/omnimind.git
@@ -34,7 +38,7 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 1. [Extract](docs/media.md) bounded passages, pages, shots and synchronized waveforms. Optional [OCR, transcription and captions](docs/enrich.md) add a searchable text path.
 2. Encode each segment and commit a version, evidence coordinates, links and the sparse and dense indexes together. Duplicate ingestion of an unchanged source is idempotent.
 3. Search by text, file or evidence ID. The hybrid ranker combines FTS5, embedding similarity and query coverage. A hit can link to neighboring passages and other sources mentioning the same explicit identifier.
-4. [Answer](docs/answers.md) with local extracts or optional model synthesis. Evidence locators come from the catalog. The workspace can seek to a timestamp and show previous revisions.
+4. [Answer](docs/answers.md) with local extracts or optional model synthesis. Enable [original media review](docs/perception.md) to send selected frames, pixels or audio to a configured model. Evidence locators come from the catalog. The workspace can seek to a timestamp and show previous revisions.
 5. Share selected collections through the [read-only MCP tools](docs/mcp.md) or [LampOS runtime extension](integrations/lampos/README.md). Both use the same engine.
 
 ## Modes and boundaries
@@ -48,6 +52,15 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 | Multiple users | Configure `OMNIMIND_ACCESS_FILE` and named grants **before** making a network bind. Start with [the deployment notes](docs/server.md). |
 
 This is a single-node research system. Raw originals and derived data live on disk. Treat local filesystem access as administrative. Model endpoints you enable can receive private user data. Keep the default loopback listener private. The default search path scans authorized vectors in bounded blocks. Large installations should measure ingestion throughput, memory and query quality on their own data.
+
+## Measurements
+
+| Task | Observed result | How to interpret it |
+| --- | --- | --- |
+| [SciFact](docs/evaluation.md), 300 test questions, 5,183 documents | nDCG@10 of 0.640 for our BM25 baseline, 0.679 for local hybrid and **0.712** with the [ONNX reranker](docs/rerank.md) | We consulted the test set during development. Reranking increased median latency from 92 ms to 1.93 s on our CPU. |
+| [ESC-50](docs/evaluation.md), 400 sounds against 1,600 | First result in the right class for **67%** with Gemma and 30% with local features | Fold 1 queries. This is audio retrieval, with 32 relevant sounds per query. |
+| [Flickr8k](docs/vision.md), bidirectional retrieval | [Measurements and model configurations](benchmarks/results/vision/) | Gallery size changes the difficulty. Compare only runs with the same candidate pool. |
+| [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
 
 ## Reproduce the evaluation
 

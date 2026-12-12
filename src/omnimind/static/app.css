@@ -537,6 +537,35 @@ main {
   width: 16px;
   height: 16px;
 }
+#mediaNotice {
+  margin: 13px 5px 0;
+  padding: 11px 2px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.6;
+  color: #77501d;
+}
+@media (max-width: 640px) {
+  .with-perception .toolbar {
+    flex-wrap: wrap;
+  }
+  .with-perception .switch {
+    width: 100%;
+    margin-bottom: 5px;
+  }
+  .with-perception .switch button {
+    flex: 1 1 auto;
+    padding-inline: 4px;
+  }
+  .with-perception .toolbar-divider {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .with-perception .switch button svg {
+    display: none;
+  }
+}
 .toolbar-divider {
   height: 17px;
   width: 1px;
@@ -615,6 +644,55 @@ main {
   border-radius: 12px;
   background: #e0f4ee;
   color: var(--teal);
+}
+#language {
+  min-width: 56px;
+  gap: 6px;
+  padding-inline: 8px;
+}
+#language svg {
+  width: 16px;
+}
+html:lang(en) .intro h1 {
+  letter-spacing: -0.9px;
+}
+html:lang(en) .file-count {
+  width: 112px;
+}
+@media (max-width: 600px) {
+  #language {
+    min-width: 42px;
+  }
+  #language svg {
+    display: none;
+  }
+  html:lang(en) .intro h1 {
+    font-size: clamp(19px, 6vw, 25px);
+  }
+  html:lang(en) .switch button {
+    padding-inline: 6px;
+  }
+  html:lang(en) .result-info {
+    gap: 6px;
+  }
+  html:lang(en) .result-info .muted:before {
+    margin-right: 6px;
+  }
+  html:lang(en) .actions {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 380px) {
+  .list-heading {
+    flex-wrap: wrap;
+  }
+  #language {
+    min-width: 33px;
+    padding-inline: 4px;
+  }
+  .crumbs {
+    font-size: 12px;
+  }
 }
 .cloud svg {
   width: 21px;

@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 _STATIC = Path(__file__).with_name("static")
 _PUBLIC = {"/api/docs", "/api/docs.css", "/api/openapi.json"}
-_UPLOADS = {"/api/documents", "/api/search/media"}
+_UPLOADS = {"/api/documents", "/api/search/media", "/api/perceive/media"}
 _TEXT_LIMIT = 64 * 1024
 _CSP = (
     "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
@@ -168,6 +168,11 @@ class Question(BaseModel):
     limit: Limit = 6
 
 
+class Review(Question):
+    evidence_id: str | None = Field(default=None, min_length=1, max_length=128)
+    limit: int = Field(default=4, ge=1, le=6)
+
+
 class Search(Question):
     query: str = Field(default="", max_length=4096)
     evidence_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -187,6 +192,7 @@ class Search(Question):
 
 class Status(BaseModel):
     version: str
+    perception: bool
     encoder: str
     tenant: str
     write: bool
@@ -315,8 +321,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
 
     @api.get("/status", response_model=Status)
     def status(who: Who):
+        from .perception import is_configured
+
         return {
             "version": __version__,
+            "perception": is_configured(),
             "encoder": kb.encoder.name,
             "tenant": who.tenant,
             "write": who.write,
@@ -451,6 +460,26 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     @api.post("/answer", response_model=Answer)
     def answer(who: Who, body: Question):
         return kb.answer(who, **body.model_dump())
+
+    @api.post("/perceive", response_model=Answer)
+    def perceive(who: Who, body: Review):
+        """Revisit evidence using a configured vision or audio model. Optionally pin one ID."""
+        return kb.perceive(who, **body.model_dump())
+
+    @api.post("/perceive/media", response_model=Answer)
+    def perceive_media(
+        who: Who,
+        file: UploadFile,
+        query: Annotated[str, Form(min_length=1, max_length=4096)],
+        collection: Annotated[str | None, Form(min_length=1, max_length=80)] = None,
+        limit: Annotated[int, Form(ge=1, le=6)] = 4,
+        evidence_id: Annotated[str | None, Form(include_in_schema=False)] = None,
+    ):
+        """Find similar sources using an upload and answer from those indexed sources."""
+        if evidence_id is not None:
+            raise HTTPException(422, "To select evidence by ID, send JSON to /api/perceive")
+        with _stage(file, max_bytes) as (path, _label):
+            return kb.perceive(who, query, collection=collection, limit=limit, media=path)
 
     app.include_router(api)
     if os.getenv("OMNIMIND_LAMP_CONFIG"):

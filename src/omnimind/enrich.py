@@ -262,10 +262,8 @@ class Enricher:
         end = start + len(wave) / 16000
         if group[-1].end is not None:
             end = min(end, group[-1].end)
-        boundaries = [
-            round((group[i - 1].end + group[i].start) / 2, 3) for i in range(1, len(group))
-        ]
-        edges = [round(start, 3), *boundaries, round(end, 3)]
+        starts = [round(s.start or 0.0, 3) for s in group]
+        stops = [round(s.end if s.end is not None else end, 3) for s in group]
 
         def absolute(t: float) -> float:
             return float(round(min(end, start + max(0.0, t)), 3))
@@ -275,18 +273,21 @@ class Enricher:
             left, right = absolute(rec.start), absolute(rec.end)
             if not rec.text.strip() or right <= left:
                 continue
-            # Every word belongs to one shot. Preserve the original spacing of
-            # word tokens when cutting across languages and punctuation.
+            # Keep a word in each window that contains its midpoint. Contiguous
+            # shots get one copy. Overlapping windows retain boundary context.
             pieces: dict[int, list[tuple[str, float, float]]] = {}
             for word in rec.words or ():
                 a = max(left, min(right, absolute(word.start)))
                 b = max(a, min(right, absolute(word.end)))
-                idx = bisect_right(boundaries, (a + b) / 2)
-                pieces.setdefault(idx, []).append((word.word, a, b))
+                middle = (a + b) / 2
+                for idx in range(
+                    min(len(group) - 1, bisect_right(stops, middle)), bisect_right(starts, middle)
+                ):
+                    pieces.setdefault(idx, []).append((word.word, a, b))
             if not pieces:
-                pieces[bisect_right(boundaries, (left + right) / 2)] = []
+                pieces[bisect_right(starts, (left + right) / 2) - 1] = []
             for idx, tokens in pieces.items():
-                lower, upper = edges[idx : idx + 2]
+                lower, upper = starts[idx], stops[idx]
                 text = rec.text if len(pieces) == 1 else "".join(t[0] for t in tokens)
                 if not text.strip():
                     continue

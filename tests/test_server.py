@@ -174,6 +174,10 @@ async def test_authenticated_knowledge_roundtrip(tmp_path, monkeypatch):
         path = docs + "/" + upload.json()["id"]
         assert (await client.get(path)).json() == upload.json()
         assert len((await client.get(path + "/versions")).json()) == 1
+        segments = path + "/segments"
+        assert (await client.get(segments, params={"limit": 1})).json()[0]["pos"] == 0
+        assert (await client.get(segments, params={"offset": 1})).json() == []
+        assert (await client.get(segments, params={"offset": -1})).status_code == 422
         assert (await client.head(path + "/content")).status_code == 200
         chunk = await client.get(path + "/content", headers={"Range": "bytes=2-5"})
         assert chunk.status_code == 206 and chunk.content == original[2:6]
@@ -217,7 +221,15 @@ async def test_authenticated_knowledge_roundtrip(tmp_path, monkeypatch):
         assert (await client.get(path + "/content")).content == original
 
         client.headers["authorization"] = "Bearer other"
-        for route in (path, path + "/versions", path + "/content", eid, eid + "/related", thumb):
+        for route in (
+            path,
+            path + "/versions",
+            path + "/content",
+            segments,
+            eid,
+            eid + "/related",
+            thumb,
+        ):
             assert (await client.get(route)).status_code == 404
         assert (await client.get("/api/collections")).json() == []
         assert (await client.post("/api/search", json=query)).json() == []
@@ -227,6 +239,90 @@ async def test_authenticated_knowledge_roundtrip(tmp_path, monkeypatch):
         assert (await client.delete(path)).status_code == 204
         assert (await client.get(docs + "/" + later.json()["id"])).status_code == 404
         assert (await client.get(path)).status_code == 404
+
+
+async def test_perception_http_scope_upload_and_evidence(tmp_path, monkeypatch):
+    """Use real storage, media extraction and search. Stub only the model transport."""
+    import base64
+    import io
+    import os
+
+    from PIL import Image
+
+    from omnimind import perception
+    from omnimind.core import KnowledgeBase
+
+    for name in list(os.environ):
+        if name.startswith(("OMNIMIND_PERCEPTION_", "OMNIMIND_ASR_", "OMNIMIND_VLM_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_OCR", "0")
+    monkeypatch.setenv("OMNIMIND_MAX_UPLOAD_MB", "1")
+    grants = [
+        grant("acme", "owner", write=True),
+        grant("acme", "read", write=False),
+        grant("other", "other", write=False),
+    ]
+    acl = tmp_path / "readers.json"
+    acl.write_text(json.dumps({"tokens": grants}))
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(acl))
+    received = []
+
+    def reply(cfg, content):
+        received.append(content)
+        return json.dumps({"claims": [{"refs": ["m1"], "text": "A blue panel."}]})
+
+    monkeypatch.setattr(perception, "_post", reply)
+
+    def picture(color):
+        buf = io.BytesIO()
+        Image.new("RGB", (180, 140), color).save(buf, format="PNG")
+        return {"file": ("upload.png", buf.getvalue(), "image/png")}
+
+    async with _client(KnowledgeBase(tmp_path / "reviews")) as client:
+        review = "/api/perceive"
+        probe = review + "/media"
+        ask = {"query": "Blue panel?", "collection": "demo", "limit": 1}
+        assert (await client.post(review, json=ask)).status_code == 401
+        assert (await client.post(probe)).status_code == 401
+        client.headers["authorization"] = "Bearer owner"
+        doc = await client.post(
+            "/api/documents", data={"collection": "demo"}, files=picture("blue")
+        )
+        segments = f"/api/documents/{doc.json()['id']}/segments"
+        eid = (await client.get(segments)).json()[0]["id"]
+        pin = {**ask, "evidence_id": eid}
+        client.headers["authorization"] = "Bearer read"
+        assert (await client.post(review, json=pin)).status_code == 503
+        monkeypatch.setenv("OMNIMIND_PERCEPTION_URL", "http://127.0.0.1/v1/chat/completions")
+        monkeypatch.setenv("OMNIMIND_PERCEPTION_MODEL", "fixture")
+        monkeypatch.setenv("OMNIMIND_PERCEPTION_INPUTS", "image")
+        assert (await client.post(review, json={**pin, "limit": 7})).status_code == 422
+        assert (await client.post(review, json={**pin, "collection": "else"})).status_code == 403
+        oversize = {"file": ("oversize.png", b"x" * ((1 << 20) + 1))}
+        assert (await client.post(probe, data=ask, files=oversize)).status_code == 413
+        assert (await client.post(probe, files=picture("red"))).status_code == 422
+        client.headers["authorization"] = "Bearer other"
+        assert (await client.post(review, json=pin)).status_code == 404
+        absent = await client.post(probe, data=ask, files=picture("red"))
+        assert absent.json()["grounded"] is False and not received
+        client.headers["authorization"] = "Bearer read"
+        for response in (
+            await client.post(review, json=pin),
+            await client.post(probe, data=ask, files=picture("red")),
+        ):
+            assert response.status_code == 200, response.text
+            result = response.json()
+            assert result["grounded"] and result["answer"] == "A blue panel. [1]"
+            assert result["citations"][0]["id"] == eid
+            [reviewed] = result["citations"][0]["meta"]["reviewed"]
+            assert reviewed["kind"] == "image" and reviewed["page"] is None
+        assert len(received) == 2
+        for content in received:
+            encoded = content[-1]["image_url"]["url"].split(",", 1)[1]
+            with Image.open(io.BytesIO(base64.b64decode(encoded))) as frame:
+                assert frame.getpixel((5, 5))[2] > 245
+        assert (await client.get("/api/status")).json()["documents"] == 1
 
 
 async def test_timed_evidence_and_media_query(tmp_path, monkeypatch):

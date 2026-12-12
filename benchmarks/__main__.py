@@ -8,7 +8,7 @@ import random
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .adapters import beir, esc50
+from .adapters import beir, esc50, esc50_taxonomy
 from .run import run
 
 
@@ -42,6 +42,11 @@ def main() -> None:
     parser.add_argument("--data", type=Path, help="Local BEIR or ESC-50 dataset root")
     parser.add_argument("--split", default="test")
     parser.add_argument("--fold", type=int, choices=range(1, 6), default=1)
+    parser.add_argument(
+        "--text-to-audio",
+        action="store_true",
+        help="ESC-50 class prompts instead of waveform queries",
+    )
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--min-tiou", default=0.5, type=float)
     parser.add_argument("--seed", type=int, default=42)
@@ -59,11 +64,14 @@ def main() -> None:
     args = parser.parse_args()
     if args.suite in {"beir", "esc50"} and not args.data:
         parser.error("--data required for external suite")
+    if args.text_to_audio and args.suite != "esc50":
+        parser.error("--text-to-audio requires --suite esc50")
     if args.max_queries is not None and args.max_queries < 1:
         parser.error("--max-queries must be positive")
     with TemporaryDirectory(prefix="omnimind-eval-") as tmp:
         root = Path(tmp)
         details = {}
+        index_queries = None
         if args.suite == "synthetic":
             from .synthetic import synthetic
 
@@ -78,6 +86,10 @@ def main() -> None:
         else:
             docs, queries = esc50(args.data, root, args.fold)
             details.update(fold=args.fold)
+            if args.text_to_audio:
+                index_queries = queries
+                queries = esc50_taxonomy(args.data, docs)
+                details.update(task="text_to_audio", prompt="the sound of {category}")
         details["all_queries"] = len(queries)
         if args.max_queries and args.max_queries < len(queries):
             queries = random.Random(args.seed).sample(queries, args.max_queries)
@@ -97,6 +109,7 @@ def main() -> None:
             qa=not args.no_qa,
             trace=args.trace,
             details=details,
+            index_queries=index_queries,
         )
     print(summary(report))
     if args.output:

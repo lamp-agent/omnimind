@@ -133,6 +133,44 @@ def test_query_scoped_cosine_does_not_penalize_an_extra_soundtrack():
     assert np.max(similarities[1]) < 0.5
 
 
+def test_acoustic_comparison_is_local_to_waveform_pairs():
+    rng = np.random.default_rng(167)
+    t = np.arange(32000) / 16000
+    wave = rng.normal(size=len(t)) * (0.1 + 0.08 * np.cos(2 * np.pi * 3.3 * t))
+    enc = Encoder()
+    queries = enc.encode(
+        [
+            Segment(audio=wave),
+            Segment(text="880 Hz"),
+            Segment(audio=np.zeros(16000)),
+            Segment(audio=tone(880)),
+        ]
+    )
+    # No change in text-to-waveform matching, including frequency cues and silence.
+    scores = enc.similarities(queries, queries)
+    np.testing.assert_allclose(np.diag(scores), 1, atol=1e-6)
+    assert np.isfinite(scores).all()
+    assert np.max(np.abs(scores)) <= 1.000001
+    assert scores[3, 1] == pytest.approx(queries[3] @ queries[1], abs=1e-6)
+    assert scores[2, 0] == pytest.approx(0)
+    assert scores[0, 3] == pytest.approx(scores[3, 0])
+    # Per-pair results cannot depend on neighboring records or candidate batch size.
+    separate = np.vstack([enc.similarities(q[None, :], queries) for q in queries])
+    np.testing.assert_allclose(scores, separate, atol=1e-6)
+
+
+def test_acoustic_descriptors_keep_a_noisy_excerpt_closer_than_other_pitches():
+    rng = np.random.default_rng(213)
+    frequencies = np.geomspace(160, 4200, 14)
+    enc = Encoder()
+    refs = enc.encode([Segment(audio=tone(f)) for f in frequencies])
+    noisy = enc.encode(
+        [Segment(audio=tone(f)[300:14300] + rng.normal(0, 0.025, 14000)) for f in frequencies]
+    )
+    scores = enc.similarities(refs, noisy)
+    np.testing.assert_array_equal(scores.argmax(axis=0), np.arange(len(frequencies)))
+
+
 def test_alignment_of_audio_and_video_for_both_text_and_wave_queries():
     encoder = Encoder()
     rows = encoder.encode(

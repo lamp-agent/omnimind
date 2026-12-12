@@ -43,12 +43,20 @@ POST the following JSON to `/api/answer` using the same authorization as search.
    `1` uses only direct search. Expansion can discover a linked record or
    establish a connection to one already in the candidate set.
 3. By default, select up to six complementary excerpts. Require coverage of
-   query terms, numeric qualifiers and individual clauses. Decline when the
-   available evidence consists only of filenames, a repeated question, or
-   insufficient matching text. These are conservative heuristics. Synonyms,
-   short ambiguous questions or long paraphrases may require a different
-   formulation or an answer model. Search can still return raw media matches
-   even when there is too little text for a grounded answer.
+   query terms, numeric qualifiers and individual clauses. A single named
+   subject in an English question must appear in the selected records unless
+   a graph edge or common document links the indirect evidence. Matching an
+   identifier alone cannot establish an unrelated requested property. Common
+   light verbs with a preposition receive less weight when two content terms
+   and that preposition are present together in the text.
+
+   The extractive path declines filename-only matches, repeated questions
+   and insufficient matching text. These checks are heuristics. An attribute
+   expressed only through a synonym, a poorly punctuated query or an indirect
+   reference without a graph link can still lead to a false refusal. A word
+   match can also miss a subtle conflict in meaning. Inspect citations when
+   in doubt. Search can return raw media matches even when there is too
+   little text for a grounded answer.
 
 To compare modes with your own data, record the question, expected evidence
 IDs and expected refusal for missing information. Compare both recall and
@@ -92,8 +100,7 @@ or more verbatim snippets from the supplied windows.
 
 The server checks the response schema, index bounds, exact quote membership,
 numeric references, term overlap and some name and negation cues before
-generating citation markers from
-the original hits. A malformed claim invalidates the entire answer. An empty
+generating citation markers from the original hits. A malformed claim invalidates the entire answer. An empty
 `claims` array means abstention. An unavailable provider or malformed transport
 envelope raises an error so operational failures remain visible.
 

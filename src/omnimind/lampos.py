@@ -121,7 +121,13 @@ class _Policy:
         self.secret = os.environ.get("OMNIMIND_LAMP_HMAC", "").encode()
         if len(self.secret) < 32:
             raise ValueError("Configure OMNIMIND_LAMP_HMAC with at least 32 bytes")
-        self.rules = {}
+        self._path = path
+        self._jwks_file = cfg.jwks_file
+        self._compile_rules(cfg)  # Validate the complete configuration on startup.
+
+    @staticmethod
+    def _compile_rules(cfg: _Settings) -> dict[tuple[str, ...], Principal]:
+        rules = {}
         for rule in cfg.grants:
             if rule.app_id:
                 valid = rule.tenant_id == f"app.{rule.app_id}"
@@ -135,17 +141,30 @@ class _Policy:
                 not valid
                 or "*" in rule.collections
                 or "*" in rule.identity()
-                or rule.identity() in self.rules
+                or rule.identity() in rules
             ):
                 raise ValueError(
                     "LampOS grants require explicit, unique identities and collections"
                 )
-            self.rules[rule.identity()] = Principal(
+            rules[rule.identity()] = Principal(
                 tenant=rule.kb_tenant,
                 subject=rule.actor_id,
                 collections=frozenset(check_collection(item) for item in rule.collections),
                 write=False,
             )
+
+        return rules
+
+    def _lookup(self, identity: tuple[str, ...]) -> Principal | None:
+        # One consistent file snapshot per authenticated request. A policy update or
+        # revocation must also take effect in already active Agent conversations.
+        try:
+            cfg = _Settings.model_validate_json(self._path.read_bytes())
+            if cfg.origin != self.origin or cfg.jwks_file != self._jwks_file:
+                raise ValueError("Trust settings changed. Restart the service.")
+            return self._compile_rules(cfg).get(identity)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, "Knowledge policy unavailable") from exc
 
     def _identity(self, token: str, action: str) -> tuple[str, ...]:
         if len(token) > 32768 or len(token.partition(".")[0]) > 2048:
@@ -220,9 +239,12 @@ class _Policy:
         if not hmac.compare_digest(expected.encode(), signatures[0].encode()):
             raise HTTPException(401, "Invalid LampOS signature")
         try:
-            who = self.rules.get(self._identity(tokens[0], action))
+            identity = self._identity(tokens[0], action)
+            if not all(isinstance(value, str) for value in identity):
+                raise ValueError
         except (jwt.PyJWTError, KeyError, TypeError, ValueError, OverflowError) as exc:
             raise HTTPException(401, "Invalid LampOS identity") from exc
+        who = await run_in_threadpool(self._lookup, identity)
         if who is None:
             raise HTTPException(403, "No matching knowledge grant")
         return who, bytes(body)
@@ -235,6 +257,8 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
         "evidence_id": hit["id"],
         "title": hit["title"][:256],
         "version": hit["version"],
+        "is_current": hit["is_current"],
+        "retired_at": hit["retired_at"],
         "collection": hit["collection"],
         "modality": hit["modality"],
         "page": hit.get("page"),
@@ -247,7 +271,7 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
 
 
 def router(kb: KnowledgeBase) -> APIRouter:
-    """Load pinned verification keys and permissions on service startup."""
+    """Pin trust settings on startup and re-read grants on each tool call."""
     policy = _Policy(Path(os.environ["OMNIMIND_LAMP_CONFIG"]))
     api = APIRouter(prefix=_PREFIX, tags=["LampOS"])
 
@@ -272,7 +296,8 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 limit=q.limit,
             )
         except (KeyError, PermissionError) as exc:
-            raise HTTPException(404, "Evidence unavailable") from exc
+            # LampOS treats 422 as recoverable and 404 as a failed remote service.
+            raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid search arguments") from exc
         return {"hits": [_project(hit, 450) for hit in hits]}
@@ -284,7 +309,7 @@ def router(kb: KnowledgeBase) -> APIRouter:
             q = _Evidence.model_validate_json(raw)
             hit = await run_in_threadpool(kb.evidence, who, q.evidence_id)
         except (KeyError, PermissionError) as exc:
-            raise HTTPException(404, "Evidence unavailable") from exc
+            raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid evidence ID") from exc
         return {"evidence": _project(hit, 6000, q.offset)}

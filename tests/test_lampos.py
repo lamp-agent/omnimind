@@ -120,6 +120,8 @@ class _Catalog:
         "start": 7.5,
         "end": 16.0,
         "version": 3,
+        "is_current": True,
+        "retired_at": None,
         "collection": "published-manuals",
     }
 
@@ -148,6 +150,7 @@ async def test_signed_tools_preserve_location_and_restrict_projection(bridge):
         assert response.status_code == 200, response.text
         (hit,) = response.json()["hits"]
         assert hit["truncated"] and hit["version"] == 3
+        assert hit["is_current"] and hit["retired_at"] is None
         assert hit["start_seconds"] == 7.5 and hit["end_seconds"] == 16.0
         evidence = (await call("evidence", {"evidence_id": hit["evidence_id"]})).json()["evidence"]
         assert evidence["text"] == _Catalog.record["text"]
@@ -157,7 +160,7 @@ async def test_signed_tools_preserve_location_and_restrict_projection(bridge):
         assert hit["text"] + tail.json()["evidence"]["text"] == evidence["text"]
         for record in (hit, evidence):
             assert "source" not in record and "meta" not in record
-        assert (await call("evidence", {"evidence_id": "other"})).status_code == 404
+        assert (await call("evidence", {"evidence_id": "other"})).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -173,6 +176,35 @@ async def test_grant_and_argument_boundaries(bridge):
             await call("evidence", {"evidence_id": "clip01"}, scopes=["tool:omnimind_search"])
         ).status_code == 401
         assert (await call("search", {"query": "操作"}, exp=1)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
+    policy = tmp_path / "bridge.json"
+    initial = policy.read_bytes()
+
+    def update(data):
+        next_file = tmp_path / "bridge.next"
+        next_file.write_bytes(data)
+        next_file.replace(policy)
+
+    async with bridge(_Catalog()) as call:
+        lookup = {"query": "操作", "modalities": ["video"], "limit": 1}
+        read = {"evidence_id": "clip01"}
+        assert (await call("search", lookup)).status_code == 200
+        assert (await call("evidence", read)).status_code == 200
+        removed = {**json.loads(initial), "grants": []}
+        update(json.dumps(removed).encode())
+        assert (await call("search", lookup)).status_code == 403
+        assert (await call("evidence", read)).status_code == 403
+        update(initial)
+        assert (await call("evidence", read)).status_code == 200
+        update(b"{}")
+        assert (await call("search", lookup)).status_code == 503
+        policy.unlink()
+        assert (await call("evidence", read)).status_code == 503
+        update(initial)
+        assert (await call("search", lookup)).status_code == 200
 
 
 def test_runtime_example_matches_manifest():
@@ -207,6 +239,30 @@ async def test_search_then_evidence_over_real_index(bridge, tmp_path):
         assert hits and {h["collection"] for h in hits} == {"published-manuals"}
         read = await call("evidence", {"evidence_id": hits[0]["evidence_id"]})
         assert "Maple onboarding" in read.json()["evidence"]["text"]
-        assert (await call("evidence", {"evidence_id": hidden_id})).status_code == 404
+        assert (await call("evidence", {"evidence_id": hidden_id})).status_code == 422
         assert (await call("search", {"evidence_id": hits[0]["evidence_id"]})).status_code == 200
-        assert (await call("search", {"evidence_id": hidden_id})).status_code == 404
+        assert (await call("search", {"evidence_id": hidden_id})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_historical_reference_is_labelled(bridge, tmp_path):
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "db")
+    who = Principal("helpdesk", frozenset(["published-manuals"]), True)
+    path = tmp_path / "schedule.txt"
+    async with bridge(kb) as call:
+        path.write_text("Maple opens at 10:00.", encoding="utf8")
+        kb.ingest(who, path, "published-manuals")
+        original = (await call("search", {"query": "Maple"})).json()["hits"][0]
+        assert original["is_current"] and original["retired_at"] is None
+
+        path.write_text("Maple opens at 11:00.", encoding="utf8")
+        kb.ingest(who, path, "published-manuals")
+        current = (await call("search", {"query": "Maple"})).json()["hits"][0]
+        assert current["version"] == 2 and "11:00" in current["text"]
+        assert current["is_current"] and current["retired_at"] is None
+        response = await call("evidence", {"evidence_id": original["evidence_id"]})
+        historical = response.json()["evidence"]
+        assert historical["version"] == 1 and "10:00" in historical["text"]
+        assert historical["is_current"] is False and historical["retired_at"]

@@ -1,0 +1,108 @@
+{
+  "bootstrap_samples": 1000,
+  "candidates": 50,
+  "details": {
+    "all_queries": 400,
+    "fold": 1
+  },
+  "documents": 1600,
+  "fingerprint": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+  "index": {
+    "encoder": "local-v2",
+    "omnimind_seconds": 75.454,
+    "previously_indexed": 0,
+    "segments": 1846
+  },
+  "k": 10,
+  "min_tiou": 0.5,
+  "paired_95pct": {
+    "hybrid - dense": {
+      "n": 400,
+      "ndcg@k": {
+        "delta": 0.0,
+        "high": 0.0,
+        "low": 0.0
+      },
+      "recall@k": {
+        "delta": 0.0,
+        "high": 0.0,
+        "low": 0.0
+      }
+    }
+  },
+  "protocol": 1,
+  "qa": {
+    "by_group": {},
+    "n": 0,
+    "overall": {}
+  },
+  "queries": 400,
+  "rank_unit": "document",
+  "retrieval": {
+    "dense": {
+      "by_group": {
+        "esc50": {
+          "all@k": 0.0,
+          "hit@1": 0.2675,
+          "mean_ms": 41.27367,
+          "mrr@k": 0.366615,
+          "n": 400,
+          "ndcg@k": 0.191333,
+          "p50_ms": 40.552,
+          "p95_ms": 45.959,
+          "recall@k": 0.053906
+        }
+      },
+      "n": 400,
+      "overall": {
+        "all@k": 0.0,
+        "hit@1": 0.2675,
+        "mean_ms": 41.27367,
+        "mrr@k": 0.366615,
+        "ndcg@k": 0.191333,
+        "p50_ms": 40.552,
+        "p95_ms": 45.959,
+        "recall@k": 0.053906
+      }
+    },
+    "hybrid": {
+      "by_group": {
+        "esc50": {
+          "all@k": 0.0,
+          "hit@1": 0.2675,
+          "mean_ms": 40.409087,
+          "mrr@k": 0.366615,
+          "n": 400,
+          "ndcg@k": 0.191333,
+          "p50_ms": 40.837,
+          "p95_ms": 46.407,
+          "recall@k": 0.053906
+        }
+      },
+      "n": 400,
+      "overall": {
+        "all@k": 0.0,
+        "hit@1": 0.2675,
+        "mean_ms": 40.409087,
+        "mrr@k": 0.366615,
+        "ndcg@k": 0.191333,
+        "p50_ms": 40.837,
+        "p95_ms": 46.407,
+        "recall@k": 0.053906
+      }
+    }
+  },
+  "seed": 42,
+  "suite": "esc50",
+  "system": {
+    "omnimind": "0.1.0",
+    "os": "Windows",
+    "packages": {
+      "Pillow": "13.0.0",
+      "av": "19.1.0",
+      "numpy": "2.5.5",
+      "pypdfium2": "5.15.2"
+    },
+    "python": "3.12.10"
+  }
+}

@@ -135,6 +135,23 @@ def ask(query: str, collection: Library = None, limit: Count = 6):
 
 
 @app.command()
+def perceive(
+    query: str,
+    collection: Library = None,
+    media: Path | None = None,
+    evidence_id: str | None = None,
+    limit: int = 4,
+):
+    """Ask a configured multimodal model about authorized original evidence."""
+    who = _who()
+    output(
+        _kb().perceive(
+            who, query, collection=collection, media=media, evidence_id=evidence_id, limit=limit
+        )
+    )
+
+
+@app.command()
 def evidence(identifier: str, related: bool = False):
     """Resolve an evidence ID or show adjacent and linked evidence."""
     who = _who()

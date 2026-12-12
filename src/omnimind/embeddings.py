@@ -21,6 +21,9 @@ class Encoder:
 
     def __init__(self) -> None:
         choice = os.getenv("OMNIMIND_ENCODER", "local").lower().strip()
+        combine = choice in {"gemma+signal", "wemm+signal"}
+        if combine:
+            choice = choice.removesuffix("+signal")
         self._backend: Backend
         if choice == "local":
             from ._embeddings.local import LocalEncoder
@@ -35,7 +38,13 @@ class Encoder:
 
             self._backend = GemmaEncoder()
         else:
-            raise ValueError("OMNIMIND_ENCODER must be local, wemm or gemma")
+            raise ValueError(
+                "OMNIMIND_ENCODER must be local, wemm or gemma (neural models allow +signal)"
+            )
+        if combine:
+            from ._embeddings.fusion import SignalFusion
+
+            self._backend = SignalFusion(self._backend)
         self.name = self._backend.name
         self.similarities = getattr(self._backend, "similarities", None)
 

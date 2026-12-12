@@ -88,3 +88,26 @@ def esc50(data: Path, scratch: Path, fold: int = 1) -> tuple[list[Document], lis
     if not docs or not queries or any(not q.targets for q in queries):
         raise ValueError("Incomplete ESC-50 folds")
     return docs, queries
+
+
+def esc50_taxonomy(data: Path, docs: list[Document]) -> list[Query]:
+    """One text probe per official class, with no hand-edited synonyms or class-specific hints."""
+    labels: dict[str, list[Target]] = defaultdict(list)
+    seen = {doc.key for doc in docs}
+    with (data / "meta" / "esc50.csv").open(encoding="utf-8-sig", newline="") as fp:
+        for row in csv.DictReader(fp):
+            key = _key(row["filename"])
+            if key in seen:
+                labels[row["category"]].append(Target(key))
+                seen.remove(key)
+    if seen or not labels:
+        raise ValueError("Candidate missing from ESC-50 metadata")
+    return [
+        Query(
+            _key(label),
+            "text_to_audio",
+            tuple(targets),
+            text="the sound of " + label.replace("_", " "),
+        )
+        for label, targets in sorted(labels.items())
+    ]

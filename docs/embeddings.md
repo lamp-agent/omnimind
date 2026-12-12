@@ -18,6 +18,8 @@ The default encoder (`local-v2`) combines signed feature hashing for words, CJK 
 
 Local features occupy separate text, image and sound channels. A screenshot query uses the visual portion of a video vector. Normalizing over the requested channels prevents an extra soundtrack from diluting the visual match. The correction is capped at 2× for weak signals. Learned encoders use ordinary cosine similarity over the full vector.
 
+For two waveforms, the local scorer combines two views of the same stored audio features. The original view contributes two thirds of the audio score to preserve spectral peaks in noisy excerpts. A second view contributes one third and balances the square-root spectrum, centered log-band energies, their temporal variation and amplitude modulation. This helps compare environmental sounds with different recordings of a similar timbre. A typed frequency, such as `880 Hz`, is compared directly with energy bins and bypasses this adjustment.
+
 A small English and Chinese vocabulary aligns measurable attributes across channels. Try a red image with `red` or `红色`, or a pure tone with `440 Hz` or `440 赫兹`. A picture or recording can also retrieve related shots without a caption. Complex scenes, natural-language paraphrases and object recognition need a learned encoder. The offline baseline cannot infer who said something, identify a song or transcribe speech. Optional OCR, transcripts and captions can independently enrich the text index. Scores depend on the selected encoder and should not be interpreted as probabilities.
 
 ## EmbeddingGemma 2
@@ -91,6 +93,12 @@ print(encoder.name, rows.shape, rows @ rows.T)
 ```
 
 The network-independent tests in `tests/test_embeddings.py` inspect form bodies with a mock HTTP transport, decode the generated MP4 and WAV, and check failures from malformed responses. They do not measure an upstream model's quality.
+
+## Matching original media alongside semantics
+
+Choose `OMNIMIND_ENCODER=gemma+signal` or `wemm+signal` with a new `OMNIMIND_HOME`. The neural model handles language and concepts. A second channel uses frames and raw sound to recover close visual and acoustic matches, including shared soundtracks. Captions, filenames and text are excluded from this extra channel. Text-only queries keep the neural similarity.
+
+The storage vector concatenates a unit semantic vector and a 0.45-weighted signal vector, then normalizes the result. The exact scorer normalizes each channel separately. With semantic score *s* and signal similarity *p* clipped to [0,1], it adds `0.9 × clip((p − 0.68) / 0.30, 0, 1) × max(0, p − s)` to *s*. For a sound-only probe and narrow spectra, an additional pitch check can promote a close match despite a high semantic score for unrelated sounds. It compares the 192 log-frequency bands and requires concentrated power in both signals. This heuristic can favor repeated backgrounds, tones or intros. It adds 1,536 float32 values (6 KiB) per segment. [Approximate retrieval](ann.md) shortlists by the concatenated vector and can miss items that exact rescoring would promote. Use exact retrieval for comparison.
 
 ## 中文速览
 

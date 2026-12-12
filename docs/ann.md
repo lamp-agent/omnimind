@@ -96,12 +96,20 @@ One Windows x64 run on an Intel Core i9-13900KF with USearch 2.26.6 produced:
 | 25,000 × 128 | Exact, streaming | 99.33 ms | 126.61 ms | 100% |
 | 25,000 × 128 | Exact, cached | 5.36 ms | 9.74 ms | 100% |
 | 25,000 × 128 | USearch warm | 21.96 ms | 26.18 ms | 99.8% |
+| 70,000 × 256 | Exact, streaming | 735.23 ms | 834.36 ms | 100% |
+| 70,000 × 256 | USearch warm | 156.39 ms | 206.44 ms | 97.8% |
 
 The 25,000-row graph took 12.16 s for the first query, including construction,
 and occupied 10,119,860 bytes. This run informed the small-collection cutoff.
 An earlier breadth of 128 recovered only 65.0% of exact neighbors on this
-workload. The default now uses at least 1,024. Build parallelism and system
-load can change both latency and recall between runs.
+workload. The default now uses at least 1,024.
+
+The 70,000-row test exceeded the 64 MiB exact cache budget. The two USearch
+shards used 46,240,028 bytes and the cold query took 104.63 s. In a prior run
+with a fixed breadth of 1,024, recall was 82.0% and median latency was 98.18 ms.
+Widening the larger shard's breadth to 4,096 traded additional query time for
+better recall. The test rebuilds each graph. Parallel insertion and other
+workloads on this development machine can affect the measurements.
 
 These synthetic results measure approximate nearest-neighbor behavior on this
 host. They do not establish semantic retrieval quality, a million-row throughput

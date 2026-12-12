@@ -48,9 +48,47 @@ def test_model_identity_and_lazy_load(monkeypatch, tmp_path):
     assert first.name.endswith(_fingerprint(tmp_path))
     (tmp_path / "tokenizer.json").write_bytes(b"new tokenizer")
     assert GemmaEncoder().name != first.name
+    monkeypatch.setenv("OMNIMIND_GEMMA_BATCH_SIZE", "0")
+    with pytest.raises(ValueError, match="BATCH_SIZE"):
+        GemmaEncoder()
     monkeypatch.setenv("OMNIMIND_GEMMA_DEVICE", "unknown")
     with pytest.raises(ValueError, match="DEVICE"):
         GemmaEncoder()
+
+
+def test_grouped_inputs_preserve_order():
+    from types import SimpleNamespace
+
+    # Exercise grouping without a transformer installation or a model.
+    encoder = GemmaEncoder.__new__(GemmaEncoder)
+    encoder._batch_size = 3
+    encoder._processor = SimpleNamespace(tokenizer=None)
+    calls = []
+
+    def fake_infer(batch):
+        labels = batch["text"]
+        if isinstance(labels, str):
+            labels = [labels]
+        calls.append(len(labels))
+        if "images" in batch and len(labels) > 1:
+            assert len(batch["images"]) == len(labels)
+            assert all(len(images) == 1 for images in batch["images"])
+        return np.array([[int(t[-1])] for t in labels])
+
+    encoder._infer = fake_infer
+    inputs = [
+        Segment(text="doc 0"),
+        Segment(text="image 1", image=_frame("red")),
+        Segment(text="a long document 2"),
+        Segment(text="blue 3", image=_frame("blue")),
+        Segment(text="photograph 4", image=_frame("red")),
+        Segment(text="still 5", image=_frame("blue")),
+    ]
+    result = np.empty((6, 1))
+    encoder._encode_group(inputs, [0, 2], result, images=False)
+    encoder._encode_group(inputs, [1, 3, 4, 5], result, images=True)
+    assert calls == [2, 3, 1]
+    np.testing.assert_array_equal(result[:, 0], np.arange(6))
 
 
 def test_query_and_document_conditioning():
@@ -104,6 +142,7 @@ def test_reject_invalid_inputs(example):
 def test_real_gemma_all_modalities(monkeypatch):
     """Run with a local snapshot. No network requests and no paid providers."""
     monkeypatch.setenv("OMNIMIND_GEMMA_PATH", os.environ["OMNIMIND_GEMMA_TEST_PATH"])
+    monkeypatch.setenv("OMNIMIND_GEMMA_BATCH_SIZE", "2")
     encoder = GemmaEncoder()
     red, blue = _frame("red"), _frame("blue")
     clips = [
@@ -125,3 +164,4 @@ def test_real_gemma_all_modalities(monkeypatch):
     assert result[6] @ result[7] > result[6] @ result[8]
     assert float(result[4] @ result[5]) < 0.99999
     np.testing.assert_allclose(result[0] @ encoder.encode(clips[:1])[0], 1, atol=1e-4)
+    np.testing.assert_allclose(result[1] @ encoder.encode(clips[1:2])[0], 1, atol=1e-3)
