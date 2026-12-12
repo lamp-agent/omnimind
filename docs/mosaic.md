@@ -108,7 +108,8 @@ git archive --format=zip --output=work/mosaic-v010.zip 81421ced64cd1a6381d72f923
 python -m zipfile -e work/mosaic-v010.zip work/mosaic-v010
 $run = "import sys, runpy; sys.path.insert(0, 'work/mosaic-v010/src'); runpy.run_module('benchmarks.mosaic', run_name='__main__')"
 python -c $run --root work/mosaic-full --unseen --representation text --k 5 --trace work/text-reference.jsonl
-Copy-Item src/omnimind/answer.py, src/omnimind/context_reader.py -Destination work/mosaic-v010/src/omnimind
+git archive --format=zip --output=work/mosaic-v020-reader.zip d078b7526ab940580d24fda0475041cbf0963a4b src/omnimind/answer.py src/omnimind/context_reader.py
+Expand-Archive -Force work/mosaic-v020-reader.zip work/mosaic-v010
 $env:OMNIMIND_ANSWER_READER = "context"
 python -c $run --root work/mosaic-full --unseen --representation text --k 5 --trace work/text-candidate.jsonl
 Remove-Item Env:OMNIMIND_ANSWER_READER

@@ -34,6 +34,10 @@ function localizeControls() {
   $('filter').placeholder = t('筛选文件名、标签…', 'Filter by file name or tag…');
   $('firstEvent').placeholder = t('例如，红色画面', 'e.g. red scene');
   $('thenEvent').placeholder = t('例如，蓝色画面', 'e.g. blue scene');
+  $('groupControl').title = t(
+    '每份资料仅显示最相关的片段',
+    'Show only the best matching segment per file',
+  );
 }
 
 function el(tag, props = {}, ...children) {
@@ -336,10 +340,16 @@ $('modal').addEventListener('close', () => {
   if (!$('modal').open) $('modal').replaceChildren();
 });
 $('modal').addEventListener('cancel', (e) => {
-  if (state.uploading) e.preventDefault();
+  if (state.uploading || $('modal').ariaBusy === 'true') e.preventDefault();
 });
 function connect() {
   const s = state.status;
+  const readers = {
+    default: t('默认', 'Default'),
+    context: t('上下文', 'Context'),
+    span: t('原文抽取', 'Span extraction'),
+    quote: t('模型复核原文', 'Verified selection'),
+  };
   const token = el('input', {
     type: 'password',
     placeholder: t('未配置令牌的本地服务可留空', 'Leave blank for local access without a token'),
@@ -354,6 +364,7 @@ function connect() {
       state.scope = state.fileType = $('filter').value = $('query').value = '';
       $('firstEvent').value = $('thenEvent').value = '';
       $('eventGap').value = '60';
+      $('groupByDocument').checked = false;
       state.status = null;
       state.collections = [];
       state.files = [];
@@ -371,6 +382,10 @@ function connect() {
       fields([
         [t('工作空间', 'Workspace'), s.tenant],
         [t('编码器', 'Encoder'), s.encoder],
+        [
+          t('问答模式', 'Answer reader'),
+          Object.hasOwn(readers, s.answer_reader) ? readers[s.answer_reader] : null,
+        ],
         ...(s.sound_index
           ? [
               [
@@ -841,6 +856,7 @@ function resetSearch() {
   $('submit').disabled = false;
 }
 const isSequence = () => state.action === 'find' && $('mode').value === 'sequence';
+const isMoments = () => state.action === 'find' && $('mode').value === 'moments';
 function focusQuery() {
   $(isSequence() ? 'firstEvent' : 'query').focus();
 }
@@ -869,14 +885,23 @@ function setMedia(file, related = null) {
   }
   $('media').value = '';
   $('modeControl').hidden = state.action !== 'find';
-  $('mode').options[1].disabled = $('sequence').disabled = attached;
+  $('mode').options[1].disabled = $('sequence').disabled = $('moments').disabled = attached;
   if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
   const sequence = isSequence();
+  const moments = isMoments();
+  $('groupControl').hidden = sequence || moments || state.action !== 'find';
   $('events').disabled = $('events').hidden = !sequence;
   $('query').hidden = $('search').noValidate = sequence;
-  $('attach').hidden = sequence || state.action === 'ask' || (reviewing && !!related);
+  $('attach').hidden = sequence || moments || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
-  if (reviewing) {
+  $('momentNotice').hidden = !moments;
+  if (moments) {
+    $('query').setAttribute('aria-describedby', 'momentNotice');
+    $('query').placeholder = t(
+      '描述一个场景或连续事件，例如「先看到闪电，然后听到雷声」…',
+      'Describe a moment, e.g. a flash of lightning, then thunder…',
+    );
+  } else if (reviewing) {
     $('query').setAttribute('aria-describedby', 'mediaNotice');
     $('query').placeholder = related
       ? t('这段资料中有哪些细节？', 'Ask about this segment…')
@@ -912,11 +937,15 @@ for (const action of ['find', 'ask', 'perceive']) {
 }
 $('mode').onchange = () => {
   const wasSequence = !$('events').hidden;
+  const wasMoments = !$('momentNotice').hidden;
   setMedia(state.media, state.related);
-  if (isSequence() !== wasSequence) {
+  if (isSequence() !== wasSequence || isMoments() !== wasMoments) {
     if (!restricted()) home();
     focusQuery();
   }
+};
+$('groupByDocument').onchange = () => {
+  if ($('searchView').classList.contains('active')) submit(lastResults?.filter);
 };
 $('swapEvents').onclick = () => {
   const first = $('firstEvent');
@@ -928,6 +957,11 @@ $('swapEvents').onclick = () => {
 $('attach').onclick = () => $('media').click();
 $('media').onchange = () => setMedia($('media').files[0] || null);
 droppable($('search'), (files) => {
+  if (isMoments()) {
+    notify(t('音视频时段检索只接受文字描述。', 'Moments accepts text descriptions only.'));
+    focusQuery();
+    return;
+  }
   if (isSequence() && !restricted()) home();
   setMedia(files[0]);
   $('query').focus();
@@ -974,6 +1008,7 @@ async function submit(filter = '') {
     return;
   }
   const sequence = isSequence() ? sequenceQuery() : null;
+  const moments = isMoments();
   if (isSequence() && !sequence) {
     home();
     return;
@@ -990,7 +1025,13 @@ async function submit(filter = '') {
   window.scrollTo(0, 0);
   const output = $('output');
   $('submit').disabled = true;
-  const args = { query, ...collArg(), limit: reviewing ? (related ? 1 : 4) : ask ? 6 : 20 };
+  const args = {
+    query,
+    ...collArg(),
+    limit: reviewing ? (related ? 1 : 4) : ask ? 6 : moments ? 5 : 20,
+  };
+  const grouped = !ask && !sequence && !moments && $('groupByDocument').checked;
+  if (grouped) args.group_by = 'document';
   output.replaceChildren(
     div(
       'placeholder',
@@ -1008,6 +1049,7 @@ async function submit(filter = '') {
     let result;
     const req = { method: 'POST', signal: task.signal };
     if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
+    else if (moments) result = await api('/api/search/moments', { ...req, json: args });
     else if (action === 'ask') result = await api('/api/answer', { ...req, json: args });
     else if (media) {
       const fd = new FormData();
@@ -1030,7 +1072,7 @@ async function submit(filter = '') {
       result = await api(reviewing ? '/api/perceive' : '/api/search', { ...req, json: args });
     }
     if (task.signal.aborted) return;
-    lastResults = { result, ask, filter, reviewing, sequence };
+    lastResults = { result, ask, filter, reviewing, sequence, moments, grouped };
     renderResults(lastResults, task);
   } catch (err) {
     if (!task.signal.aborted)
@@ -1046,56 +1088,134 @@ async function submit(filter = '') {
   }
 }
 
+function eventButton(hit, previews, order, prompt, play = false) {
+  const title = [order, play ? null : prompt, hit.title, where(hit)].filter(Boolean).join(' · ');
+  const button = btn(null, title, null, () => details(hit, true, [], play), 'event-link');
+  if (hit.modality === 'video') {
+    const img = el('img', { class: 'thumb', alt: '' });
+    img.dataset.id = hit.id;
+    button.append(img);
+    previews.observe(img);
+  } else button.append(badge(hit));
+  button.append(
+    div(
+      'result-body',
+      div('row-heading', small(order), prompt ? el('b', { class: 'truncate' }, prompt) : null),
+      el('span', { class: 'where' }, where(hit)),
+    ),
+    icon(play ? 'play' : 'right'),
+  );
+  return button;
+}
+function eventHeading(first, range) {
+  return div(
+    'row-heading',
+    badge(first),
+    el('b', { class: 'truncate', title: first.title }, first.title),
+    el('span', { class: 'muted truncate' }, first.collection),
+    range ? el('span', { class: 'where' }, where(range)) : null,
+  );
+}
 function sequenceResult({ first, then, gap }, query, previews) {
   const seconds = gap.toLocaleString(locale, { maximumFractionDigits: 3 });
-  function segment(hit, order, prompt) {
-    const title = [order, prompt, hit.title, where(hit)].join(' · ');
-    const button = btn(null, title, null, () => details(hit), 'event-link');
-    if (hit.modality === 'video') {
-      const img = el('img', { class: 'thumb', alt: '' });
-      img.dataset.id = hit.id;
-      button.append(img);
-      previews.observe(img);
-    } else button.append(badge(hit));
-    button.append(
-      div(
-        'result-body',
-        div('row-heading', small(order), el('b', { class: 'truncate' }, prompt)),
-        el('span', { class: 'where' }, where(hit)),
-      ),
-      icon('right'),
-    );
-    return button;
-  }
   return div(
     'event-pair',
-    div(
-      'row-heading',
-      badge(first),
-      el('b', { class: 'truncate', title: first.title }, first.title),
-      el('span', { class: 'muted truncate' }, first.collection),
-    ),
+    eventHeading(first),
     div(
       'event-path',
-      segment(first, t('先出现', 'First'), query.first),
+      eventButton(first, previews, t('先出现', 'First'), query.first),
       div('gap', icon('arrow'), t('间隔 ' + seconds + ' 秒', seconds + 's gap')),
-      segment(then, t('后出现', 'Then'), query.then),
+      eventButton(then, previews, t('后出现', 'Then'), query.then),
     ),
   );
 }
 
-function renderResults({ result, ask, filter, reviewing, sequence }, task) {
+function momentResult(moment, previews) {
+  const { segments } = moment;
+  return div(
+    'event-pair moment',
+    eventHeading(segments[0], segments.length > 1 ? moment : null),
+    div(
+      'event-path moment-path',
+      ...segments.map((hit, i) =>
+        eventButton(hit, previews, t('播放片段 ', 'Play segment ') + (i + 1), hit.text, true),
+      ),
+    ),
+  );
+}
+
+// Offsets refer to Unicode code points in the cited text. Check the exact slice
+// before applying any styling, even when a quote occurs elsewhere in the source.
+function verifiedRanges(hits, supports) {
+  if (!Array.isArray(supports) || !supports.length) return [];
+  return hits.map((hit, i) => {
+    const valid = [];
+    if (typeof hit.text !== 'string' || !hit.text) return valid;
+    const points = Array.from(hit.text);
+    const ranges = supports
+      .filter(
+        (s) =>
+          s?.citation === i + 1 &&
+          Number.isSafeInteger(s.start) &&
+          Number.isSafeInteger(s.end) &&
+          s.start >= 0 &&
+          s.start < s.end &&
+          s.end <= points.length &&
+          typeof s.quote === 'string' &&
+          points.slice(s.start, s.end).join('') === s.quote,
+      )
+      .sort((a, b) => a.start - b.start);
+    for (const { start, end } of ranges) {
+      const prev = valid.at(-1);
+      if (prev && start < prev.end) prev.end = Math.max(prev.end, end);
+      else valid.push({ start, end });
+    }
+    return valid;
+  });
+}
+
+function markedPassage(text, ranges, compact = false) {
+  const points = Array.from(text);
+  const node = el('p', { class: compact ? 'quote-preview' : 'excerpt' });
+  let offset = 0;
+  for (const { start, end } of ranges) {
+    if (compact && start - offset > 36) {
+      if (offset) node.append(points.slice(offset, offset + 18).join(''));
+      node.append('…');
+      offset = start - 18;
+    }
+    node.append(
+      points.slice(offset, start).join(''),
+      el('mark', {}, points.slice(start, end).join('')),
+    );
+    offset = end;
+  }
+  if (compact && points.length - offset > 36)
+    node.append(points.slice(offset, offset + 36).join(''), '…');
+  else node.append(points.slice(offset).join(''));
+  return node;
+}
+
+function renderResults({ result, ask, filter, reviewing, sequence, moments, grouped }, task) {
   const output = $('output');
   const hits = ask ? result.citations : result;
+  const ranges = ask ? verifiedRanges(hits, result.supports) : [];
   output.replaceChildren();
   if (ask) {
     const text = el('p');
     for (const part of (result.answer || '').split(/(\[\d+\])/g)) {
-      const ref = part.match(/^\[(\d+)\]$/);
-      const hit = ref ? hits[Number(ref[1]) - 1] : null;
+      const ref = part.match(/^\[([1-9]\d*)\]$/);
+      const index = ref ? Number(ref[1]) - 1 : -1;
+      const hit = hits[index];
       text.append(
         hit
-          ? btn(part, t('查看引用 ', 'View citation ') + part, null, () => details(hit), 'cite')
+          ? btn(
+              part,
+              t('查看引用 ', 'View citation ') + part,
+              null,
+              () => details(hit, true, ranges[index]),
+              'cite',
+            )
           : part,
       );
     }
@@ -1116,13 +1236,15 @@ function renderResults({ result, ask, filter, reviewing, sequence }, task) {
       ),
     );
   }
-  const title = sequence
-    ? t('顺序匹配', 'Matching sequences')
-    : ask
-      ? t('引用来源', 'Sources')
-      : t('检索结果', 'Results');
+  const title = moments
+    ? t('相似时段', 'Similar moments')
+    : sequence
+      ? t('顺序匹配', 'Matching sequences')
+      : ask
+        ? t('引用来源', 'Sources')
+        : t('检索结果', 'Results');
   const heading = div('list-heading', el('h2', {}, title + ' · ' + hits.length));
-  if (!ask && !sequence) {
+  if (!ask && !sequence && !moments) {
     const type = el(
       'select',
       { 'aria-label': t('结果类型', 'Result type'), onchange: (e) => submit(e.target.value) },
@@ -1145,20 +1267,27 @@ function renderResults({ result, ask, filter, reviewing, sequence }, task) {
           el(
             'b',
             {},
-            sequence
-              ? t('没有匹配的片段组合', 'No matching sequences')
-              : t('没有匹配的片段', 'No matching segments'),
+            moments
+              ? t('没有匹配的时段', 'No matching moments')
+              : sequence
+                ? t('没有匹配的片段组合', 'No matching sequences')
+                : t('没有匹配的片段', 'No matching segments'),
           ),
           small(
-            sequence
+            moments
               ? t(
-                  '试试放宽最大间隔，或调整事件描述。',
-                  'Try a larger gap or describe the events differently.',
+                  '试试更简短的描述，或选择含有音视频的知识库。',
+                  'Try a shorter description or choose a collection with audio or video.',
                 )
-              : t(
-                  '试试其他关键词、文件类型或知识库。',
-                  'Try different keywords, a different file type or another collection.',
-                ),
+              : sequence
+                ? t(
+                    '试试放宽最大间隔，或调整事件描述。',
+                    'Try a larger gap or describe the events differently.',
+                  )
+                : t(
+                    '试试其他关键词、文件类型或知识库。',
+                    'Try different keywords, a different file type or another collection.',
+                  ),
           ),
         ),
       );
@@ -1178,15 +1307,24 @@ function renderResults({ result, ask, filter, reviewing, sequence }, task) {
   );
   task.signal.addEventListener('abort', () => previews.disconnect());
   hits.forEach((hit, index) => {
+    if (moments) {
+      output.append(momentResult(hit, previews));
+      return;
+    }
     if (sequence) {
       output.append(sequenceResult(hit, sequence, previews));
       return;
     }
+    const origin =
+      grouped && hit.source && hit.source !== hit.title
+        ? hit.collection + ' · ' + hit.source
+        : hit.collection;
+    const description = hit.title + (grouped ? ' · ' + origin : '') + ' ' + where(hit);
     const b = btn(
       null,
-      t('查看证据 ', 'View source ') + hit.title + ' ' + where(hit),
+      t('查看证据 ', 'View source ') + description,
       null,
-      () => details(hit),
+      () => details(hit, true, ranges[index]),
       'result',
     );
     const head = div(
@@ -1196,12 +1334,18 @@ function renderResults({ result, ask, filter, reviewing, sequence }, task) {
     );
     if (where(hit)) head.append(el('span', { class: 'where' }, where(hit)));
     const body = div('result-body', head);
-    if (hit.text) body.append(el('p', {}, hit.text));
+    const quotes = ranges[index];
+    if (hit.text)
+      body.append(quotes?.length ? markedPassage(hit.text, quotes, true) : el('p', {}, hit.text));
     const meta = div(
       'result-info',
-      el('span', { class: 'truncate' }, hit.collection),
+      el('span', { class: 'truncate', title: origin }, origin),
       small(names[typeOf(hit)]),
     );
+    if (quotes?.length) {
+      const n = quotes.length;
+      meta.append(small(t(n + ' 处高亮', n + (n === 1 ? ' highlight' : ' highlights'))));
+    }
     if (!ask && Number.isFinite(hit.score))
       meta.append(small(t('得分 ', 'Score ') + hit.score.toFixed(3)));
     body.append(meta);
@@ -1242,7 +1386,7 @@ $('drawer').addEventListener('close', () => {
 });
 for (const dialog of [$('drawer'), $('modal')]) {
   dialog.addEventListener('click', (e) => {
-    if (e.target !== dialog || state.uploading) return;
+    if (e.target !== dialog || state.uploading || dialog.ariaBusy === 'true') return;
     const r = dialog.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
       dialog.close();
@@ -1267,7 +1411,7 @@ async function download(doc, task, button) {
     button.disabled = false;
   }
 }
-async function playback(doc, media, task, message) {
+async function playback(doc, media, task, message, play = false) {
   try {
     let src = fileUrl(doc);
     if (state.token) {
@@ -1286,6 +1430,11 @@ async function playback(doc, media, task, message) {
         'loadedmetadata',
         () => {
           media.currentTime = doc.start;
+          if (play)
+            media.play().catch(() => {
+              if (!task.signal.aborted)
+                message.textContent = t('请使用播放器开始播放。', 'Use the player to start playback.');
+            });
         },
         { once: true },
       );
@@ -1300,14 +1449,367 @@ async function playback(doc, media, task, message) {
     if (!task.signal.aborted) message.textContent = errorText(err);
   }
 }
-function relatedList(doc, evidence, box, task) {
+// Preserve a selection made in the original excerpt, including text split by marks.
+function excerptSelection(node) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!node.contains(range.commonAncestorContainer)) return null;
+  const before = document.createRange();
+  before.selectNodeContents(node);
+  before.setEnd(range.startContainer, range.startOffset);
+  const length = (s) => s.replace(/\r\n?/g, '\n').length;
+  const start = length(before.toString());
+  return [start, start + length(range.toString())];
+}
+function linkButton(doc, files, excerpt) {
+  const title = t('关联媒体', 'Link media');
+  let pending;
+  const button = btn(
+    title,
+    title,
+    'link',
+    () => {
+      chooseLink(doc, files, excerptSelection(excerpt) || pending);
+      pending = null;
+    },
+    'button quiet link-media',
+  );
+  button.onpointerdown = () => {
+    pending = excerptSelection(excerpt);
+  };
+  button.onpointercancel = button.onkeydown = () => {
+    pending = null;
+  };
+  return button;
+}
+
+// Textarea selection indices use UTF-16 with CRLF normalized to LF. The API
+// counts Unicode code points in the original, unmodified segment.
+function selectionOffsets(text) {
+  const offsets = [0];
+  let point = 0;
+  for (const [token] of text.matchAll(/\r\n|./gsu)) {
+    if (token === '\r\n') point++;
+    else if (token.length === 2) offsets.push(null);
+    offsets.push(++point);
+  }
+  return offsets;
+}
+
+async function changeLink(doc, text, media, error, range = null) {
+  if (!canWrite() || !text.is_current || !media.is_current || text.collection !== media.collection)
+    return;
+  const modal = $('modal');
+  if (modal.ariaBusy === 'true') return;
+  const enabled = [...modal.querySelectorAll('button:enabled,select:enabled,textarea:enabled')];
+  enabled.forEach((n) => (n.disabled = true));
+  modal.ariaBusy = 'true';
+  error.textContent = '';
+  try {
+    const path = '/api/bindings/' + enc(text.id) + '/' + enc(media.id);
+    await api(path, range ? { method: 'PUT', json: range } : { method: 'DELETE' });
+    modal.close();
+    details(doc, true, range ? [range] : []);
+  } catch (err) {
+    error.textContent = errorText(err);
+    enabled.forEach((n) => (n.disabled = false));
+  } finally {
+    modal.removeAttribute('aria-busy');
+  }
+}
+function linkActions(confirm) {
+  const cancel = t('取消', 'Cancel');
+  return div(
+    'actions',
+    btn(cancel, cancel, null, () => $('modal').close()),
+    confirm,
+  );
+}
+
+function chooseLink(doc, files, initial) {
+  const points = Array.from(doc.text);
+  const offsets = selectionOffsets(doc.text);
+  const source = el('textarea', {
+    readOnly: true,
+    rows: 4,
+    value: doc.text,
+    'aria-describedby': 'selectionNote',
+  });
+  const selected = el('div', { id: 'selectionNote', class: 'selected-quote', role: 'status' });
+  const all = t('选择整段', 'Select all');
+  const selectAll = btn(all, all, null, () => {
+    source.focus();
+    source.select();
+    updateSelection();
+  });
+  const file = el(
+    'select',
+    {},
+    el('option', { value: '' }, t('请选择文件', 'Choose a file')),
+    ...files.map((f) =>
+      el('option', { value: f.id }, f.title + (f.source !== f.title ? ' · ' + f.source : '')),
+    ),
+  );
+  const target = el('select');
+  const preview = div('link-preview');
+  const error = el('div', { class: 'danger', role: 'alert' });
+  let range = null;
+  let media = null;
+  let segments = [];
+  let listJob, previewJob;
+  const save = t('确认关联', 'Confirm link');
+  const confirm = btn(
+    save,
+    save,
+    'link',
+    () => {
+      if (range && media) changeLink(doc, doc, media, error, range);
+    },
+    'button primary',
+  );
+  const moreText = t('加载更多片段', 'Show more segments');
+  const more = btn(moreText, moreText, 'down', loadTargets);
+  const segmentField = div('link-target', label(t('媒体片段', 'Media segment'), target), more);
+  segmentField.hidden = true;
+
+  function updateSelection() {
+    if (source.disabled) return;
+    const start = offsets[source.selectionStart];
+    const end = offsets[source.selectionEnd];
+    const quote = start != null && end != null ? points.slice(start, end).join('') : '';
+    range = quote.trim() ? { start, end } : null;
+    selected.textContent = range
+      ? t('已选 ', 'Selected ') +
+        count(end - start) +
+        t(' 个字符 · ', end - start === 1 ? ' character · ' : ' characters · ') +
+        quote
+      : t(
+          '请拖动选中要关联的文字，或选择整段。',
+          'Highlight the words to link or select the entire segment.',
+        );
+    confirm.disabled = !range || !media;
+  }
+  function chooseTarget() {
+    previewJob?.abort();
+    preview.replaceChildren();
+    media = segments.find((s) => s.id === target.value) || null;
+    confirm.disabled = !range || !media;
+    if (!media) return;
+    previewJob = job();
+    if (media.modality === 'audio') {
+      const player = el('audio', { controls: true, preload: 'metadata' });
+      const message = small('');
+      preview.append(player, message);
+      playback(media, player, previewJob, message);
+    } else {
+      const img = el('img', { alt: media.title });
+      preview.append(img);
+      loadPreview(img, media.id, previewJob);
+    }
+  }
+  async function loadTargets() {
+    const chosen = files.find((f) => f.id === file.value);
+    if (!chosen) return;
+    listJob?.abort();
+    const task = (listJob = job());
+    error.textContent = '';
+    segmentField.hidden = false;
+    target.disabled = more.disabled = true;
+    more.hidden = false;
+    more.textContent = t('加载中…', 'Loading…');
+    try {
+      const url = '/api/documents/' + enc(chosen.id) + '/segments?limit=50&offset=' + segments.length;
+      const rows = await api(url, { signal: task.signal });
+      if (task.signal.aborted) return;
+      if (
+        rows.some(
+          (s) =>
+            !s.is_current ||
+            s.collection !== doc.collection ||
+            s.document_id !== chosen.id ||
+            s.modality !== chosen.modality,
+        )
+      ) {
+        segments = [];
+        target.replaceChildren();
+        chooseTarget();
+        more.hidden = true;
+        error.textContent = t(
+          '文件已变更，请刷新后重试。',
+          'This file has changed. Refresh and try again.',
+        );
+        return;
+      }
+      for (const s of rows) {
+        segments.push(s);
+        const caption = [t('片段 ', 'Segment ') + segments.length, where(s), s.text?.slice(0, 60)]
+          .filter(Boolean)
+          .join(' · ');
+        target.append(el('option', { value: s.id }, caption));
+      }
+      more.hidden = rows.length !== 50 || segments.length >= chosen.segments;
+      more.textContent = moreText;
+      if (!segments.length)
+        error.textContent = t('没有当前可用的片段。', 'No current segments available.');
+      if (segments.length === 1 && more.hidden) {
+        target.value = segments[0].id;
+        segmentField.hidden = chosen.modality === 'image';
+        chooseTarget();
+      }
+    } catch (err) {
+      if (task.signal.aborted) return;
+      error.textContent = errorText(err);
+      more.textContent = t('重试', 'Try again');
+    } finally {
+      if (!task.signal.aborted) target.disabled = more.disabled = false;
+    }
+  }
+  target.onchange = chooseTarget;
+  file.onchange = () => {
+    listJob?.abort();
+    segments = [];
+    target.replaceChildren(el('option', { value: '' }, t('请选择片段', 'Choose a segment')));
+    chooseTarget();
+    segmentField.hidden = true;
+    error.textContent = '';
+    loadTargets();
+  };
+  const heading = t('选取原文', 'Select text');
+  source.setAttribute('aria-label', heading);
+  source.onselect = source.onkeyup = source.onpointerup = source.onselectionchange = updateSelection;
+  showModal(
+    t('关联媒体', 'Link media'),
+    div(
+      'modal-body link-form',
+      small([doc.collection, doc.title, where(doc)].filter(Boolean).join(' · ')),
+      div('row-heading', el('b', {}, heading), selectAll),
+      source,
+      selected,
+      label(t('同库媒体文件', 'Media in this collection'), file),
+      segmentField,
+      preview,
+      small(
+        t(
+          '如果这两个片段已经关联，确认后将更新原文范围。',
+          'If these segments are already linked, confirming will replace the selected text range.',
+        ),
+      ),
+      error,
+      linkActions(confirm),
+    ),
+  );
+  if (initial) source.setSelectionRange(...initial);
+  updateSelection();
+  $('modal').addEventListener(
+    'close',
+    () => {
+      listJob?.abort();
+      previewJob?.abort();
+    },
+    { once: true },
+  );
+}
+
+function renderLink(links, doc, item) {
+  const { text_id, media_id, start, end } = item.scores.binding;
+  const fromText = doc.id === text_id;
+  const [text, media] = fromText ? [doc, item] : [item, doc];
+  if (text.id !== text_id || media.id !== media_id || text.collection !== media.collection) return;
+  const points = Array.from(text.text);
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    start >= end ||
+    end > points.length
+  )
+    return;
+  const quote = points.slice(start, end).join('');
+  const play = fromText && ['audio', 'video'].includes(media.modality);
+  const caption = [item.title, where(item), points.slice(start, Math.min(start + 40, end)).join('')]
+    .filter(Boolean)
+    .join(' · ');
+  if (!links.childElementCount)
+    links.append(
+      el('h3', {}, fromText ? t('已关联媒体', 'Linked media') : t('已关联原文', 'Linked text')),
+    );
+  const open = btn(
+    null,
+    (play ? t('播放 ', 'Play ') : t('查看 ', 'View ')) + caption,
+    null,
+    () => details(item, true, fromText ? [] : [{ start, end }], play),
+    'related link-row',
+  );
+  open.append(
+    badge(item),
+    div(
+      'file-info',
+      el('b', { class: 'truncate' }, item.title),
+      el('span', { class: 'muted', title: quote }, quote),
+    ),
+    where(item) ? small(where(item)) : null,
+    icon(play ? 'play' : 'right'),
+  );
+  const row = div('linked', open);
+  if (canWrite() && text.is_current && media.is_current) {
+    const remove = t('解除关联', 'Unlink');
+    row.append(
+      btn(
+        null,
+        remove + ' · ' + caption,
+        'close',
+        () => {
+          const error = el('div', { class: 'danger', role: 'alert' });
+          const confirm = btn(
+            remove,
+            remove,
+            null,
+            () => changeLink(doc, text, media, error),
+            'button primary destructive',
+          );
+          showModal(
+            t('解除关联？', 'Unlink these segments?'),
+            div(
+              'modal-body link-form',
+              el('b', {}, [text.title, where(text)].filter(Boolean).join(' · ')),
+              div('selected-quote', quote),
+              div(
+                'row-heading',
+                badge(media),
+                el('b', {}, [media.title, where(media)].filter(Boolean).join(' · ')),
+              ),
+              small(
+                t(
+                  '只解除这对片段的关联。原文和媒体文件都会保留。',
+                  'This removes the link between these two segments. Both files will be kept.',
+                ),
+              ),
+              error,
+              linkActions(confirm),
+            ),
+          );
+        },
+        'icon danger',
+      ),
+    );
+  }
+  links.append(row);
+}
+
+function relatedList(doc, evidence, box, task, links) {
   const base = evidence
-    ? '/api/evidence/' + enc(doc.id) + '/related'
+    ? '/api/evidence/' + enc(doc.id) + '/related?limit=100'
     : '/api/documents/' + enc(doc.id) + '/versions';
   api(base, { signal: task.signal })
     .then((rows) => {
       if (task.signal.aborted) return;
-      const others = rows.filter((item) => item.id !== doc.id);
+      const others = [];
+      for (const item of rows) {
+        if (item.id === doc.id) continue;
+        if (evidence && item.scores?.binding) renderLink(links, doc, item);
+        else others.push(item);
+      }
       if (!others.length) return;
       box.append(
         el('h3', {}, evidence ? t('关联片段', 'Related segments') : t('其他版本', 'Other versions')),
@@ -1333,7 +1835,16 @@ function relatedList(doc, evidence, box, task) {
       }
     })
     .catch(() => {
-      /* Additional context is optional for a single citation. */
+      if (task.signal.aborted || !evidence) return;
+      const retry = t('重试', 'Try again');
+      box.replaceChildren(
+        small(t('未能读取关联片段。', 'Could not load linked segments.')),
+        btn(retry, retry, 'retry', () => {
+          links.replaceChildren();
+          box.replaceChildren();
+          relatedList(doc, evidence, box, task, links);
+        }),
+      );
     });
 }
 function browseSegments(doc, body, task) {
@@ -1385,7 +1896,41 @@ function browseSegments(doc, body, task) {
   }
   load();
 }
-async function details(record, evidence = true) {
+function showQuotes(body, text, ranges) {
+  const title = t('引用原文', 'Quoted text');
+  const heading = div('quote-nav', el('h3', {}, title));
+  const passage = markedPassage(text, ranges);
+  const panel = el(
+    'div',
+    { class: 'quote-panel', tabIndex: 0, role: 'region', 'aria-label': title },
+    passage,
+  );
+  const marks = passage.querySelectorAll('mark');
+  const position = el('span', { class: 'muted', 'aria-live': 'polite' });
+  let index = 0;
+  function jump(step) {
+    marks[index].removeAttribute('aria-current');
+    index = (index + step + marks.length) % marks.length;
+    const current = marks[index];
+    current.setAttribute('aria-current', 'true');
+    position.textContent = index + 1 + ' / ' + marks.length;
+    const room = Math.max(0, panel.clientHeight - current.offsetHeight);
+    panel.scrollTop = current.offsetTop - Math.min(panel.clientHeight / 3, room / 2);
+  }
+  if (marks.length > 1) {
+    heading.append(
+      btn(null, t('上一处高亮', 'Previous highlight'), 'right', () => jump(-1), 'icon previous'),
+      position,
+      btn(null, t('下一处高亮', 'Next highlight'), 'right', () => jump(1), 'icon'),
+    );
+  }
+  body.append(heading, panel);
+  requestAnimationFrame(() => {
+    if (panel.isConnected) jump(0);
+  });
+}
+
+async function details(record, evidence = true, ranges = [], play = false) {
   const drawer = $('drawer');
   detailsJob?.abort();
   const task = (detailsJob = job());
@@ -1418,6 +1963,17 @@ async function details(record, evidence = true) {
       where(doc) ? el('b', { class: 'where' }, where(doc)) : null,
     ),
   );
+  const highlighted = ranges.length && doc.id === record.id && doc.text === record.text;
+  if (highlighted) showQuotes(body, doc.text, ranges);
+  else if (ranges.length)
+    body.append(
+      small(
+        t(
+          '当前原文与引用不一致，未标记高亮。',
+          'The source differs from the citation. Highlights are unavailable.',
+        ),
+      ),
+    );
   if (evidence && ['image', 'pdf'].includes(doc.modality)) {
     const img = el('img', { class: 'preview', alt: doc.title });
     body.append(img);
@@ -1434,7 +1990,7 @@ async function details(record, evidence = true) {
     });
     const message = small('');
     body.append(media, message);
-    playback(doc, media, task, message);
+    playback(doc, media, task, message, play);
     if (doc.start != null)
       body.append(
         btn(
@@ -1454,8 +2010,26 @@ async function details(record, evidence = true) {
         ),
       );
   }
-  if (doc.text)
+  if (doc.text && !highlighted)
     body.append(el('h3', {}, t('片段内容', 'Excerpt')), el('p', { class: 'excerpt' }, doc.text));
+  const links = div('links');
+  body.append(links);
+  if (
+    evidence &&
+    canWrite() &&
+    doc.is_current &&
+    ['text', 'pdf'].includes(doc.modality) &&
+    doc.text.trim()
+  ) {
+    const files = state.files.filter(
+      (f) =>
+        f.collection === doc.collection &&
+        !f.retired_at &&
+        f.segments &&
+        ['image', 'audio', 'video'].includes(f.modality),
+    );
+    if (files.length) body.append(linkButton(doc, files, body.querySelector('.excerpt')));
+  }
   const more = div('extras');
   for (const [key, name] of [
     ['ocr', t('识别文字', 'Recognized text')],
@@ -1542,7 +2116,7 @@ async function details(record, evidence = true) {
   if (!evidence) browseSegments(doc, body, task);
   const box = div('related-box');
   body.append(box);
-  relatedList(doc, evidence, box, task);
+  relatedList(doc, evidence, box, task, links);
 }
 $('language').onclick = () => {
   locale = t('en', 'zh-CN');

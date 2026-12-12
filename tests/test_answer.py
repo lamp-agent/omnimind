@@ -49,6 +49,7 @@ def test_extract_exact_sentence_with_locator():
     assert result == {
         "answer": "雪松计划的截止日期是周四。 [1]",
         "citations": [chunk],
+        "supports": [{"citation": 1, "start": 4, "end": 17, "quote": "雪松计划的截止日期是周四。"}],
         "grounded": True,
     }
 
@@ -176,6 +177,10 @@ def test_real_http_roundtrip_minimizes_data_and_builds_indices(server):
         reply["answer"] == "Orchid opens in Room 7 on Tuesday. [1][2]\nOrchid opens on Tuesday. [2]"
     )
     assert reply["citations"] == [room, date]
+    assert reply["supports"] == [
+        {"citation": i, "start": 0, "end": len(h["text"]), "quote": h["text"]}
+        for i, h in enumerate([room, date], 1)
+    ]
     [(path, auth, data)] = server.calls
     assert path == "/v1/chat/completions" and auth == "Bearer local-fixture"
     assert data["model"] == "fixture" and data["response_format"] == {"type": "json_object"}
@@ -202,6 +207,66 @@ def test_reject_invalid_evidence(server, index, quote, text):
     )
     result = answer(Store(hit("h", "Orchid blooms.")), USER, "Orchid")
     assert not result["grounded"] and not result["citations"]
+
+
+def test_quote_agreement_uses_local_location_and_ignores_untrusted_fields(monkeypatch, server):
+    from omnimind import quote_reader
+
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", "quote")
+    first = hit("a", "The earlier report gives -5 degrees.", source="never-send://a")
+    second = hit(
+        "b", "📎 Current report: -5 degrees. Corrected: 12 degrees.", source="never-send://b"
+    )
+
+    def candidates(items, query):
+        assert items == [first, second]
+        return [
+            (
+                9,
+                h,
+                {
+                    "citation": 1,
+                    "start": h["text"].index(q),
+                    "end": h["text"].index(q) + len(q),
+                    "quote": q,
+                },
+            )
+            for h, q in [(first, "-5"), (second, "12")]
+        ]
+
+    monkeypatch.setattr(quote_reader, "_candidates", candidates)
+    kb = Store(first, second)
+    for payload in (
+        '{"answer":"5"}',
+        '{"answer":"1.2"}',
+        '{"answer":"12","citation":1}',
+        '{"answer":""}',
+        "null",
+    ):
+        server.content = payload
+        denied = answer(kb, USER, "What temperature did the report record?")
+        assert not denied["grounded"] and not denied["supports"]
+    server.content = '{"answer":"12"}'
+    accepted = answer(kb, USER, "What temperature did the report record?")
+    assert accepted["citations"] == [second] and accepted["answer"] == "12 [1]"
+    assert accepted["supports"][0]["start"] == second["text"].index("12")
+    payload = server.calls[-1][2]
+    assert payload["response_format"]["type"] == "json_schema"
+    assert "never-send" not in json.dumps(payload)
+    assert not answer(kb, USER, "What temperature did the report record?", limit=1)["grounded"]
+
+
+def test_quote_reader_local_rejection_never_calls_provider(monkeypatch, server):
+    from omnimind import quote_reader
+
+    src = hit("a", "The earlier report gives -5 degrees.")
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", "quote")
+    monkeypatch.setattr(quote_reader, "_candidates", lambda *a: [(-10, src, {"quote": "5"})])
+    assert not answer(Store(src), USER, "How cold?")["grounded"]
+    assert not server.calls
+    monkeypatch.delenv("OMNIMIND_ANSWER_URL")
+    with pytest.raises(RuntimeError, match="OMNIMIND_ANSWER_URL"):
+        answer(Store(src), USER, "How cold?")
 
 
 def test_refusal_and_transport_errors_are_distinct(server):

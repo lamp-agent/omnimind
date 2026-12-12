@@ -1,0 +1,205 @@
+{
+  "protocol": "momentbench-0.2.5-nasa16-v1",
+  "revision": "8f84c4659ec0c7e1e78c8b40cfff4651972c395e",
+  "manifest_sha256": "9d133abb16f760f3ef0611882b43b604d9323702ebb0fd976b58ca6cab80b2cf",
+  "documents": 16,
+  "duration_seconds": 2218.49,
+  "queries": 157,
+  "omnimind": "0.2.0",
+  "device": "cuda",
+  "python": "3.13.12",
+  "packages": {
+    "av": "19.1.0",
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "scipy": "1.18.1",
+    "torch": "2.12.1+cu130",
+    "transformers": "5.27.1",
+    "torchvision": "0.27.1+cu130"
+  },
+  "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+  "enrichment": "off",
+  "search": "dense",
+  "indexed": 16,
+  "cached": 0,
+  "windows": 899,
+  "index_seconds": 573.094,
+  "query_seconds": 12.989,
+  "scores": {
+    "all": {
+      "n": 157,
+      "hit1": 49,
+      "hit5": 85,
+      "recall@1": 0.312102,
+      "recall@5": 0.541401,
+      "recall@1-tiou0.3": 0.407643,
+      "recall@1-tiou0.7": 0.242038,
+      "mean_best_tiou@5": 0.517413,
+      "query_ci95": [
+        0.242038,
+        0.388535
+      ],
+      "empty": 0,
+      "failures": 0
+    },
+    "positive": {
+      "n": 133,
+      "hit1": 49,
+      "hit5": 85,
+      "recall@1": 0.368421,
+      "recall@5": 0.639098,
+      "recall@1-tiou0.3": 0.481203,
+      "recall@1-tiou0.7": 0.285714,
+      "mean_best_tiou@5": 0.610781,
+      "query_ci95": [
+        0.285714,
+        0.451128
+      ],
+      "empty": 0,
+      "failures": 0,
+      "asset_clusters": 15,
+      "asset_ci95": [
+        0.301471,
+        0.426667
+      ]
+    },
+    "tier": {
+      "1": {
+        "n": 84,
+        "hit1": 33,
+        "hit5": 59,
+        "recall@1": 0.392857,
+        "recall@5": 0.702381,
+        "recall@1-tiou0.3": 0.464286,
+        "recall@1-tiou0.7": 0.321429,
+        "mean_best_tiou@5": 0.665097,
+        "query_ci95": [
+          0.285714,
+          0.5
+        ],
+        "empty": 0,
+        "failures": 0
+      },
+      "2": {
+        "n": 25,
+        "hit1": 15,
+        "hit5": 23,
+        "recall@1": 0.6,
+        "recall@5": 0.92,
+        "recall@1-tiou0.3": 0.8,
+        "recall@1-tiou0.7": 0.44,
+        "mean_best_tiou@5": 0.767445,
+        "query_ci95": [
+          0.4,
+          0.8
+        ],
+        "empty": 0,
+        "failures": 0
+      },
+      "3": {
+        "n": 24,
+        "hit1": 0,
+        "hit5": 0,
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@1-tiou0.3": 0.0,
+        "recall@1-tiou0.7": 0.0,
+        "mean_best_tiou@5": 0.0,
+        "query_ci95": [
+          0.0,
+          0.0
+        ],
+        "empty": 0,
+        "failures": 0
+      },
+      "4": {
+        "n": 24,
+        "hit1": 1,
+        "hit5": 3,
+        "recall@1": 0.041667,
+        "recall@5": 0.125,
+        "recall@1-tiou0.3": 0.208333,
+        "recall@1-tiou0.7": 0.0,
+        "mean_best_tiou@5": 0.257484,
+        "query_ci95": [
+          0.0,
+          0.125
+        ],
+        "empty": 0,
+        "failures": 0
+      }
+    },
+    "positive_split": {
+      "public": {
+        "n": 105,
+        "hit1": 40,
+        "hit5": 72,
+        "recall@1": 0.380952,
+        "recall@5": 0.685714,
+        "recall@1-tiou0.3": 0.504762,
+        "recall@1-tiou0.7": 0.295238,
+        "mean_best_tiou@5": 0.653403,
+        "query_ci95": [
+          0.285714,
+          0.47619
+        ],
+        "empty": 0,
+        "failures": 0
+      },
+      "rolling": {
+        "n": 28,
+        "hit1": 9,
+        "hit5": 13,
+        "recall@1": 0.321429,
+        "recall@5": 0.464286,
+        "recall@1-tiou0.3": 0.392857,
+        "recall@1-tiou0.7": 0.25,
+        "mean_best_tiou@5": 0.450951,
+        "query_ci95": [
+          0.142857,
+          0.5
+        ],
+        "empty": 0,
+        "failures": 0
+      }
+    },
+    "positive_domain": {
+      "aerospace": {
+        "n": 126,
+        "hit1": 44,
+        "hit5": 79,
+        "recall@1": 0.349206,
+        "recall@5": 0.626984,
+        "recall@1-tiou0.3": 0.460317,
+        "recall@1-tiou0.7": 0.293651,
+        "mean_best_tiou@5": 0.61179,
+        "query_ci95": [
+          0.261905,
+          0.444444
+        ],
+        "empty": 0,
+        "failures": 0
+      },
+      "robotics": {
+        "n": 7,
+        "hit1": 5,
+        "hit5": 6,
+        "recall@1": 0.714286,
+        "recall@5": 0.857143,
+        "recall@1-tiou0.3": 0.857143,
+        "recall@1-tiou0.7": 0.142857,
+        "mean_best_tiou@5": 0.592618,
+        "query_ci95": [
+          0.428571,
+          1.0
+        ],
+        "empty": 0,
+        "failures": 0
+      }
+    },
+    "diagnostics": {
+      "positive_right_video_in_first5": 126,
+      "positive_reachable_with_one_window": 104
+    }
+  }
+}

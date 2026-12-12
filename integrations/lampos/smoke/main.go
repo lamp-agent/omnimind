@@ -30,6 +30,7 @@ const exampleOrigin = "https://knowledge.example.com"
 
 type result struct {
 	EvidenceID string `json:"evidence_id"`
+	DocumentID string `json:"document_id"`
 	Collection string
 	Text       string
 	Title      string
@@ -116,8 +117,8 @@ func main() {
 		scopes = append(scopes, "tool:"+tool.Name)
 		specs[tool.Name] = tool.RemoteToolSpec
 	}
-	if len(specs) != 3 {
-		panic("expected the three example tools")
+	if len(specs) != 4 {
+		panic("expected the four example tools")
 	}
 	bridge, err := remote.New(remote.Config{AllowedEndpoints: endpoints, ResolveSecret: func(dest, ref string) (string, bool) {
 		return mac, ref == "OMNIMIND"
@@ -168,7 +169,7 @@ func main() {
 			panic("no results")
 		}
 		for _, hit := range response.Hits {
-			if hit.Collection != "published-manuals" || hit.EvidenceID == "" {
+			if hit.Collection != "published-manuals" || hit.EvidenceID == "" || hit.DocumentID == "" {
 				panic("unexpected projection")
 			}
 		}
@@ -208,7 +209,7 @@ func main() {
 		panic("expected a single authorized sequence")
 	}
 	pair := ordered.Pairs[0]
-	if pair.First.End > pair.Then.Start || pair.Then.Start != 3 || pair.Gap != 0 || pair.First.EvidenceID == pair.Then.EvidenceID {
+	if pair.First.DocumentID == "" || pair.First.DocumentID != pair.Then.DocumentID || pair.First.End > pair.Then.Start || pair.Then.Start != 3 || pair.Gap != 0 || pair.First.EvidenceID == pair.Then.EvidenceID {
 		panic("wrong time order")
 	}
 	for _, clip := range []result{pair.First, pair.Then} {
@@ -219,4 +220,46 @@ func main() {
 		}
 	}
 	fmt.Println("PASS ordered video events and both original time ranges verified")
+
+	// The fixture has two matching windows in one authorized video.
+	videoHits := func(group string) []result {
+		body := map[string]any{"query": "events.avi", "modalities": []string{"video"}}
+		if group != "" {
+			body["group_by"] = group
+		}
+		var response struct{ Hits []result }
+		check(json.Unmarshal(call("search", body), &response))
+		return response.Hits
+	}
+	defaultHits, byEvidence, byDocument := videoHits(""), videoHits("evidence"), videoHits("document")
+	if len(defaultHits) != 2 || len(byEvidence) != 2 || len(byDocument) != 1 ||
+		defaultHits[0] != byEvidence[0] || defaultHits[1] != byEvidence[1] ||
+		byDocument[0].DocumentID != pair.First.DocumentID || byDocument[0] != defaultHits[0] || byDocument[0].Collection != "published-manuals" {
+		panic("document grouping changed the evidence reference")
+	}
+	var clip struct{ Evidence result }
+	check(json.Unmarshal(call("evidence", map[string]any{"evidence_id": byDocument[0].EvidenceID}), &clip))
+	if clip.Evidence != byDocument[0] {
+		panic("grouped evidence did not resolve")
+	}
+	fmt.Println("PASS document grouping kept the best matching video window and its citation")
+
+	var candidates struct {
+		Moments []struct {
+			DocumentID        string `json:"document_id"`
+			Start, End, Score float64
+			Segments          []result
+		}
+	}
+	check(json.Unmarshal(call("moments", map[string]any{"query": "red then blue"}), &candidates))
+	if len(candidates.Moments) != 1 {
+		panic("expected one authorized moment")
+	}
+	moment := candidates.Moments[0]
+	if moment.DocumentID != pair.First.DocumentID || moment.Score <= 0 ||
+		moment.Start != pair.First.Start || moment.End != pair.Then.End ||
+		len(moment.Segments) != 2 || moment.Segments[0] != pair.First || moment.Segments[1] != pair.Then {
+		panic("moment lost its original time span or supporting evidence")
+	}
+	fmt.Println("PASS moment candidate retained the original span and both evidence IDs")
 }

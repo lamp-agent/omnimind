@@ -88,6 +88,39 @@ again with `.\Start-OmniMind.cmd --check --audio`. If the launcher's output
 says coverage was skipped, provide a grant to verify that tenant and its
 collections before serving queries. The launcher never enumerates other tenants.
 
+## 可选短答案阅读器 · Optional span reader
+
+需要从证据中摘取人名、日期或地点等短答案时，可以单独传入 `-SpanPath`。
+它只影响问答阶段，不会更换检索编码器、扩大访问权限或重建资料库。
+两种双击启动方式都保留默认问答配置。要恢复默认配置，重新启动时省略这个参数。
+
+1. 在现有环境中安装 `.[span]`，其中包括 `tokenizers` 和 `onnxruntime`。
+   已有这两个依赖的环境可直接预检。
+2. 准备支持的本地模型快照。示例将 [TinyRoBERTa](https://huggingface.co/onnx-community/tinyroberta-squad2-ONNX/tree/7c9f69b7e6228375169a4553bcfa6639152e3a69)
+   放在 `models\tinyroberta-squad2`。也可以使用 [XLM-R](https://huggingface.co/onnx-community/xlm-roberta-base-squad2-distilled-ONNX/tree/484112fae76dde6ad01b640192d559cbc2d488e1)
+   并将路径替换为 `models\xlmr-squad2`。从同一快照中取出 `tokenizer.json` 和
+   `onnx\model_int8.onnx`，保留子目录结构。传入目录，不要直接传入 ONNX 文件。
+3. 先用 `-CheckOnly` 检查依赖及模型文件。确认终端显示的阅读器、编码器和数据目录后再启动。
+
+```powershell
+.\.venv-neural\Scripts\python.exe -m pip install -e '.[span]'
+.\scripts\start-local.ps1 -Environment .venv-neural -SpanPath models\tinyroberta-squad2 -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-neural -SpanPath models\tinyroberta-squad2 -OpenBrowser
+```
+
+上例使用轻量库 `.omnimind-local`。`-Environment` 只选择 Python 运行环境。
+若要打开已有 Gemma 库，请在原有启动参数上追加 `-SpanPath`，
+保留原先使用的 `-GemmaPath`、`-DataDirectory` 以及选用的声音检索等参数。
+核对回答时，打开引用的原段落，确认短答案与问题对应。
+
+The PowerShell launcher accepts `-SpanPath` independently of Gemma, Whisper,
+OCR and CLAP. The `span` extra installs the two CPU runtime dependencies.
+Point to a supported local snapshot and run `-CheckOnly` to verify imports
+and file hashes without opening an inference session. A missing or mismatched
+snapshot stops startup. Keep your original library and authorization settings.
+The launcher sets `OMNIMIND_ANSWER_READER=span` and `OMNIMIND_SPAN_PATH` only
+for the selected child process. Neither shortcut enables the reader automatically.
+
 ## Verify one local process end to end
 
 Install the `dev`, `gemma`, `ocr` and `asr` extras in the same environment. Set `OMNIMIND_GEMMA_TEST_PATH` to a local snapshot and the `OMNIMIND_TEST_OCR_*` and `OMNIMIND_TEST_ASR_*` test variables from [the enrichment guide](enrich.md). Use a short recording and a clear image with a known phrase. Then run the optional CPU test.
@@ -156,6 +189,7 @@ Paths with spaces are supported. For example:
 | `-GemmaPath` | Local EmbeddingGemma 2 snapshot containing `model.safetensors`, processor, tokenizer and configuration files. |
 | `-Device` | Gemma device. Defaults to `cpu`. Use `cuda` or `cuda:N` with compatible hardware and PyTorch. |
 | `-WhisperPath` | Local faster-whisper model directory with `model.bin`, `tokenizer.json` and `config.json`. CPU int8 transcription. |
+| `-SpanPath` | Local short-answer reader directory with a pinned tokenizer and INT8 ONNX model. Works with either base encoder and needs no reindexing. |
 | `-ClapPath` | Local CLAP snapshot. Sets `OMNIMIND_AUDIO_MODE=hybrid` and `OMNIMIND_CLAP_PATH`. Works with either base encoder. |
 | `-TranslationPath` | Local OPUS-MT directory. Sets `OMNIMIND_TRANSLATION_PATH` for Chinese sound queries. Requires `-ClapPath`. |
 | `-IndexAudio` | Explicitly fill missing or outdated current sound vectors in the authorized scope before serving. Requires `-ClapPath` and write permission. `-CheckOnly` always prevents writes. |

@@ -108,11 +108,15 @@ class Remote:
     def invoke(self, who: Principal, name: str, args: BaseModel) -> tuple[list, dict]:
         from mcp import types
 
+        arguments = args.model_dump()
+        # Older bridges reject unknown fields, even an explicit default.
+        if name == "kb_search" and arguments.get("group_by") == "evidence":
+            del arguments["group_by"]
         payload = {
             "tenant": who.tenant,
             "collections": sorted(who.collections),
             "name": name,
-            "arguments": args.model_dump(),
+            "arguments": arguments,
         }
         with self.client.stream("POST", self.endpoint, json=payload) as response:
             if response.status_code in {401, 403, 404}:

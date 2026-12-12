@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -190,7 +191,21 @@ class Retriever:
                     best[doc] = {"first": a, "then": b, "gap": max(0.0, gap), "score": score}
         return sorted(best.values(), key=lambda item: -item["score"])[:limit]
 
-    def search(self, who, query, file, collection, modalities, limit, mode, as_of, evidence_id):
+    def search(
+        self,
+        who,
+        query,
+        file,
+        collection,
+        modalities,
+        limit,
+        mode,
+        as_of,
+        evidence_id,
+        group_by="evidence",
+    ):
+        if group_by not in ("evidence", "document"):
+            raise ValueError("group_by must be evidence or document")
         if not 1 <= limit <= 100:
             raise ValueError("Limit must be 1..100")
         if mode not in ("hybrid", "dense", "lexical"):
@@ -210,7 +225,8 @@ class Retriever:
             where += " AND c.id<>?"
             params.append(evidence_id)
         words = lexical.terms(query)
-        pool = min(400, max(60, limit * 5))
+        grouped = group_by == "document"
+        pool = 400 if grouped else min(400, max(60, limit * 5))
         sparse = {}
         dense = {}
         sound = {}
@@ -223,50 +239,84 @@ class Retriever:
             and (not modalities or bool({"audio", "video"}.intersection(modalities)))
         )
         only_audio = expert and audio.mode == "clap"
+        expression = " OR ".join('"' + v + '"' for v in words)
         with self.kb.connection() as db:
-            if words and mode != "dense" and not only_audio:
-                expression = " OR ".join('"' + v + '"' for v in words)
-                sparse = dict(
-                    db.execute(
-                        f"""SELECT c.seq, -bm25(words,1.75,1.0)
-                      FROM words JOIN chunks c ON c.seq=words.rowid JOIN documents d ON d.id=c.doc
-                      WHERE words MATCH ? AND {where}
-                      ORDER BY bm25(words,1.75,1.0),c.seq LIMIT ?""",
-                        [expression, *params, pool],
-                    )
-                )
             queries = None
             if mode != "lexical" and not only_audio:
                 queries = self._queries(db, who, query, file, evidence_id, as_of)
-                # The expert scores all audible windows separately. Keep text, images,
-                # and silent video eligible in the native stream, even for small k.
-                native_where = where
+            excluded = set()
+            sound_query = {}
+            while True:
+                page_where, args = where, list(params)
+                if excluded:
+                    page_where += " AND c.doc NOT IN (SELECT value FROM json_each(?))"
+                    args.append(json.dumps(sorted(excluded)))
+                lexical_hits = {}
+                semantic_hits = {}
+                if words and mode != "dense" and not only_audio:
+                    lexical_hits = dict(
+                        db.execute(
+                            f"""SELECT c.seq, -bm25(words,1.75,1.0)
+                        FROM words JOIN chunks c ON c.seq=words.rowid JOIN documents d ON d.id=c.doc
+                        WHERE words MATCH ? AND {page_where}
+                        ORDER BY bm25(words,1.75,1.0),c.seq LIMIT ?""",
+                            [expression, *args, pool],
+                        )
+                    )
+                    sparse.update(lexical_hits)
+                if queries is not None:
+                    native_where = page_where
+                    if expert:
+                        # Only silent videos have visual fallback. An audio-only
+                        # digital silence may still match a filename via FTS.
+                        native_where += """ AND c.modality <> 'audio' AND NOT EXISTS (
+                            SELECT 1 FROM audio_vectors a WHERE a.seq=c.seq AND a.vec IS NOT NULL)"""
+                    semantic_hits = self._dense(db, native_where, args, queries, pool)
                 if expert:
-                    # Digital silence in an audio-only window has no visual fallback.
-                    # Its filename and any text remain eligible in the sparse channel.
-                    native_where += """ AND c.modality <> 'audio' AND NOT EXISTS (
-                         SELECT 1 FROM audio_vectors a WHERE a.seq=c.seq AND a.vec IS NOT NULL)"""
-                dense = self._dense(db, native_where, params, queries, pool)
-            if expert:
-                merged, sound = audio.score(
-                    db,
-                    where,
-                    params,
-                    query,
-                    pool,
-                    queries,
-                    getattr(self.kb.encoder, "similarities", None),
+                    merged, scores = audio.score(
+                        db,
+                        page_where,
+                        args,
+                        query,
+                        pool,
+                        queries,
+                        getattr(self.kb.encoder, "similarities", None),
+                        query_cache=sound_query,
+                    )
+                    sound.update(scores)
+                    semantic_hits.update(merged)
+                    semantic_hits = dict(
+                        sorted(semantic_hits.items(), key=lambda p: (-p[1], p[0]))[:pool]
+                    )
+                dense.update(semantic_hits)
+                if not grouped or max(len(lexical_hits), len(semantic_hits)) < pool:
+                    break
+                # A single long book can exhaust both candidate lists. Backfill
+                # from the same authorized snapshot, excluding whole revisions,
+                # and fuse scores once so later groups share the original scale.
+                page = sorted(lexical_hits.keys() | semantic_hits.keys())
+                docs = db.execute(
+                    f"""SELECT DISTINCT c.doc FROM {JOIN} WHERE {page_where}
+                        AND c.seq IN (SELECT value FROM json_each(?))""",
+                    [*args, json.dumps(page)],
                 )
-                dense.update(merged)
-                dense = dict(sorted(dense.items(), key=lambda p: (-p[1], p[0]))[:pool])
+                new = {r[0] for r in docs} - excluded
+                if not new:
+                    break
+                excluded.update(new)
+                if len(excluded) >= limit:
+                    break
+
             candidates = sorted(dense.keys() | sparse.keys())
             if not candidates:
                 return []
-            ids = ",".join("?" for _ in candidates)
+            if excluded:
+                dense = dict(sorted(dense.items(), key=lambda p: (-p[1], p[0])))
+                sparse = dict(sorted(sparse.items(), key=lambda p: (-p[1], p[0])))
             evidence = db.execute(
                 f"""SELECT {FIELDS} FROM {JOIN}
-                  WHERE {where} AND c.seq IN ({ids}) ORDER BY c.seq""",
-                [*params, *candidates],
+                  WHERE {where} AND c.seq IN (SELECT value FROM json_each(?)) ORDER BY c.seq""",
+                [*params, json.dumps(candidates)],
             )
             return _rank(
                 evidence,
@@ -279,6 +329,7 @@ class Retriever:
                 bool(file or evidence_id),
                 self.kb.encoder.name.startswith("local-"),
                 sound,
+                grouped,
             )
 
 
@@ -291,12 +342,23 @@ def _neural_sparse_weight(query: str) -> float:
 
 
 def _rank(
-    evidence, query, words, dense, sparse, limit, mode, by_media, handcrafted=False, sound=None
+    evidence,
+    query,
+    words,
+    dense,
+    sparse,
+    limit,
+    mode,
+    by_media,
+    handcrafted=False,
+    sound=None,
+    grouped=False,
 ):
     dr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(dense)}
     sr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(sparse)}
     maximum = max(sparse.values(), default=1)
     ranked = []
+    representatives = {}
     target = lexical.norm(query)
     neural_weight = _neural_sparse_weight(query)
     for row in evidence:
@@ -333,7 +395,16 @@ def _rank(
         hit = hit_view(row, score, dense=cosine, lexical=bm25, coverage=coverage, phrase=phrase)
         if sound and seq in sound:
             hit["scores"]["audio"] = sound[seq]
-        ranked.append(hit)
+        if grouped:
+            # Keep only the best segment in each source revision. Ties follow
+            # c.seq, as in evidence search. Reranking sees distinct documents.
+            doc = hit["document_id"]
+            if doc not in representatives or hit["score"] > representatives[doc]["score"]:
+                representatives[doc] = hit
+        else:
+            ranked.append(hit)
+    if grouped:
+        ranked = list(representatives.values())
     ranked.sort(key=lambda h: -h["score"])
     if mode != "hybrid":
         return ranked[:limit]
@@ -341,6 +412,8 @@ def _rank(
         from .rerank import rerank
 
         ranked = rerank(query, ranked)
+    if grouped:
+        return ranked[:limit]
     # Only suppress near-duplicates from the same source. Another document is independent evidence.
     result = []
     rest = []

@@ -1,7 +1,7 @@
 # Read-only MCP for OmniMind
 
 An MCP host starts `omnimind-mcp` as a child process. It speaks JSON-RPC over
-stdin/stdout and exposes the same seven read-only tools in either mode. Choose
+stdin/stdout and exposes the same eight read-only tools in either mode. Choose
 embedded mode for an index on this machine or the HTTP bridge for one central
 OmniMind instance shared by several clients. Each process has a fixed tenant and
 an explicit set of collections.
@@ -78,7 +78,7 @@ the client's protected environment. Keep tokens out of checked-in files.
 Every tool call rechecks the current token against the same tenant and
 intersects the allowed collections with the process grant. Removing the token
 from the grant file stops subsequent calls. A writable bearer still gets only
-the seven read tools. A process launched without these settings trusts its local
+the eight read tools. A process launched without these settings trusts its local
 operator and uses only the explicit tenant and collections.
 
 ## Client examples for embedded mode
@@ -160,8 +160,9 @@ title and version. Say which details you could not verify.”
 | `kb_evidence` | `{"evidence_id":"<hit.id>"}` | Up to 4,000 more characters. Pass back `next_offset` as `offset` while present |
 | `kb_preview` | `{"evidence_id":"<hit.id>","kind":"audio"}` | A short WAV clip or a JPEG image plus a citation |
 | `kb_search_media` | `{"evidence_id":"<hit.id>","kind":"image","collection":"training"}` | Similar evidence using the preview as a query |
+| `kb_search_moments` | `{"query":"applause, then music","max_gap":3,"limit":2}` | Candidate audio or video intervals with a citation for each contributing segment |
 | `kb_search_sequence` | `{"first":"red light","then":"blue light","max_gap":5,"collection":"training"}` | Pairs of ordered audio or video windows with separate citations and a gap in seconds |
-| `kb_related` | `{"evidence_id":"<hit.id>","limit":4}` | Adjacent passages and cross-document neighbors with shared terms. Verify every claim in the returned evidence. |
+| `kb_related` | `{"evidence_id":"<hit.id>","limit":4}` | Explicit attachments, adjacent passages and neighbors with shared terms. Verify claims against the evidence. |
 
 All tools return JSON text and MCP `structuredContent`. Each citation carries an
 evidence `id`, `document_id`, title, version, collection, modality, page number
@@ -171,6 +172,17 @@ free-form metadata. `score` measures ranking relevance.
 
 `kb_search` and `kb_search_media` accept `collection`, `modalities` and `limit` (1–10, default 5).
 Possible modalities are `text`, `pdf`, `image`, `video` and `audio`.
+
+Only `kb_search` accepts `group_by`. The default `"evidence"` can return
+several passages or time windows from the same document. For a broader set
+of sources, try `{"query":"projector setup","group_by":"document","limit":5}`.
+Each document contributes at most one hit. Two recordings with the same title
+remain distinct when their `document_id` values differ. The response still
+contains `hits`, and each hit keeps its own evidence `id` for preview and
+inspection. Omitting `group_by` or explicitly choosing `"evidence"` keeps
+requests compatible with older bridges. Upgrade the server before using
+`"document"`.
+
 The optional `query` field of `kb_search_media` refines a media query.
 For a new file, a local client can pass `mime_type` plus `data_base64` instead
 of `evidence_id`. Pass standard base64 without a data URL prefix. Supported
@@ -186,6 +198,54 @@ resized to fit 768 × 768 pixels. Sounds start at the evidence boundary and run
 for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
+
+### Following a passage to its attachment
+
+Call `kb_related` with a text or PDF evidence ID to find linked media, or
+with the media evidence ID to find the passage. An explicit attachment has
+`links: ["attachment"]` and a nested `binding` object. Both directions return
+the same four binding fields. For example, a link from the passage
+`🏮北站的灯笼是红色。` to a video clip could include these fields.
+
+```json
+{
+  "id": "clip-id",
+  "start": 12.5,
+  "end": 15.5,
+  "links": ["attachment"],
+  "binding": {"text_id": "note-id", "media_id": "clip-id", "start": 1, "end": 6}
+}
+```
+
+The outer `start` and `end` are media times in seconds. Inside `binding`,
+`[start, end)` is a zero-based range of Unicode code points within the
+original text of the segment identified by `text_id`. The example selects
+`北站的灯笼`. Count the lantern emoji as one code point. For long passages,
+request `kb_evidence` with `evidence_id=text_id` and `offset=start`, follow
+`next_offset` if necessary and keep the first `end - start` code points.
+Use `media_id` as the `evidence_id` for `kb_preview`. This opens the exact
+linked media segment, even when multiple files share the same name.
+
+If `binding` is absent, treat the result as a related item. A shared tag
+named `attachment` alone does not identify an explicit link. These tools
+can read existing bindings within the grant and cannot create or edit them.
+
+### Locating a moment from one description
+
+Use `kb_search_moments` with a single `query` of up to 2,048 characters.
+Describe one event or use explicit ordering such as “red, then blue”.
+The tool searches audio and video in current revisions. You can restrict
+the search to one permitted `collection`. The default `limit` is 3 (1–5).
+`max_gap` sets the allowed gap between successive matches in seconds,
+from 0 to 21,600 with a default of 3.
+
+Each result in `moments` contains `document_id`, `start`, `end`, `score` and
+`segments`. The interval spans the first matching window through the last
+and may include gaps. Each segment has its own evidence `id`, original
+times in seconds and up to 256 characters of text. Pass each segment's
+`id` to `kb_evidence` or `kb_preview` to check what the recording contains.
+**Similarity identifies candidates only.** A high score cannot establish
+that an event happened or pinpoint its exact boundaries.
 
 ### Finding two events in order
 
@@ -244,6 +304,27 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**在原文与附件之间跳转。** 对文字或媒体片段的 `id` 调用 `kb_related`。
+有明确关联时，结果中的 `binding.text_id` 指向原文片段，`binding.media_id`
+指向媒体片段，两个方向返回同一份关联。用 `kb_evidence` 读取前者，按
+`[binding.start, binding.end)` 取原文。范围从零开始，按 Unicode 码点计数，
+包含起点、排除终点。例如“🏮北站的灯笼是红色。”的 `[1, 6)` 是“北站的灯笼”。
+用 `kb_preview` 查看后者。媒体片段顶层的 `start` 和 `end` 仍以秒为单位。
+没有 `binding` 时，仅凭相同标签不能确认附件关系。
+
+**按文档找不同来源。** 向 `kb_search` 传入
+`{"query":"投影仪安装","group_by":"document","limit":5}`，每份文档最多返回一条证据。
+同名视频按 `document_id` 区分。查看画面或原文时使用该条证据的 `id`。
+省略 `group_by` 或传入 `"evidence"` 时，同一文档可以返回多个片段。
+
+**用一句话找候选时间段。** 向 `kb_search_moments` 传入
+`{"query":"先看到闪电，然后听到雷声","max_gap":3,"limit":3}`。
+查询最长 2,048 字符，可以用 `collection` 限定集合。默认返回 3 组，最多 5 组。
+`max_gap` 表示相邻命中间的最大间隔，默认 3 秒，可设为 0 至 21,600 秒。
+每组 `moments` 结果都包含文档编号、起止时间、相似度评分和 `segments`。
+每个片段附独立证据编号和最多 256 字的摘录。请按片段的 `id` 逐一查看原文或预览。
+相似度只用于筛选候选，不能据此断言事件确实发生。
 
 **按先后顺序找片段。** 用 `kb_search_sequence` 传入
 `{"first":"红灯亮起","then":"蓝灯亮起","max_gap":5}`。工具只配对同一录音或视频

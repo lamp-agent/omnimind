@@ -1,0 +1,174 @@
+{
+  "all": {
+    "bytes": 9309401205,
+    "content_sha256": "1cd5c44dedcf03c4396dc03738c7ca78b0aa855b691244eeb6d690409f0ea168",
+    "decoded": 10765,
+    "distinct_media_digests": 10765,
+    "failed": 0,
+    "files": 10835,
+    "ids_sha256": "df2b590185fc145276db0f83d4b82b28e531b4756355fc66fefab93d94e29a98",
+    "media": 10765,
+    "media_bytes": {
+      "audio": 564073224,
+      "image": 5964999321,
+      "video": 2657429170
+    },
+    "media_files": {
+      "audio": 5907,
+      "image": 4297,
+      "video": 561
+    },
+    "personas": 70,
+    "questions": 923,
+    "segments": {
+      "audio": {
+        "frames": 0,
+        "nonzero_sound": 16261,
+        "sound_windows": 16261,
+        "visual": 0,
+        "windows": 16261,
+        "with_text": 0
+      },
+      "image": {
+        "frames": 0,
+        "nonzero_sound": 0,
+        "sound_windows": 0,
+        "visual": 4297,
+        "windows": 4297,
+        "with_text": 0
+      },
+      "video": {
+        "frames": 8132,
+        "nonzero_sound": 893,
+        "sound_windows": 893,
+        "visual": 1384,
+        "windows": 1384,
+        "with_text": 0
+      }
+    },
+    "validation": "content and decode only",
+    "video_streams": {
+      "containers_with_audio": 366,
+      "containers_with_subtitles": 0
+    }
+  },
+  "benchmark": "MOSAIC original media validation and pilot diagnostics (unofficial)",
+  "omnimind": "0.2.0",
+  "pillow": "13.0.0",
+  "pilot": {
+    "bytes": 306880221,
+    "cited_chunks": {
+      "text": 39
+    },
+    "content_sha256": "2c6c27681c149d1c864ac498cabac1d618fb1fd240a405b9902d276b2468decf",
+    "decoded": 314,
+    "diagnostics": {
+      "native": {
+        "answer_hops": "1",
+        "answer_reader": "default",
+        "answerable": {
+          "alias_with_gold_citation": 0.041666666666666664,
+          "all_sessions_at_k": 0.7916666666666666,
+          "citation_session_f1": 0.4152777777777778,
+          "citation_session_precision": 0.875,
+          "citation_session_recall": 0.4236111111111111,
+          "cited_chunks": 1.4583333333333333,
+          "cited_sessions": 1.1666666666666667,
+          "count": 24,
+          "false_abstention": 0.5,
+          "precision_support": 12,
+          "response_chars": 333.0416666666667,
+          "session_recall_at_k": 0.9305555555555556
+        },
+        "encoder": "local-v2",
+        "enricher": "off",
+        "k": 5,
+        "reranker_enabled": false,
+        "unanswerable": {
+          "correct_abstention": 0.75,
+          "count": 4
+        }
+      },
+      "text": {
+        "answer_hops": "1",
+        "answer_reader": "default",
+        "answerable": {
+          "alias_with_gold_citation": 0.041666666666666664,
+          "all_sessions_at_k": 0.8333333333333334,
+          "citation_session_f1": 0.4152777777777778,
+          "citation_session_precision": 0.875,
+          "citation_session_recall": 0.4236111111111111,
+          "cited_chunks": 1.4583333333333333,
+          "cited_sessions": 1.1666666666666667,
+          "count": 24,
+          "false_abstention": 0.5,
+          "precision_support": 12,
+          "response_chars": 333.0416666666667,
+          "session_recall_at_k": 0.9444444444444444
+        },
+        "encoder": "local-v2",
+        "enricher": "off",
+        "k": 5,
+        "reranker_enabled": false,
+        "unanswerable": {
+          "correct_abstention": 0.75,
+          "count": 4
+        }
+      }
+    },
+    "distinct_media_digests": 314,
+    "failed": 0,
+    "files": 316,
+    "ids_sha256": "df2ccd2587e7bf9263fc8f8d0e336782bd4ea8e187f2fc86ab11bbe0590922a5",
+    "media": 314,
+    "media_bytes": {
+      "audio": 18764232,
+      "image": 169958455,
+      "video": 114473029
+    },
+    "media_files": {
+      "audio": 171,
+      "image": 118,
+      "video": 25
+    },
+    "native_inputs": {
+      "audio_frame_count": 0,
+      "audio_nonzero_audio": 533,
+      "audio_sound_samples": 43451840,
+      "audio_with_jpeg": 0,
+      "audio_with_sound": 533,
+      "audio_with_text": 0,
+      "image_frame_count": 0,
+      "image_nonzero_audio": 0,
+      "image_sound_samples": 0,
+      "image_with_jpeg": 118,
+      "image_with_sound": 0,
+      "image_with_text": 0,
+      "video_frame_count": 360,
+      "video_nonzero_audio": 40,
+      "video_sound_samples": 1690672,
+      "video_with_jpeg": 62,
+      "video_with_sound": 40,
+      "video_with_text": 0
+    },
+    "native_segments": {
+      "audio": 533,
+      "image": 118,
+      "text": 3912,
+      "video": 62
+    },
+    "personas": 2,
+    "questions": 28,
+    "retrieved_chunks": {
+      "text": 140
+    },
+    "validation": "content, decode and local retrieval diagnostics",
+    "video_streams": {
+      "containers_with_audio": 16,
+      "containers_with_subtitles": 0
+    }
+  },
+  "pyav": "19.1.0",
+  "repo": "gzone0111/MOSAIC",
+  "revision": "c4567178d7430d87484db1ab207f5c8aaa26199a"
+}

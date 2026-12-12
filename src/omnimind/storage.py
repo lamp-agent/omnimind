@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS chunks(
     meta TEXT NOT NULL,
     UNIQUE(doc,pos)
 );
+CREATE TABLE IF NOT EXISTS media_bindings(
+    text_seq INTEGER NOT NULL REFERENCES chunks(seq) ON DELETE CASCADE,
+    media_seq INTEGER NOT NULL REFERENCES chunks(seq) ON DELETE CASCADE,
+    start INTEGER NOT NULL CHECK(start >= 0),
+    end INTEGER NOT NULL CHECK(end > start),
+    PRIMARY KEY(text_seq,media_seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS bindings_by_media ON media_bindings(media_seq,text_seq);
 CREATE TABLE IF NOT EXISTS previews(
     seq INTEGER PRIMARY KEY REFERENCES chunks(seq) ON DELETE CASCADE, jpeg BLOB NOT NULL
 );
@@ -293,19 +301,115 @@ class Catalog:
                 raise KeyError("Evidence not found")
             return hit_view(row)
 
+    @staticmethod
+    def _binding_pair(db, who, text_id, media_id, *, current):
+        """Resolve both ends within the caller's grant and the publication transaction."""
+        filt, params = scope(who, current=current)
+        rows = db.execute(
+            f"""SELECT c.id,c.seq,c.modality,c.text,d.collection FROM {JOIN}
+                WHERE {filt} AND c.id IN (?,?)""",
+            [*params, text_id, media_id],
+        )
+        by_id = {row["id"]: row for row in rows}
+        if text_id not in by_id or media_id not in by_id:
+            raise KeyError("Evidence not found")
+        text, media = by_id[text_id], by_id[media_id]
+        if text["collection"] != media["collection"]:
+            raise ValueError("Both segments must be in the same collection")
+        if text["modality"] not in ("text", "pdf") or media["modality"] not in (
+            "image",
+            "audio",
+            "video",
+        ):
+            raise ValueError(
+                "Expected a text or PDF segment followed by an image, audio or video segment"
+            )
+        return text, media
+
+    def bind_media(
+        self, who: Principal, text_id: str, media_id: str, *, start: int, end: int
+    ) -> dict:
+        """Set one half-open range of Unicode code points for a pair of current segments."""
+        if not who.write:
+            raise PermissionError("Read-only grant")
+        with self._writer, self.connection(write=True) as db:
+            text, media = self._binding_pair(db, who, text_id, media_id, current=True)
+            raw = text["text"]
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end <= len(raw)
+                or not raw[start:end].strip()
+            ):
+                raise ValueError("Select a nonblank range within the stored segment text")
+            db.execute(
+                """INSERT INTO media_bindings(text_seq,media_seq,start,end) VALUES(?,?,?,?)
+                   ON CONFLICT(text_seq,media_seq) DO UPDATE SET start=excluded.start,end=excluded.end
+                   WHERE start<>excluded.start OR end<>excluded.end""",
+                (text["seq"], media["seq"], start, end),
+            )
+        return {"text_id": text_id, "media_id": media_id, "start": start, "end": end}
+
+    def unbind_media(self, who: Principal, text_id: str, media_id: str) -> dict:
+        """Remove a binding, including one on a retired revision still in the grant."""
+        if not who.write:
+            raise PermissionError("Read-only grant")
+        with self._writer, self.connection(write=True) as db:
+            text, media = self._binding_pair(db, who, text_id, media_id, current=False)
+            removed = db.execute(
+                "DELETE FROM media_bindings WHERE text_seq=? AND media_seq=?",
+                (text["seq"], media["seq"]),
+            ).rowcount
+        return {"removed": bool(removed)}
+
     def related(self, who: Principal, evidence_id: str, limit: int = 10) -> list[dict]:
-        """One-hop authorized neighbors. Edges carry their witnesses, not LLM assertions."""
+        """Read the seed, explicit bindings and inferred neighbors in one snapshot."""
         if not 1 <= limit <= 100:
             raise ValueError("Limit must be 1..100")
-        seed = self.evidence(who, evidence_id)
-        filt, params = scope(who)
+        filt, params = scope(who, current=False)
         with self.connection() as db:
+            seed = db.execute(
+                f"""SELECT c.seq,c.doc,c.pos,c.modality,d.collection,d.retired_at
+                    FROM {JOIN} WHERE {filt} AND c.id=?""",
+                [*params, evidence_id],
+            ).fetchone()
+            if not seed:
+                raise KeyError("Evidence not found")
+            if seed["retired_at"] is not None:
+                return []
+
+            # A binding is local to one collection even for a tenant-wide reader.
+            forward = seed["modality"] in ("text", "pdf")
+            src, dst = ("text_seq", "media_seq") if forward else ("media_seq", "text_seq")
+            filt, params = scope(who, seed["collection"])
+            direct = db.execute(
+                f"""SELECT {FIELDS},b.start AS anchor_start,b.end AS anchor_end FROM {JOIN}
+                    JOIN media_bindings b ON b.{dst}=c.seq
+                    WHERE b.{src}=? AND {filt} ORDER BY b.{dst} LIMIT ?""",
+                [seed["seq"], *params, limit],
+            )
+            result = []
+            attached = set()
+            for row in direct:
+                binding = {
+                    "text_id": evidence_id if forward else row["id"],
+                    "media_id": row["id"] if forward else evidence_id,
+                    "start": row["anchor_start"],
+                    "end": row["anchor_end"],
+                }
+                result.append(hit_view(row, links=["attachment"], binding=binding))
+                attached.add(row["seq"])
+            if len(result) == limit:
+                return result
+
+            # The same pair can also share an entity. Keep the explicit witness once.
+            filt, params = scope(who)
             matches = db.execute(
                 f"""
             WITH neighbors AS (
                 SELECT b.seq, json_group_array(b.entity) AS shared, count(*) AS strength
                 FROM links a JOIN links b ON a.entity=b.entity
-                WHERE a.seq=(SELECT seq FROM chunks WHERE id=?) AND a.seq<>b.seq GROUP BY b.seq
+                WHERE a.seq=? AND a.seq<>b.seq GROUP BY b.seq
                 UNION ALL
                 SELECT seq,'[]',1 FROM chunks WHERE doc=? AND abs(pos-?)=1
             )
@@ -313,19 +417,20 @@ class Catalog:
             JOIN neighbors n ON c.seq=n.seq WHERE {filt} GROUP BY c.seq
             ORDER BY (c.doc<>?) DESC, strength DESC,c.seq LIMIT ?
             """,
-                [
-                    evidence_id,
-                    seed["document_id"],
-                    seed["pos"],
-                    *params,
-                    seed["document_id"],
-                    limit,
-                ],
+                [seed["seq"], seed["doc"], seed["pos"], *params, seed["doc"], limit],
             )
-            return [
-                hit_view(r, r["strength"] / (1 + r["strength"]), links=json.loads(r["shared"]))
-                for r in matches
-            ]
+            for row in matches:
+                if row["seq"] not in attached:
+                    result.append(
+                        hit_view(
+                            row,
+                            row["strength"] / (1 + row["strength"]),
+                            links=json.loads(row["shared"]),
+                        )
+                    )
+                    if len(result) == limit:
+                        break
+            return result
 
     def delete(self, who: Principal, document_id: str) -> None:
         """Delete a complete lineage, avoiding resurrection of older evidence."""

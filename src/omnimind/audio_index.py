@@ -100,7 +100,7 @@ class SoundIndex:
             "pending": total - ready,
         }
 
-    def score(self, db, where, params, query, k, primary=None, measure=None):
+    def score(self, db, where, params, query, k, primary=None, measure=None, *, query_cache=None):
         """Fuse all eligible windows before truncation, under one authorized snapshot."""
         columns = ",v.vec" if primary is not None else ""
         extra = "LEFT JOIN vectors v ON v.seq=c.seq" if primary is not None else ""
@@ -110,7 +110,7 @@ class SoundIndex:
             WHERE {where} AND c.modality IN ('audio','video') ORDER BY c.seq""",
             params,
         )
-        probe = None
+        probe = query_cache.get(query) if query_cache is not None else None
         pool = []
         while rows := cursor.fetchmany(512):
             if any(row[1] != self.encoder.name for row in rows):
@@ -122,6 +122,8 @@ class SoundIndex:
                 continue
             if probe is None:
                 probe = self._query(query)
+                if query_cache is not None:
+                    query_cache[query] = probe
             if any(len(r[2]) != self.encoder.dimension * 4 for r in valid):
                 raise RuntimeError("Invalid stored audio vector length")
             data = np.frombuffer(b"".join(r[2] for r in valid), dtype="<f4").reshape(len(valid), -1)

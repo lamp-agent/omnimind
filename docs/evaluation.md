@@ -10,6 +10,10 @@ These are system tests and local measurements. A high score on a generated fixtu
 - [Flickr8k](vision.md) covers image-to-text and text-to-image retrieval. [PE-Video](video.md) checks silent clip retrieval.
 - [MOSAIC](mosaic.md) separates session recall, support for citations and refusal behavior on multi-session questions.
 
+- [MomentBench](moment.md) checks localization on 16 videos with synchronized audio, including reordered sequences and negatives.
+- [MOSAIC session coverage](mosaic-coverage.md) measures grouped versus individual results. The [media verifier](mosaic-media.md) and [binding experiment](mosaic-links.md) distinguish access to original files from answering correctly.
+- [Natural Questions](grounded-qa.md) compares short answers, evidence offsets and abstention on two separate panels. [Bilingual reader checks](reader-checks.md) test complementary facts, distractors and omissions in synthetic documents.
+
 ## Run locally
 
 From the repository root in a Python 3.11+ environment, install the project's development dependencies. A clean environment selects the offline encoder and extractive answerer.

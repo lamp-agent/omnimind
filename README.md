@@ -40,6 +40,13 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 4. [Answer](docs/answers.md) with local extracts or optional model synthesis. Enable [original media review](docs/perception.md) to send selected frames, pixels or audio to a configured model. Evidence locators come from the catalog. The workspace can seek to a timestamp and show previous revisions.
 5. Connect multiple clients to one model process using the authenticated MCP bridge. Share selected collections through the [read-only MCP tools](docs/mcp.md) or [LampOS runtime extension](integrations/lampos/README.md). Both use the same engine. MCP's `kb_search_sequence` and LampOS's `omnimind_sequence` return two independently verifiable evidence IDs and their time gap.
 
+## Working with evidence
+
+- For one description spanning cuts, try `omnimind moments "first red, then blue, then green"`. Each [candidate interval](docs/server.md) links to its contributing segments. Replay the clip to confirm the event.
+- For a broader set of sources, run `omnimind search "Tide" --group-by document`. This limits each source to one passage. The default keeps individual passages.
+- [Link a sentence to an original image, recording or video segment](docs/bindings.md) from the workspace. The reader can follow that connection in either direction and highlight exact quotations.
+- Connect Codex, Claude and OpenClaw to one backend via [eight read-only MCP tools](docs/mcp.md). Business agents can call [four LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
+
 ## Modes and boundaries
 
 | Need | How |
@@ -64,9 +71,13 @@ This is a single-node research system. Raw originals and derived data live on di
 | [Sound order](docs/audio-sequence.md), 100 bilingual searches with reversed distractors | CLAP with translation ranked the right file first 99 times. **88/100** also covered at least half of each intended event with its corresponding evidence window. | Controlled compositions of ESC-50 sounds with 11 seconds of silence between them. |
 | [Flickr8k](docs/vision.md), 1,000 test photos and 5,000 captions | Gemma R@1 **81.76%** text to image, **89.90%** image to text | CLIP ViT-B/32 scored 55.24% and 71.40%. Both models passed database replay on all 6,000 top-10 lists with the same per-model batch vectors. |
 | [PE-Video](docs/video.md), 32 human-reviewed captions | Gemma found **31/32** videos first and all 32 within five results | Small fixed prefix of silent clips, without timing labels. |
+| [MomentBench subset](docs/moment.md), 16 videos with sound | Ordered retrieval raised first-place localization hits from 49 to **72/133** and top-five hits from 85 to **108/133** | Temporal IoU ≥ 0.5. All 24 no-answer queries also returned candidates. The public portion informed development. |
+| [Document grouping](docs/mosaic-coverage.md), MOSAIC text | Of 760 answerable questions, the first five results contained all required sessions for **723** with grouping and 619 without it | Broader session coverage can cost detail. The number of caption queries with a literal match in the first five snippets fell from 287 to 191. |
+| [Original attachments](docs/mosaic-links.md), 28 pilot questions | Explicit links exposed **43/53** required files at fixed budget, up from zero | Measures access to evidence. All four unanswerable questions also returned attachments. |
+| [Short answers with exact locations](docs/grounded-qa.md), 350 separate Natural Questions items | Two readers agreed on the correct answer and location in **16/175** positives and refused **161/175** nulls | Overall 50.57% with a 95% interval of 47.71–53.43%. Always refusing scores 50% here. [Quote mode](docs/quote-reader.md) remains experimental. |
 | [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
 
-[Cross-session diagnostics](docs/mosaic.md) held back 895 MOSAIC questions. On text, retrieval reached 92.92% session recall@5 while the default reader reached 35.00% citation F1. An experimental context reader lowered citation F1 across all three textual inputs, so the default stays unchanged. The official end-to-end evaluation with original media and its judge remains open.
+[Cross-session diagnostics](docs/mosaic.md) held back 895 MOSAIC questions. On text, retrieval reached 92.92% session recall@5 while the default reader reached 35.00% citation F1. An experimental context reader lowered citation F1 across all three textual inputs, so the default stays unchanged. [All 10,765 referenced media files](docs/mosaic-media.md) passed local verification and decoding. The official end-to-end evaluation with original media and its judge remains open.
 
 ## Reproduce the evaluation
 

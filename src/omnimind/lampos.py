@@ -70,6 +70,7 @@ class _Search(_Strict):
     evidence_id: str | None = Field(None, min_length=1, max_length=256)
     collection: str | None = Field(None, min_length=1, max_length=80)
     modalities: list[_MODALITY] | None = Field(None, min_length=1, max_length=5)
+    group_by: Literal["evidence", "document"] = "evidence"
     limit: int = Field(5, ge=1, le=10)
 
 
@@ -79,6 +80,13 @@ class _Sequence(_Strict):
     collection: str | None = Field(None, min_length=1, max_length=80)
     limit: int = Field(3, ge=1, le=5)
     max_gap: float = Field(60.0, ge=0, le=21600, allow_inf_nan=False)
+
+
+class _Moments(_Strict):
+    query: str = Field(min_length=1, max_length=2048)
+    collection: str | None = Field(None, min_length=1, max_length=80)
+    limit: int = Field(3, ge=1, le=5)
+    max_gap: float = Field(3.0, ge=0, le=21600, allow_inf_nan=False)
 
 
 class _Evidence(_Strict):
@@ -263,6 +271,7 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
     text = hit["text"] or ""
     return {
         "evidence_id": hit["id"],
+        "document_id": hit["document_id"],
         "title": hit["title"][:256],
         "version": hit["version"],
         "is_current": hit["is_current"],
@@ -294,15 +303,11 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 raise ValueError
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
-            hits = await run_in_threadpool(
-                kb.search,
-                who,
-                query=q.query,
-                evidence_id=q.evidence_id,
-                collection=q.collection,
-                modalities=q.modalities,
-                limit=q.limit,
-            )
+            args = q.model_dump()
+            if q.group_by == "evidence":
+                # Preserve the pre-1.3 call signature for existing search adapters.
+                args.pop("group_by")
+            hits = await run_in_threadpool(kb.search, who, **args)
         except (KeyError, PermissionError) as exc:
             # LampOS treats 422 as recoverable and 404 as a failed remote service.
             raise HTTPException(422, "Evidence unavailable") from exc
@@ -343,6 +348,33 @@ def router(kb: KnowledgeBase) -> APIRouter:
                     "score": pair["score"],
                 }
                 for pair in pairs
+            ]
+        }
+
+    @api.post("/moments")
+    async def moments(request: Request) -> dict:
+        who, raw = await policy.authorize(request, "moments")
+        try:
+            q = _Moments.model_validate_json(raw)
+            if not q.query.strip():
+                raise ValueError
+            if q.collection and q.collection not in who.collections:
+                raise HTTPException(403, "Collection unavailable")
+            candidates = await run_in_threadpool(kb.moments, who, **q.model_dump())
+        except (KeyError, PermissionError) as exc:
+            raise HTTPException(422, "Evidence unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid moment arguments") from exc
+        return {
+            "moments": [
+                {
+                    "document_id": match["document_id"],
+                    "start": match["start"],
+                    "end": match["end"],
+                    "score": match["score"],
+                    "segments": [_project(hit, 256) for hit in match["segments"]],
+                }
+                for match in candidates
             ]
         }
 

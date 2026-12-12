@@ -10,7 +10,7 @@ import threading
 import time
 import wave
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import av
 import numpy as np
@@ -25,6 +25,9 @@ from omnimind.mcp_server import (
     _citation,
     _current_grant,
     _invoke,
+    _Moments,
+    _Related,
+    _Search,
     _Sequence,
     configured_principal,
     create_server,
@@ -89,6 +92,96 @@ def test_bounded_citations():
     assert len(page["text"]) == 4000 and "private" not in json.dumps(page)
     page = _citation(hit, 4000, page["next_offset"])
     assert page["text"] == "乙" and page["next_offset"] is None
+
+
+def test_related_projects_only_attachment_coordinates():
+    kb = Mock()
+    scope = Principal("team", frozenset({"manuals"}))
+    binding = {"text_id": "note", "media_id": "clip", "start": 625, "end": 630}
+    kb.related.return_value = [
+        {
+            "id": "clip",
+            "title": "Video",
+            "start": 2.75,
+            "end": 5.0,
+            "scores": {
+                "links": ["attachment"],
+                "binding": dict(binding, private="internal-only"),
+                "other": "internal-only",
+            },
+        },
+        {"id": "tag", "title": "Legacy", "scores": {"links": ["attachment"]}},
+        {"id": "neighbor", "title": "Adjacent"},
+    ]
+    blocks, result = _invoke(kb, scope, _Related(evidence_id="note"))
+    assert not blocks and "internal-only" not in json.dumps(result)
+    clip, tag, neighbor = result["hits"]
+    assert clip["binding"] == binding and clip["links"] == ["attachment"]
+    assert (clip["start"], clip["end"]) == (2.75, 5.0)
+    assert "binding" not in tag and tag["links"] == ["attachment"]
+    assert "binding" not in neighbor and neighbor["links"] == []
+
+
+@pytest.mark.parametrize("options", [{}, {"group_by": "evidence"}, {"group_by": "document"}])
+def test_search_grouping_preserves_legacy_arguments(monkeypatch, options):
+    scope = Principal("team", frozenset({"manuals"}))
+    args = _Search(query="red", **options)
+    expected = {"collection": None, "modalities": None, "limit": 5}
+    if options.get("group_by") == "document":
+        expected["group_by"] = "document"
+
+    kb = Mock()
+    kb.search.return_value = []
+    _invoke(kb, scope, args)
+    kb.search.assert_called_once_with(scope, "red", **expected)
+
+    monkeypatch.setenv("OMNIMIND_MCP_TOKEN", "test-only")
+    remote = Remote("https://kb.example")
+    try:
+        with patch.object(remote.client, "stream") as stream:
+            response = stream.return_value.__enter__.return_value
+            response.status_code = 200
+            response.headers = {}
+            response.iter_raw.return_value = [b'{"result":{"hits":[]},"blocks":[]}']
+            remote.invoke(scope, "kb_search", args)
+            assert stream.call_args.kwargs["json"]["arguments"] == {"query": "red", **expected}
+    finally:
+        remote.close()
+
+
+def test_moments_bounds_and_projection():
+    kb = Mock()
+    scope = Principal("team", frozenset({"manuals"}))
+    segment = {
+        "id": "clip",
+        "document_id": "film",
+        "title": "Concert",
+        "text": "乐" * 4000,
+        "start": 2.125,
+        "end": 5.75,
+        "source": "internal-path",
+        "meta": {"note": "private"},
+    }
+    kb.moments.return_value = [
+        {
+            "document_id": "film",
+            "start": 2.125,
+            "end": 5.75,
+            "score": 0.78,
+            "segments": [segment],
+            "other": "private",
+        }
+    ] * 8
+    blocks, result = _invoke(kb, scope, _Moments(query="music"))
+    kb.moments.assert_called_once_with(scope, "music", collection=None, limit=3, max_gap=3)
+    assert not blocks and len(result["moments"]) == 3
+    moment = result["moments"][0]
+    assert set(moment) == {"document_id", "start", "end", "score", "segments"}
+    assert (moment["start"], moment["end"], moment["score"]) == (2.125, 5.75, 0.78)
+    (citation,) = moment["segments"]
+    assert citation == _citation(segment, 256)
+    assert citation["next_offset"] == len(citation["text"]) == 256
+    assert "internal-path" not in json.dumps(result) and "private" not in json.dumps(result)
 
 
 def test_sequence_bounds_and_timing():
@@ -172,7 +265,7 @@ def _fixture_corpus(home: Path, tmp_path: Path):
     owner = Principal("team", frozenset({"manuals", "private"}), True)
     other = Principal("elsewhere", frozenset({"manuals"}), True)
     product = tmp_path / "lantern.txt"
-    product.write_text("North lantern. 北站的灯笼是红色。", encoding="utf-8")
+    product.write_text("North lantern. 🏮北站的灯笼是红色。", encoding="utf-8")
     public = db.ingest(owner, product, "manuals", tags=["lamp-a"])
     product.write_text("North lantern. Private revision.", encoding="utf-8")
     db.ingest(owner, product, "private", tags=["lamp-a"])
@@ -192,7 +285,7 @@ def _fixture_corpus(home: Path, tmp_path: Path):
     db.ingest(owner, tone, "manuals")
     movie = tmp_path / "film.mp4"
     _movie(movie)
-    db.ingest(owner, movie, "manuals")
+    db.ingest(owner, movie, "manuals", title="Lights")
     return public, restricted, foreign, image, photo
 
 
@@ -260,6 +353,8 @@ def live_service(tmp_path, monkeypatch):
 @pytest.mark.parametrize("remote", [False, True], ids=["embedded", "http"])
 @pytest.mark.asyncio
 async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote):
+    from omnimind.storage import Catalog
+
     home = tmp_path / "index"
     monkeypatch.setenv("OMNIMIND_ENCODER", "local")
     public, forbidden, foreign, image, photo = _fixture_corpus(home, tmp_path)
@@ -301,6 +396,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             "kb_collections",
             "kb_search",
             "kb_search_media",
+            "kb_search_moments",
             "kb_search_sequence",
             "kb_evidence",
             "kb_preview",
@@ -308,6 +404,10 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         }
         assert all(tool.annotations.readOnlyHint for tool in tools)
         assert all(tool.inputSchema["additionalProperties"] is False for tool in tools)
+        schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
+        assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
+        assert schemas["kb_search"]["group_by"]["default"] == "evidence"
+        assert set(schemas["kb_search_moments"]) == {"query", "collection", "limit", "max_gap"}
 
         async def request(name, **kwargs):
             result = await client.call_tool(name, kwargs)
@@ -327,6 +427,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         neighbors = linked.structuredContent["hits"]
         assert [row["document_id"] for row in neighbors] == [photo["id"]]
         assert "lamp-a" in neighbors[0]["links"]
+        assert "binding" not in neighbors[0]
 
         data = base64.b64encode(image.read_bytes()).decode("ascii")
         result = await request(
@@ -352,6 +453,27 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         audio_track = await request("kb_preview", evidence_id=video_hit["id"], kind="audio")
         assert audio_track.content[1].type == "audio"
         assert 1.9 <= audio_track.structuredContent["preview_end"] <= 2.1
+
+        # A separate authorized writer adds a binding while this read-only client runs.
+        text_id, media_id = hits[0]["id"], video_hit["id"]
+        text = citation.structuredContent["text"]
+        start = text.index("北站")
+        assert text[start - 1] == "🏮"
+        end = start + len("北站的灯笼")
+        owner = Principal("team", frozenset({"manuals"}), True)
+        Catalog(home).bind_media(owner, text_id, media_id, start=start, end=end)
+        binding = {"text_id": text_id, "media_id": media_id, "start": start, "end": end}
+        for seed, target in ((text_id, video_hit), (media_id, hits[0])):
+            related = await request("kb_related", evidence_id=seed, limit=1)
+            (neighbor,) = related.structuredContent["hits"]
+            assert neighbor["links"] == ["attachment"] and neighbor["binding"] == binding
+            assert neighbor["id"] == target["id"]
+            assert (neighbor["start"], neighbor["end"]) == (target["start"], target["end"])
+        excerpt = await request("kb_evidence", evidence_id=binding["text_id"], offset=start)
+        assert excerpt.structuredContent["text"][: end - start] == "北站的灯笼"
+        frame = await request("kb_preview", evidence_id=binding["media_id"])
+        assert frame.structuredContent["id"] == media_id and frame.content[1].type == "image"
+
         preview = await request("kb_preview", evidence_id=top["id"])
         frame = preview.content[1]
         assert frame.type == "image" and frame.mimeType == "image/jpeg"
@@ -374,6 +496,8 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             ("kb_search", {"query": "lantern", "collection": "private"}),
             ("kb_search", {"query": "lantern", "tenant": "elsewhere"}),
             ("kb_search", {"query": "lantern", "limit": 11}),
+            ("kb_search", {"query": "lantern", "group_by": "source"}),
+            ("kb_search", {"query": "lantern", "group_by": "document", "collection": "private"}),
             ("kb_evidence", {"evidence_id": forbidden}),
             ("kb_preview", {"evidence_id": foreign}),
             ("kb_related", {"evidence_id": forbidden}),
@@ -390,6 +514,20 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
 
         # Compare both transports with the core over the same live catalog.
         expected = _sequence_corpus(home, tmp_path)
+        filters = {"query": "Lights", "modalities": ["video"], "collection": "manuals"}
+        default = await request("kb_search", **filters)
+        evidence = await request("kb_search", **filters, group_by="evidence")
+        assert default.structuredContent == evidence.structuredContent
+        windows = evidence.structuredContent["hits"]
+        lights_id = expected["first"]["document_id"]
+        assert sum(row["document_id"] == lights_id for row in windows) == 2
+        grouped = await request("kb_search", **filters, group_by="document")
+        documents = grouped.structuredContent["hits"]
+        assert len(documents) == 2
+        assert {row["title"] for row in documents} == {"Lights"}
+        assert {row["document_id"] for row in documents} == {lights_id, video_hit["document_id"]}
+        assert all(row in windows for row in documents)
+        assert documents[0] == windows[0]
         prompts = {"first": "red", "then": "blue", "max_gap": 0.5}
         sequence = await request("kb_search_sequence", **prompts)
         assert "internal-path" not in sequence.content[0].text
@@ -405,6 +543,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert scoped.structuredContent == sequence.structuredContent
         reversed_events = await request("kb_search_sequence", first="blue", then="red")
         assert reversed_events.structuredContent == {"pairs": []}
+        await _check_moments(client, request, pair)
         for invalid in (
             {"collection": "private"},
             {"tenant": "elsewhere"},
@@ -434,6 +573,46 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         path.write_text('{"tokens":[]}', encoding="utf-8")
         revoked = await client.call_tool("kb_search_sequence", prompts)
         assert revoked.isError
+        revoked = await client.call_tool("kb_search_moments", {"query": "red then blue"})
+        assert revoked.isError
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text
+
+
+async def _check_moments(client, request, pair):
+    # The same two shots exist in another collection and another tenant.
+    result = await request("kb_search_moments", query="red, then blue")
+    assert "internal-path" not in result.content[0].text
+    (moment,) = result.structuredContent["moments"]
+    assert moment["document_id"] == pair["first"]["document_id"]
+    assert (moment["start"], moment["end"]) == (pair["first"]["start"], pair["then"]["end"])
+    assert moment["score"] > 0
+    assert moment["segments"] == [pair["first"], pair["then"]]
+    for segment in moment["segments"]:
+        evidence = await request("kb_evidence", evidence_id=segment["id"])
+        assert evidence.structuredContent["document_id"] == moment["document_id"]
+        preview = await request("kb_preview", evidence_id=segment["id"])
+        assert preview.content[1].type == "image"
+        assert preview.structuredContent["start"] == segment["start"]
+    single = await request(
+        "kb_search_moments", query="blue", collection="manuals", max_gap=0, limit=1
+    )
+    (blue,) = single.structuredContent["moments"]
+    assert blue["segments"] == [pair["then"]]
+    reverse = await request("kb_search_moments", query="blue then red", limit=5, max_gap=21600)
+    assert reverse.structuredContent == {"moments": []}
+    for invalid in (
+        {"collection": "private"},
+        {"tenant": "elsewhere"},
+        {"as_of": "2001-01-01T00:00:00Z"},
+        {"query": ""},
+        {"query": "x" * 2049},
+        {"limit": 0},
+        {"limit": 6},
+        {"max_gap": -1},
+        {"max_gap": 21601},
+    ):
+        denied = await client.call_tool("kb_search_moments", {"query": "red then blue", **invalid})
+        assert denied.isError
+        assert moment["document_id"] not in denied.content[0].text

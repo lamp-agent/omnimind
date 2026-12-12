@@ -25,6 +25,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__
+from .answer import reader_mode
 from .config import Access
 from .config import home as data_home
 from .types import Principal
@@ -176,6 +177,7 @@ class Review(Question):
 
 
 class Search(Question):
+    group_by: Literal["evidence", "document"] = "evidence"
     query: str = Field(default="", max_length=4096)
     evidence_id: str | None = Field(default=None, min_length=1, max_length=128)
     limit: Limit = 10
@@ -202,6 +204,7 @@ class SoundStatus(BaseModel):
 
 
 class Status(BaseModel):
+    answer_reader: Literal["default", "context", "span", "quote"]
     sound_index: SoundStatus | None
     version: str
     perception: bool
@@ -257,6 +260,21 @@ class Hit(BaseModel):
     tags: list[str]
 
 
+class TextRange(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
+class Binding(TextRange):
+    text_id: str
+    media_id: str
+
+
+class Removal(BaseModel):
+    removed: bool
+
+
 class SequenceQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     first: str = Field(min_length=1, max_length=4096)
@@ -267,6 +285,20 @@ class SequenceQuery(BaseModel):
     as_of: str | None = Field(default=None, max_length=64)
 
 
+class MomentRequest(Question):
+    limit: Limit = 5
+    max_gap: float = Field(default=3, ge=0, le=21600, allow_inf_nan=False)
+    as_of: str | None = Field(default=None, max_length=64)
+
+
+class Moment(BaseModel):
+    document_id: str
+    start: float
+    end: float
+    score: float
+    segments: list[Hit]
+
+
 class EventPair(BaseModel):
     first: Hit
     then: Hit
@@ -274,10 +306,30 @@ class EventPair(BaseModel):
     score: float
 
 
+class Support(BaseModel):
+    """Code-point offsets into citations[citation - 1].text, end excluded."""
+
+    citation: int = Field(ge=1)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    quote: str = Field(min_length=1)
+
+
 class Answer(BaseModel):
     answer: str
     grounded: bool
     citations: list[Hit]
+    supports: list[Support] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_supports(self) -> Answer:
+        for span in self.supports:
+            if span.citation > len(self.citations):
+                raise ValueError("Unknown citation")
+            text = self.citations[span.citation - 1].text
+            if span.end > len(text) or text[span.start : span.end] != span.quote:
+                raise ValueError("Invalid source offsets")
+        return self
 
 
 @contextmanager
@@ -356,6 +408,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         return {
             "version": __version__,
             "perception": is_configured(),
+            "answer_reader": reader_mode(),
             "sound_index": kb.sound.status(kb, who) if hasattr(kb, "sound") else None,
             "allowed_collections": None if "*" in who.collections else sorted(who.collections),
             "encoder": kb.encoder.name,
@@ -446,6 +499,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
         return kb.search(who, **body.model_dump())
 
+    @api.post("/search/moments", response_model=list[Moment])
+    def moments(who: Who, body: MomentRequest):
+        """Match one event or a short series in order and return the original segments."""
+        return kb.moments(who, **body.model_dump())
+
     @api.post("/search/sequence", response_model=list[EventPair])
     def sequence(who: Who, body: SequenceQuery):
         """Find one ordered pair per audio or video revision. max_gap is in seconds."""
@@ -459,6 +517,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         collection: Annotated[str | None, Form(min_length=1, max_length=80)] = None,
         limit: Annotated[int, Form(ge=1, le=100)] = 10,
         mode: Annotated[Literal["hybrid", "dense"], Form()] = "hybrid",
+        group_by: Annotated[Literal["evidence", "document"], Form()] = "evidence",
         modalities: Annotated[str | None, Form(max_length=64)] = None,
         as_of: Annotated[str | None, Form(max_length=64)] = None,
     ):
@@ -475,12 +534,23 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
                 limit=limit,
                 mode=mode,
                 modalities=kinds,
+                group_by=group_by,
                 as_of=as_of,
             )
 
     @api.get("/evidence/{evidence_id}", response_model=Hit)
     def evidence(who: Who, evidence_id: str):
         return kb.evidence(who, evidence_id)
+
+    @api.put("/bindings/{text_id}/{media_id}", response_model=Binding)
+    def bind_media(who: Who, text_id: str, media_id: str, body: TextRange):
+        """Set the text range associated with one media segment in the same collection."""
+        return kb.bind_media(who, text_id, media_id, **body.model_dump())
+
+    @api.delete("/bindings/{text_id}/{media_id}", response_model=Removal)
+    def unbind_media(who: Who, text_id: str, media_id: str):
+        """Remove a connection without changing either evidence record."""
+        return kb.unbind_media(who, text_id, media_id)
 
     @api.get("/evidence/{evidence_id}/related", response_model=list[Hit])
     def related(who: Who, evidence_id: str, limit: Limit = 10):

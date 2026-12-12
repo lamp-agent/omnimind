@@ -29,7 +29,7 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
     failures = Counter()
     examples = []
     revisions = chunks = 0
-    sound_rows = audible = 0
+    sound_rows = audible = bindings = 0
     sound_dimensions = {}
     dimension = None
 
@@ -77,6 +77,31 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
                     if not quick and not np.isclose(np.linalg.norm(vector), 1, atol=1e-4):
                         issue("audio_vector_norm", doc)
 
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='media_bindings' AND type='table'"
+            ).fetchone():
+                # Count historical bindings too. Never expose the other
+                # endpoint or its contents unless it belongs to this scope.
+                for doc, text, a, b, kind, media_kind, same in db.execute(
+                    f"""SELECT t.doc, t.text, b.start, b.end, t.modality, m.modality,
+                        (d.tenant=other.tenant AND d.collection=other.collection)
+                        FROM media_bindings b JOIN chunks t ON b.text_seq=t.seq
+                        JOIN documents d ON d.id=t.doc JOIN chunks m ON m.seq=b.media_seq
+                        JOIN documents other ON other.id=m.doc WHERE {where}""",
+                    params,
+                ):
+                    bindings += 1
+                    if not (
+                        same
+                        and kind in ("text", "pdf")
+                        and media_kind in ("audio", "video", "image")
+                        and isinstance(text, str)
+                        and type(a) is int
+                        and type(b) is int
+                        and 0 <= a < b <= len(text)
+                        and text[a:b].strip()
+                    ):
+                        issue("invalid_media_binding", doc)
             docs = db.execute(
                 f"""SELECT d.id,d.digest,d.suffix,d.size,d.segments
                     FROM documents d WHERE {where} ORDER BY d.id""",
@@ -132,6 +157,7 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
         "revisions": revisions,
         "segments": chunks,
         "dimension": dimension,
+        "media_bindings": bindings,
         "audio_indexed": sound_rows,
         "audio_audible": audible,
         "issues": dict(failures),

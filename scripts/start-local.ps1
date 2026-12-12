@@ -8,6 +8,8 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .\scripts\start-local.ps1 -Environment 'D:\envs\knowledge' -GemmaPath 'D:\models\embeddinggemma-2' -Device cuda -Ocr
 .EXAMPLE
 .\scripts\start-local.ps1 -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -ClapPath models\clap-htsat-unfused -TranslationPath models\opus-mt-zh-en -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -Environment .venv-neural -SpanPath models\tinyroberta-squad2 -CheckOnly
 #>
 [CmdletBinding()]
 param(
@@ -27,7 +29,9 @@ param(
     [ValidateRange(1, 65535)]
     [int] $Port = 8765,
     [switch] $CheckOnly,
-    [switch] $OpenBrowser
+    [switch] $OpenBrowser,
+    [ValidateNotNullOrEmpty()]
+    [string] $SpanPath
 )
 
 Set-StrictMode -Version Latest
@@ -76,6 +80,7 @@ if (($TranslationPath -or $IndexAudio) -and -not $ClapPath) {
 }
 $clap = if ($ClapPath) { Resolve-OmniMindDirectory $ClapPath 'CLAP' } else { '-' }
 $translation = if ($TranslationPath) { Resolve-OmniMindDirectory $TranslationPath 'Translation' } else { '-' }
+$span = if ($SpanPath) { Resolve-OmniMindDirectory $SpanPath 'Span reader' } else { '-' }
 $fill = if ($IndexAudio -and -not $CheckOnly) { 'yes' } else { 'no' }
 $ocrMode = if ($OcrFrames) { 'frames' } elseif ($Ocr) { '1' } else { '0' }
 $action = if ($CheckOnly) { 'check' } elseif ($OpenBrowser) { 'open' } else { 'serve' }
@@ -86,7 +91,7 @@ if (Test-Path -LiteralPath $data -PathType Leaf) { throw 'DataDirectory must be 
 # Only the child gets these settings. Pass values as arguments, never as executable text.
 $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerInvariant(),
     $gemma, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
-    $clap, $translation, $fill)
+    $clap, $translation, $fill, $span)
 @'
 import os
 import socket
@@ -96,7 +101,8 @@ from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("OmniMind needs Python 3.11 or later.")
-source, data, encoder, gemma, device, whisper, ocr, port, action, clap, translation, fill = sys.argv[1:]
+(source, data, encoder, gemma, device, whisper, ocr, port, action,
+ clap, translation, fill, span) = sys.argv[1:]
 sys.path.insert(0, source)
 token = os.environ.pop("OMNIMIND_TOKEN", None)
 keep = {"OMNIMIND_ACCESS_FILE", "OMNIMIND_TENANT", "OMNIMIND_MAX_UPLOAD_MB"}
@@ -113,6 +119,8 @@ if clap != "-":
     os.environ.update(OMNIMIND_AUDIO_MODE="hybrid", OMNIMIND_CLAP_PATH=clap)
 if translation != "-":
     os.environ["OMNIMIND_TRANSLATION_PATH"] = translation
+if span != "-":
+    os.environ.update(OMNIMIND_ANSWER_READER="span", OMNIMIND_SPAN_PATH=span)
 
 
 def missing_audio(conn, who, fingerprint):
@@ -145,6 +153,14 @@ try:
             sys.exit("-IndexAudio requires a write grant for this library.")
     if fill != "yes":
         token = None
+    if span != "-":
+        from onnxruntime import InferenceSession
+        from tokenizers import Tokenizer
+        from omnimind.answer import reader_mode
+        from omnimind.span_model import verify_span_model
+
+        # Check imports and pinned files without opening an inference session.
+        print(f"Answer reader: {reader_mode()} | {verify_span_model()} | {span}", flush=True)
     model, enrichment = Encoder(), Enricher()  # Validate and hash checkpoints once.
     if gemma != "-":
         import torch

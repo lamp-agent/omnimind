@@ -1,4 +1,4 @@
-"""Contract tests for the three signed LampOS tools using an ephemeral test runtime."""
+"""Contract tests for the four signed LampOS tools using an ephemeral test runtime."""
 
 import base64
 import contextlib
@@ -112,6 +112,7 @@ class _Catalog:
     expected = Principal("helpdesk", frozenset(["published-manuals"]), False, "customer-42")
     record = {
         "id": "clip01",
+        "document_id": "4597236991274808b1d56b04f533715c",
         "title": "操作说明",
         "text": "演示片段" * 200,
         "meta": {"internal": "omit"},
@@ -171,6 +172,7 @@ async def test_signed_tools_preserve_location_and_restrict_projection(bridge):
         )
         assert hit["text"] + tail.json()["evidence"]["text"] == evidence["text"]
         for record in (hit, evidence):
+            assert record["document_id"] == _Catalog.record["document_id"]
             assert "source" not in record and "meta" not in record
         assert (await call("evidence", {"evidence_id": "other"})).status_code == 422
 
@@ -209,6 +211,7 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
         update(json.dumps(removed).encode())
         assert (await call("search", lookup)).status_code == 403
         assert (await call("evidence", read)).status_code == 403
+        assert (await call("moments", {"query": "red"})).status_code == 403
         assert (await call("sequence", {"first": "red", "then": "blue"})).status_code == 403
         update(initial)
         assert (await call("evidence", read)).status_code == 200
@@ -224,7 +227,7 @@ def test_runtime_example_matches_manifest():
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
-    assert len(_TOOLS) == len(destinations) == 3
+    assert len(_TOOLS) == len(destinations) == 4
     for tool in _TOOLS:
         dest = destinations[tool["endpoint_url"]]
         assert dest["side_effect_class"] == tool["side_effect_class"] == "READ_ONLY"
@@ -277,6 +280,7 @@ async def test_historical_reference_is_labelled(bridge, tmp_path):
         assert current["is_current"] and current["retired_at"] is None
         response = await call("evidence", {"evidence_id": original["evidence_id"]})
         historical = response.json()["evidence"]
+        assert historical["document_id"] == original["document_id"] != current["document_id"]
         assert historical["version"] == 1 and "10:00" in historical["text"]
         assert historical["is_current"] is False and historical["retired_at"]
 
@@ -321,6 +325,7 @@ async def test_sequence_expands_both_authorized_windows(bridge, tmp_path):
         (pair,) = response.json()["pairs"]
         assert pair["gap"] == 0
         assert pair["first"]["end_seconds"] == pair["then"]["start_seconds"] == 3
+        assert pair["first"]["document_id"] == pair["then"]["document_id"]
         assert pair["first"]["evidence_id"] != pair["then"]["evidence_id"]
         for clip in (pair["first"], pair["then"]):
             assert clip["collection"] == "published-manuals"
@@ -329,3 +334,159 @@ async def test_sequence_expands_both_authorized_windows(bridge, tmp_path):
         reverse = await call("sequence", {"first": "blue", "then": "red"})
         assert reverse.json()["pairs"] == []
         assert (await call("sequence", {"first": "red", "then": " Red "})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_document_grouping_is_opt_in(bridge):
+    class Recorder(_Catalog):
+        calls = []
+
+        def search(self, who, **kwargs):
+            assert who == self.expected
+            self.calls.append(kwargs)
+            return [self.record]
+
+    spec = next(tool for tool in _TOOLS if tool["name"] == "omnimind_search")
+    field = spec["parameters_schema"]["properties"]["group_by"]
+    assert field == {"type": "string", "enum": ["evidence", "document"], "default": "evidence"}
+    catalog = Recorder()
+    ref = {"evidence_id": "clip01", "query": "blue", "modalities": ["video"]}
+    async with bridge(catalog) as call:
+        for opts in ({}, {"group_by": "evidence"}, {"group_by": "document"}):
+            assert (await call("search", {**ref, **opts})).status_code == 200
+        for invalid in ("video", "", None, True):
+            assert (await call("search", {**ref, "group_by": invalid})).status_code == 422
+        forbidden = {**ref, "group_by": "document", "collection": "internal"}
+        assert (await call("search", forbidden)).status_code == 403
+    legacy = {**ref, "collection": None, "limit": 5}
+    assert catalog.calls == [legacy, legacy, {**legacy, "group_by": "document"}]
+
+
+@pytest.mark.asyncio
+async def test_document_grouping_keeps_individual_citations_for_matching_titles(bridge, tmp_path):
+    from runpy import run_path
+    from uuid import UUID
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    run_path(str(_EXAMPLES / "smoke" / "serve.py"))["add_movie"](kb, owner, tmp_path)
+    kb.ingest(owner, tmp_path / "events.avi", "published-manuals", source="second-video")
+    visible = {doc["id"] for doc in kb.documents(_Catalog.expected)}
+    assert len(visible) == 2
+    query = {"query": "events.avi", "modalities": ["video"]}
+    async with bridge(kb) as call:
+        hits = (await call("search", query)).json()["hits"]
+        assert len(hits) == 4
+        grouped = await call("search", {**query, "group_by": "document"})
+        assert grouped.status_code == 200, grouped.text
+        reps = grouped.json()["hits"]
+        assert len(reps) == 2 and {h["document_id"] for h in reps} == visible
+        for hit in reps:
+            assert hit["title"] == "events.avi"
+            assert UUID(hit["document_id"]).version == 4
+            assert hit == next(h for h in hits if h["document_id"] == hit["document_id"])
+            read = await call("evidence", {"evidence_id": hit["evidence_id"]})
+            assert read.json()["evidence"] == hit
+
+
+@pytest.mark.asyncio
+async def test_moments_projection_and_continuation(bridge):
+    class MomentCatalog(_Catalog):
+        def moments(self, who, **kwargs):
+            assert who == self.expected
+            assert kwargs == {"query": "海浪", "collection": None, "limit": 3, "max_gap": 3}
+            return [
+                {
+                    "document_id": self.record["document_id"],
+                    "start": 7.5,
+                    "end": 16.0,
+                    "score": 0.81,
+                    "segments": [self.record],
+                    "private": "omit",
+                }
+            ]
+
+    async with bridge(MomentCatalog()) as call:
+        result = await call("moments", {"query": "海浪"})
+        assert result.status_code == 200, result.text
+        (candidate,) = result.json()["moments"]
+        assert set(candidate) == {"document_id", "start", "end", "score", "segments"}
+        (clip,) = candidate["segments"]
+        assert clip["document_id"] == candidate["document_id"]
+        assert clip["start_seconds"] == candidate["start"] == 7.5
+        assert clip["end_seconds"] == candidate["end"] == 16.0
+        assert clip["is_current"] and "source" not in clip and "meta" not in clip
+        assert clip["truncated"] and clip["next_offset"] == len(clip["text"]) == 256
+        tail = await call("evidence", {"evidence_id": clip["evidence_id"], "offset": 256})
+        assert clip["text"] + tail.json()["evidence"]["text"] == _Catalog.record["text"]
+
+
+@pytest.mark.asyncio
+async def test_moments_policy_and_schema(bridge):
+    spec = next(t for t in _TOOLS if t["name"] == "omnimind_moments")
+    schema = spec["parameters_schema"]
+    assert schema["required"] == ["query"] and schema["additionalProperties"] is False
+    assert schema["properties"]["query"]["maxLength"] == 2048
+    assert (
+        schema["properties"]["limit"]["default"] == schema["properties"]["max_gap"]["default"] == 3
+    )
+    async with bridge(_Catalog()) as call:
+        query = {"query": "red"}
+        assert (await call("moments", query, scopes=["tool:omnimind_sequence"])).status_code == 401
+        assert (await call("moments", query, actor_id="colleague")).status_code == 403
+        assert (await call("moments", {**query, "collection": "internal"})).status_code == 403
+        for invalid in [
+            {"query": ""},
+            {"query": " "},
+            {"query": "字" * 2049},
+            {"limit": 0},
+            {"limit": 6},
+            {"max_gap": -1},
+            {"max_gap": 21601},
+            {"limit": True},
+            {"max_gap": "2"},
+            {"as_of": "2026-01-01T00:00:00Z"},
+            {"tenant_id": "internal"},
+        ]:
+            assert (await call("moments", {**query, **invalid})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_moments_retain_real_video_evidence(bridge, tmp_path):
+    from runpy import run_path
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    run_path(str(_EXAMPLES / "smoke" / "serve.py"))["add_movie"](kb, owner, tmp_path)
+    async with bridge(kb) as call:
+        result = await call("moments", {"query": "red then blue", "max_gap": 0, "limit": 5})
+        assert result.status_code == 200, result.text
+        (candidate,) = result.json()["moments"]
+        a, b = candidate["segments"]
+        assert a["document_id"] == b["document_id"] == candidate["document_id"]
+        assert candidate["start"] == a["start_seconds"] == 0
+        assert candidate["end"] == b["end_seconds"] == 6
+        assert a["end_seconds"] == b["start_seconds"] == 3
+        for seg in (a, b):
+            assert seg["collection"] == "published-manuals"
+            read = await call("evidence", {"evidence_id": seg["evidence_id"]})
+            assert read.json()["evidence"] == seg
+        single = await call(
+            "moments",
+            {"query": "blue", "collection": "published-manuals", "limit": 1, "max_gap": 21600},
+        )
+        assert single.json()["moments"][0]["segments"] == [b]
+        reverse = await call("moments", {"query": "blue then red"})
+        assert reverse.json() == {"moments": []}
+
+        updated = kb.ingest(owner, tmp_path / "events.avi", "published-manuals", title="Revised")
+        current = await call("moments", {"query": "red then blue"})
+        (new,) = current.json()["moments"]
+        assert new["document_id"] == updated["id"] != candidate["document_id"]
+        assert all(seg["is_current"] and seg["version"] == 2 for seg in new["segments"])
+        saved = await call("evidence", {"evidence_id": a["evidence_id"]})
+        assert saved.json()["evidence"]["is_current"] is False

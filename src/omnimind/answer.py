@@ -95,10 +95,22 @@ def _windows(text: str):
         start = match.end() if match else end
 
 
+def reader_mode() -> str:
+    mode = os.getenv("OMNIMIND_ANSWER_READER", "default").strip()
+    if mode not in {"default", "context", "span", "quote"}:
+        raise RuntimeError("OMNIMIND_ANSWER_READER must be default, context, span or quote")
+    if mode == "quote" and not os.getenv("OMNIMIND_ANSWER_URL", "").strip():
+        raise RuntimeError("Set OMNIMIND_ANSWER_URL for the quote reader")
+    if mode == "span" and os.getenv("OMNIMIND_ANSWER_URL", "").strip():
+        raise RuntimeError("Remove OMNIMIND_ANSWER_URL to use the offline span reader")
+    return mode
+
+
 def _abstain(query: str) -> dict:
     return {
         "grounded": False,
         "citations": [],
+        "supports": [],
         "answer": (
             "现有资料不足以回答这个问题。"
             if _HAN.search(query)
@@ -335,10 +347,23 @@ def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) 
     return _quotes(chosen)
 
 
+def _support(part: _Passage, index: int, quote: str | None = None) -> dict:
+    """Locate a substring inside the actual window, even when the quote occurs elsewhere."""
+    text = part.hit["text"]
+    value = part.quote if quote is None else quote
+    anchor = text.find(part.quote)
+    within = part.quote.find(value)
+    if anchor < 0 or within < 0 or not value.strip():
+        raise RuntimeError("The quoted window is not present in the source")
+    start = anchor + within
+    return {"citation": index, "start": start, "end": start + len(value), "quote": value}
+
+
 def _quotes(chosen: list[_Passage]) -> dict:
     return {
         "answer": "\n".join(f"{part.quote} [{i}]" for i, part in enumerate(chosen, 1)),
         "citations": [part.hit for part in chosen],
+        "supports": [_support(p, i) for i, p in enumerate(chosen, 1)],
         "grounded": True,
     }
 
@@ -369,7 +394,15 @@ Preserve numbers exactly. No inference beyond what the evidence supports.
 If evidence is missing or conflicts cannot be resolved, return {"claims":[]}."""
 
 
-def _request(url: str, query: str, passages: list[_Passage]) -> str:
+def _request(
+    url: str,
+    query: str,
+    passages: list[_Passage],
+    *,
+    instruction: str = _INSTRUCTION,
+    response_format: dict | None = None,
+    max_tokens: int = 1800,
+) -> str:
     model = os.getenv("OMNIMIND_ANSWER_MODEL", "").strip()
     endpoint = urlsplit(url)
     if (
@@ -396,12 +429,12 @@ def _request(url: str, query: str, passages: list[_Passage]) -> str:
     payload = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _INSTRUCTION},
+            {"role": "system", "content": instruction},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ],
         "temperature": 0,
-        "max_tokens": 1800,
-        "response_format": {"type": "json_object"},
+        "max_tokens": max_tokens,
+        "response_format": response_format or {"type": "json_object"},
     }
     try:
         with httpx.stream(
@@ -436,6 +469,7 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
 
     lines: list[str] = []
     cited: dict[str, int] = {}
+    supports: list[dict] = []
     windows: set[int] = set()
     for claim in claims:
         text = claim.text.strip()
@@ -452,7 +486,11 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
             key = passages[idx].hit["id"]
             windows.add(idx)
             cited.setdefault(key, idx)
-            marker = f"[{list(cited).index(key) + 1}]"
+            number = list(cited).index(key) + 1
+            support = _support(passages[idx], number, quote)
+            if support not in supports:
+                supports.append(support)
+            marker = f"[{number}]"
             if marker not in markers:
                 markers.append(marker)
         supporting = _normal("\n".join(quotes))
@@ -479,6 +517,7 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
         "answer": "\n".join(lines),
         "grounded": True,
         "citations": [passages[i].hit for i in cited.values()],
+        "supports": supports,
     }
 
 
@@ -497,9 +536,15 @@ def answer(
     hops = os.getenv("OMNIMIND_ANSWER_HOPS", "1").strip()
     if hops not in ("1", "2"):
         raise ValueError("OMNIMIND_ANSWER_HOPS must be 1 or 2")
-    reader = os.getenv("OMNIMIND_ANSWER_READER", "default").strip()
-    if reader not in {"default", "context"}:
-        raise RuntimeError("OMNIMIND_ANSWER_READER must be default or context")
+    reader = reader_mode()
+    if reader in {"span", "quote"}:
+        from .span_reader import read
+
+        if reader == "quote":
+            from .quote_reader import quote_answer
+
+            return quote_answer(kb, who, query, collection, limit, hops)
+        return read(kb, who, query, collection, hops)
     hits = kb.search(who, query, collection=collection, limit=min(36, max(12, limit * 2)))
     terms = _terms(query)
     ranked = [part for i, hit in enumerate(hits) if (part := _rank(hit, terms, i))]

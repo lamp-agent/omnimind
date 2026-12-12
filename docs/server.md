@@ -44,6 +44,45 @@ curl --fail http://127.0.0.1:8765/api/search/media \
   -F file=@example.jpg -F "modalities=image,video" -F limit=8
 ```
 
+In the web app, **Search** returns matching segments by default. Select **One per file** to keep the highest-ranked segment from each document, including when searching with an attachment. Changing the checkbox reruns an active search. Distinct files with the same name remain separate.
+
+## Linking text to media
+
+Editors can open a text or PDF segment, highlight words and choose **Link media**. You can also select text in the dialog. Pick an image, audio clip or video segment from the same collection, check the preview and choose **Confirm link**. Both segments must be current. Linking the same pair again replaces its text range.
+
+Under **Linked media**, open the image or play the recording from the selected time. From **Linked text**, open the original passage with the linked words highlighted. Readers can use both directions. Editors can also select **Unlink** and confirm to remove the connection while keeping both files.
+
+## Checking an answer
+
+In **Ask**, select a citation number or a source card to open the original segment. When the service provides exact quotations in `supports`, the card previews the cited passage. The **Quoted text** panel shows the complete segment, with arrows to move between highlighted passages. Highlights require a verbatim match at the reported position. Connection settings show the configured answer reader.
+
+## Finding sources and moments
+
+To see different documents first, choose the document grouping option or run
+`omnimind search "exhibition schedule" --group-by document`. In JSON, set
+`"group_by": "document"` in a search, or send the same field in the
+multipart media form. Each group returns one representative passage. See
+[coverage measurements](mosaic-coverage.md) for the cost of dropping other
+passages. The default keeps individual evidence records.
+
+Choose **Moments** for a free-text description. This route accepts one query
+and returns candidate intervals. The example assumes a local service.
+
+~~~sh
+omnimind moments "first red, then blue, then green" --max-gap 3
+curl --fail http://127.0.0.1:8765/api/search/moments \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"先出现红色，然后出现蓝色，最后出现绿色","limit":5,"max_gap":3}'
+~~~
+
+Explicit transitions in English and Chinese can produce two to four clauses.
+A single description receives one-window matches. Each ordered result belongs
+to one audio or video revision. At most two intervening windows and a gap of
+`max_gap` seconds (default 3) are allowed per step. Inspect `segments` for
+evidence IDs and play each time range. The outer interval includes the gaps.
+Search can return a similar moment even if the requested event never happened.
+See the [video evaluation](moment.md) for measured false positives.
+
 ## Ordered audio and video events
 
 In the web app, choose **Sequence** from the **Hybrid** menu under Search. Describe the two events and set the maximum gap in seconds. Open either match to play the file from that segment. **Swap events** reverses the order and reruns an active search.
@@ -67,7 +106,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 
 | Method and path | Input and result |
 | --- | --- |
-| `GET /status` | Encoder, version, tenant, write permission, `allowed_collections` (null means all), authorized counts and `perception` configuration flag |
+| `GET /status` | Encoder, version, tenant, write permission, `allowed_collections` (null means all), authorized counts, `answer_reader` (default, context, span or quote), `sound_index` and `perception` configuration |
 | `GET /collections` | Per-collection file and evidence counts |
 | `GET /documents` | Current documents, optionally filtered by `?collection=` |
 | `POST /documents` | Multipart `file`, `collection`, optional `title`, `source` and comma-separated `tags`. Returns document metadata |
@@ -76,15 +115,18 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/versions` | All revisions of that source, newest first |
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
-| `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed |
+| `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed. Optional `group_by` is `evidence` (default) or `document` |
+| `POST /search/moments` | Free-text `query`, optional `collection`, `limit`, `max_gap` (default 3 seconds) and `as_of`. Returns a time range with one to four contributing `segments` |
 | `POST /search/sequence` | Two text events `first` and `then`, optional `collection`, `as_of`, `limit` and `max_gap` seconds. One ordered pair of evidence windows per source revision. |
 | `POST /search/media` | Multipart `file` and optional `query`. Supports the same filters, with comma-separated modalities |
 | `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
 | `GET /evidence/{id}/preview` | JPEG for visual evidence |
-| `GET /evidence/{id}/related` | Direct neighbors and shared entities. Optional `?limit=` |
+| `GET /evidence/{id}/related` | Direct attachments first, then neighboring segments and shared entities. Optional `?limit=` |
+| `PUT /bindings/{text_id}/{media_id}` | [Bind a text range](bindings.md) to a media segment. Write permission required. Body contains Unicode code-point offsets `start` and `end` |
+| `DELETE /bindings/{text_id}/{media_id}` | Remove the binding. Write permission required. Returns `removed` |
 | `POST /perceive` | [Model review](perception.md) of selected original media. Required `query`, optional `evidence_id`, `collection` and `limit` (1–6) |
 | `POST /perceive/media` | Multipart `query`, `file`, optional `collection` and `limit` (1–6). Answer from similar indexed media. |
-| `POST /answer` | Text `query`, optional `collection` and `limit`. Returns `answer`, `grounded`, and `citations` |
+| `POST /answer` | Text `query`, optional `collection` and `limit`. Returns `answer`, `grounded`, `citations` and [source ranges](answers.md) in `supports` |
 
 Each evidence result reports `is_current` and `retired_at`. A direct reference can point to a retired revision. A search with `as_of` selects the revision active at the requested time, while `is_current` always describes its present status.
 
@@ -126,6 +168,10 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 
 - 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。
 - 搜索返回的 `id` 对应证据，`document_id` 对应原件。使用带时区的 `as_of` 查询历史版本。音视频时间使用秒，文档页码从 1 开始。
+- 网页「检索」默认显示匹配片段。勾选「每份资料一条」后，每份资料只显示排名最高的片段，同名的不同文件仍分别展示。附件查询也支持此选项。切换勾选状态会重新执行当前检索。
+- 有写权限时，在文本或 PDF 片段中选中原文，点击「关联媒体」，也可在弹窗内选字。选择同一知识库中的图片、音频或视频片段，核对预览后点击「确认关联」。两端均需为当前版本。再次关联同一对片段会更新选文范围。
+- 在「已关联媒体」中可查看原图或从目标时刻播放，在「已关联原文」中可回看高亮原话。只读用户也可双向查看。有写权限者点击关联旁的叉号并确认「解除关联」可移除连接，两个文件均保留。
+- 在「问答」中点击引用编号或来源卡片可查看原始片段。服务返回 `supports` 时，卡片预览命中原话，「引用原文」面板显示完整上下文，可用箭头切换同一片段中的多处高亮。只有位置和文字均吻合时才高亮。连接设置中可查看当前问答模式。
 - 图片、音频或视频可直接作为一次性查询上传。也可用已有结果的 `evidence_id` 继续查相似内容。
 - 在网页「检索」下展开「混合检索」，选择「先后顺序」。分别描述两个事件，设置前一片段结束到后一片段开始的最大间隔（秒）。点击任一结果片段可定位播放，点击「交换顺序」可反向检索。
 - `GET /api/status` 的 `sound_index` 为 `null` 表示声音索引关闭。开启后，连接设置中可查看授权范围内当前音视频片段的索引进度。若 `pending` 大于零，管理员可运行 `omnimind audio-index` 补建索引。

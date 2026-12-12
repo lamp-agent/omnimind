@@ -40,6 +40,8 @@ def output(value):
 @app.command()
 def status():
     """Inspect authorized collections and the active encoder."""
+    from .answer import reader_mode
+
     who = _who()
     kb = _kb()
     output(
@@ -47,6 +49,7 @@ def status():
             tenant=who.tenant,
             encoder=kb.encoder.name,
             enrichment=kb.enricher.name,
+            answer_reader=reader_mode(),
             sound_index=kb.sound.status(kb, who),
             totals=kb.stats(who),
             collections=kb.collections(who),
@@ -143,6 +146,7 @@ def search(
     mode: str = "hybrid",
     evidence_id: str | None = None,
     modality: Annotated[list[str] | None, typer.Option("--modality")] = None,
+    group_by: str = "evidence",
     as_of: str | None = None,
 ):
     """Find evidence by text, a media file, or an existing evidence ID."""
@@ -154,11 +158,27 @@ def search(
             collection=collection,
             modalities=modality,
             media=media,
+            group_by=group_by,
             mode=mode,
             limit=limit,
             as_of=as_of,
             evidence_id=evidence_id,
         )
+    )
+
+
+@app.command()
+def moments(
+    query: str,
+    collection: Library = None,
+    max_gap: float = 3,
+    limit: Count = 5,
+    as_of: str | None = None,
+):
+    """Search audio and video for a short sequence described in one sentence."""
+    who = _who()
+    output(
+        _kb().moments(who, query, collection=collection, max_gap=max_gap, limit=limit, as_of=as_of)
     )
 
 
@@ -210,6 +230,36 @@ def evidence(identifier: str, related: bool = False):
     who = _who()
     kb = _kb()
     output(kb.related(who, identifier) if related else kb.evidence(who, identifier))
+
+
+def _binding_catalog():
+    from .storage import Catalog
+
+    who = _who()
+    if not who.write:
+        raise PermissionError("Read-only grant")
+    if not (home() / "catalog.sqlite3").is_file():
+        raise ValueError("Library not found")
+    return Catalog(home()), who
+
+
+@app.command("bind-media")
+def bind_media(
+    text_id: str,
+    media_id: str,
+    start: Annotated[int, typer.Option(min=0)],
+    end: Annotated[int, typer.Option(min=1)],
+):
+    """Set a half-open range of text code points for a specific media segment."""
+    catalog, who = _binding_catalog()
+    output(catalog.bind_media(who, text_id, media_id, start=start, end=end))
+
+
+@app.command("unbind-media")
+def unbind_media(text_id: str, media_id: str):
+    """Remove a text-to-media binding. Preserve both source files."""
+    catalog, who = _binding_catalog()
+    output(catalog.unbind_media(who, text_id, media_id))
 
 
 @app.command()

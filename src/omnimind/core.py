@@ -235,10 +235,26 @@ class KnowledgeBase(Catalog):
         mode: str = "hybrid",
         as_of: str | None = None,
         evidence_id: str | None = None,
+        group_by: str = "evidence",
     ) -> list[dict]:
         return self._retriever.search(
-            who, query, media, collection, modalities, limit, mode, as_of, evidence_id
+            who, query, media, collection, modalities, limit, mode, as_of, evidence_id, group_by
         )
+
+    def moments(
+        self,
+        who: Principal,
+        query: str,
+        *,
+        collection: str | None = None,
+        limit: int = 5,
+        max_gap: float = 3,
+        as_of: str | None = None,
+    ) -> list[dict]:
+        """Locate a single event or short sequence, retaining each contributing segment."""
+        from .moments import search
+
+        return search(self, who, query, collection, limit, max_gap, as_of)
 
     def sequence(
         self,

@@ -1,0 +1,308 @@
+{
+  "suite": "reader-checks-v1",
+  "fixture_sha256": "36655091d5683e450b524ecbbf072cc206125e45e26b21f18769c0084b274f48",
+  "reader": "span",
+  "documents": 56,
+  "questions": 64,
+  "encoder": "local-v2",
+  "hops": 1,
+  "model": "xlmr-squad2-int8",
+  "margin": 8.0,
+  "answer_seconds_including_first_load": 21.922,
+  "counts": {
+    "en": {
+      "single": {
+        "n": 14,
+        "sources_at_8": 14,
+        "all_facts_supported": 9,
+        "only_expected_sources_and_all_facts": 9,
+        "false_refusals": 2,
+        "exact_short_answer": 7,
+        "by_kind": {
+          "subject": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 2,
+            "only_expected_sources_and_all_facts": 2,
+            "false_refusals": 0,
+            "exact_short_answer": 2
+          },
+          "year": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 2,
+            "only_expected_sources_and_all_facts": 2,
+            "false_refusals": 0,
+            "exact_short_answer": 2
+          },
+          "place": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 1
+          },
+          "correction": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 0,
+            "only_expected_sources_and_all_facts": 0,
+            "false_refusals": 0,
+            "exact_short_answer": 0
+          },
+          "negation": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 0,
+            "only_expected_sources_and_all_facts": 0,
+            "false_refusals": 1,
+            "exact_short_answer": 0
+          },
+          "table": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 0,
+            "only_expected_sources_and_all_facts": 0,
+            "false_refusals": 1,
+            "exact_short_answer": 0
+          },
+          "quantity": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 1
+          },
+          "paraphrase": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 0
+          },
+          "lookup": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 2,
+            "only_expected_sources_and_all_facts": 2,
+            "false_refusals": 0,
+            "exact_short_answer": 1
+          }
+        }
+      },
+      "missing": {
+        "n": 14,
+        "correct_refusals": 10,
+        "by_kind": {
+          "subject": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "year": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "place": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "negation": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "table": {
+            "n": 2,
+            "correct_refusals": 2
+          },
+          "premise": {
+            "n": 2,
+            "correct_refusals": 2
+          },
+          "absent": {
+            "n": 2,
+            "correct_refusals": 2
+          }
+        }
+      },
+      "multi": {
+        "n": 4,
+        "sources_at_8": 4,
+        "all_facts_supported": 0,
+        "only_expected_sources_and_all_facts": 0,
+        "false_refusals": 0,
+        "partial_only": 4,
+        "by_kind": {
+          "cross_record": {
+            "n": 4,
+            "sources_at_8": 4,
+            "all_facts_supported": 0,
+            "only_expected_sources_and_all_facts": 0,
+            "false_refusals": 0,
+            "partial_only": 4
+          }
+        }
+      }
+    },
+    "zh": {
+      "single": {
+        "n": 14,
+        "sources_at_8": 14,
+        "all_facts_supported": 11,
+        "only_expected_sources_and_all_facts": 11,
+        "false_refusals": 2,
+        "exact_short_answer": 10,
+        "by_kind": {
+          "subject": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 2,
+            "only_expected_sources_and_all_facts": 2,
+            "false_refusals": 0,
+            "exact_short_answer": 2
+          },
+          "year": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 1,
+            "exact_short_answer": 1
+          },
+          "place": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 2,
+            "only_expected_sources_and_all_facts": 2,
+            "false_refusals": 0,
+            "exact_short_answer": 2
+          },
+          "correction": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 1
+          },
+          "negation": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 1
+          },
+          "table": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 0,
+            "only_expected_sources_and_all_facts": 0,
+            "false_refusals": 1,
+            "exact_short_answer": 0
+          },
+          "quantity": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 1
+          },
+          "paraphrase": {
+            "n": 1,
+            "sources_at_8": 1,
+            "all_facts_supported": 1,
+            "only_expected_sources_and_all_facts": 1,
+            "false_refusals": 0,
+            "exact_short_answer": 0
+          },
+          "lookup": {
+            "n": 2,
+            "sources_at_8": 2,
+            "all_facts_supported": 2,
+            "only_expected_sources_and_all_facts": 2,
+            "false_refusals": 0,
+            "exact_short_answer": 2
+          }
+        }
+      },
+      "missing": {
+        "n": 14,
+        "correct_refusals": 9,
+        "by_kind": {
+          "subject": {
+            "n": 2,
+            "correct_refusals": 0
+          },
+          "year": {
+            "n": 2,
+            "correct_refusals": 2
+          },
+          "place": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "negation": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "table": {
+            "n": 2,
+            "correct_refusals": 2
+          },
+          "premise": {
+            "n": 2,
+            "correct_refusals": 1
+          },
+          "absent": {
+            "n": 2,
+            "correct_refusals": 2
+          }
+        }
+      },
+      "multi": {
+        "n": 4,
+        "sources_at_8": 4,
+        "all_facts_supported": 0,
+        "only_expected_sources_and_all_facts": 0,
+        "false_refusals": 1,
+        "partial_only": 3,
+        "by_kind": {
+          "cross_record": {
+            "n": 4,
+            "sources_at_8": 4,
+            "all_facts_supported": 0,
+            "only_expected_sources_and_all_facts": 0,
+            "false_refusals": 1,
+            "partial_only": 3
+          }
+        }
+      }
+    },
+    "combined": {
+      "single": {
+        "n": 28,
+        "sources_at_8": 28,
+        "all_facts_supported": 20,
+        "only_expected_sources_and_all_facts": 20,
+        "false_refusals": 4,
+        "exact_short_answer": 17
+      },
+      "missing": {
+        "n": 28,
+        "correct_refusals": 19
+      },
+      "multi": {
+        "n": 8,
+        "sources_at_8": 8,
+        "all_facts_supported": 0,
+        "only_expected_sources_and_all_facts": 0,
+        "false_refusals": 1,
+        "partial_only": 7
+      }
+    }
+  }
+}

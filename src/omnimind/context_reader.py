@@ -18,6 +18,7 @@ from .answer import (
     _extract,
     _Passage,
     _rank,
+    _support,
     _synthesize,
     _terms,
     _windows,
@@ -138,6 +139,7 @@ def _with_quote(result: dict, p: _Passage, limit: int) -> dict:
     return {
         "grounded": True,
         "citations": cited,
+        "supports": [*result["supports"], _support(p, index)],
         "answer": result["answer"] + f"\n{p.quote} [{index}]",
     }
 

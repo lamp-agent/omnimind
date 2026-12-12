@@ -38,6 +38,12 @@
       <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9 12 16 19 9" /></symbol>
       <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4 M5 11 12 4 19 11" /></symbol>
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12H20 M13 5 20 12 13 19" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path
+          d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"
+        />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" /></symbol>
       <symbol id="i-swap" viewBox="0 0 24 24">
         <path d="M3 8H21L16 3 M21 16H3L8 21" />
       </symbol>
@@ -280,10 +286,15 @@
                   <option value="hybrid" data-en="Hybrid">混合检索</option>
                   <option value="lexical" data-en="Keyword">关键词检索</option>
                   <option value="dense" data-en="Vector">向量检索</option>
+                  <option id="moments" value="moments" data-en="Moments">音视频时段</option>
                   <option id="sequence" value="sequence" data-en="Sequence">先后顺序</option>
                 </select>
                 <span data-icon="down"></span>
               </div>
+              <label id="groupControl">
+                <input id="groupByDocument" type="checkbox" autocomplete="off" />
+                <span data-en="One per file">每份资料一条</span>
+              </label>
               <button
                 type="submit"
                 id="submit"
@@ -294,6 +305,12 @@
                 data-en-title="Submit (Enter)"
               ></button>
             </div>
+            <p id="momentNotice" role="note" hidden>
+              <span
+                data-en="These are similar moments. Check the original recording to verify each match."
+                >检索返回相似时段，请回看原片核实。</span
+              >
+            </p>
             <p id="mediaNotice" role="note" hidden>
               <span
                 data-en="Submitting may send your question and original evidence (pages, images, video frames or audio clips) to the configured model."

@@ -26,11 +26,34 @@ POST the following JSON to `/api/answer` using the same authorization as search.
   to `citations[0]`. Resolve `citations[0].id` using `GET /api/evidence/{id}`.
   For a PDF, surface its one-based page. For audio or video use the start and
   end times in seconds. Preserve document version and ID for later inspection.
+* `supports` gives source coordinates for exact quotes. For each item `s`,
+  `citations[s.citation - 1].text[s.start:s.end]` must equal `s.quote`.
+  Offsets count Unicode code points, starting at zero and excluding the end.
+  In JavaScript slice `Array.from(text)` and rejoin it. UTF-16 indexing can
+  move highlights after an emoji. Media times live on the citation itself.
 * `grounded` indicates passage support under the checks below. It cannot certify
   truth, recover a missing transcript or prove semantic entailment. A user
   should still inspect the underlying sources when a decision matters.
 
-## How selection works
+## Choosing a reader
+
+Keep the default for questions that need multiple records. For a single short
+fact, install `.[span]` and configure a [verified snapshot](span-model.md).
+Use `OMNIMIND_ANSWER_READER=span`, set `OMNIMIND_SPAN_PATH` to the model
+directory, and leave `OMNIMIND_ANSWER_URL` unset. This mode searches for
+16 hits and reads at most eight distinct 1,200-character contexts. It returns
+one exact phrase if its score reaches `OMNIMIND_SPAN_MIN_MARGIN` (8.0 by
+default). The score is a logit difference adjusted for context rank, with
+no probability interpretation. TinyRoBERTa is intended for English. Use the
+larger XLM-R snapshot for multilingual experiments.
+
+The optional [quote reader](quote-reader.md) sends a question and up to three
+excerpts to a configured chat model for a second reading. Even perfect
+agreement can miss context. Check the [independent evaluation](grounded-qa.md)
+and [bilingual tests](reader-checks.md) before choosing a mode.
+`GET /api/status` reports the active `answer_reader`.
+
+## How default selection works
 
 1. Search with the calling principal and optional collection. Rank short
    verbatim windows, including adjacent lines, from up to 36 candidate segments.
@@ -122,7 +145,7 @@ data off the machine. Leave the URL unset for extractive mode.
 | `OMNIMIND_ANSWER_URL` | Full OpenAI-compatible chat completions endpoint, for example `http://127.0.0.1:8000/v1/chat/completions`. Non-loopback services require HTTPS. |
 | `OMNIMIND_ANSWER_MODEL` | Model name registered at that endpoint. Required when the URL is set. |
 | `OMNIMIND_ANSWER_API_KEY` | Optional bearer key supplied through your local secret manager. |
-| `OMNIMIND_ANSWER_READER` | `default` for standard selection or `context` for related passages. |
+| `OMNIMIND_ANSWER_READER` | `default` for standard selection, `context` for related passages, `span` for local extraction or `quote` for independent agreement. |
 | `OMNIMIND_ANSWER_HOPS` | `1` for direct search or `2` for graph expansion. |
 
 The endpoint must accept `response_format={"type":"json_object"}` and return
