@@ -50,6 +50,14 @@ POST the following JSON to `/api/answer` using the same authorization as search.
    light verbs with a preposition receive less weight when two content terms
    and that preposition are present together in the text.
 
+   For English questions about an update, a past statement can match every
+   search word and still be out of date. When two documents share a specific
+   phrase from the question and one explicitly describes a prior state while
+   the other reports a change, the answer can quote both. The update may
+   include its next sentence from the same line. The order follows language
+   cues. A mention of a change alone does not establish the new value. The
+   system cannot reconstruct chronology from unstated dates.
+
    The extractive path declines filename-only matches, repeated questions
    and insufficient matching text. These checks are heuristics. An attribute
    expressed only through a synonym, a poorly punctuated query or an indirect
@@ -113,7 +121,8 @@ and graph tests, cross-collection checks and examples of invalid citations.
 `[1]` 对应 `citations[0]`。可用证据 ID 回看原文、页码、音频或视频时间段。设置
 `OMNIMIND_ANSWER_HOPS=2` 后，系统还会沿共同实体、标签和相邻片段查找补充证据，
 同时保留当前用户和知识库的权限范围。资料不足时，接口返回 `grounded: false`
-和空引用列表。
+和空引用列表。英文变更问题可以同时引用描述旧状态与变更的两份记录。语句顺序依据
+文字线索，实际时间和变更后的具体值仍需核对原件。
 
 音视频问答依赖可用的转写、OCR 或画面描述。没有可读文本时仍可通过媒体检索找到
 原件。可选的聊天模型会接收问题和经过筛选的文字证据，启用前请核实模型服务的数据

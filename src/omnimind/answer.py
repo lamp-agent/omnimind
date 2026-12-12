@@ -10,7 +10,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from itertools import chain
+from itertools import chain, pairwise
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -184,6 +184,73 @@ def _coverage_ok(
     )
 
 
+_UPDATE = re.compile(
+    r"\b(?:changed|replaced|swapped|switched|updated|upgraded|moved|converted|renamed)\b"
+)
+_RECENCY = re.compile(r"\b(?:now|currently|latest|later|previously|earlier|before|originally)\b")
+_PRIOR = re.compile(r"\b(?:old|previous|previously|earlier|before|originally|former|used to)\b")
+_TRANSITION = re.compile(r"\b(?:change|replace|swap|switch|update|upgrade|move|convert|rename)\b")
+
+
+def _history_pair(
+    query: str, passages: list[_Passage], names: set[str]
+) -> tuple[_Passage, _Passage] | None:
+    """Look for an explicit update even when a historical hit covers the entire query."""
+    if not (_RECENCY.search(query) or _TRANSITION.search(query) or _UPDATE.search(query)):
+        return None
+    # A leading source description can refer to the conversation as a whole.
+    subject = re.sub(
+        r"^in (?:the |my )?(?:later |earlier |latest )?(?:photo|image|video|message|note|report), ",
+        "",
+        query,
+    )
+    subject = _RECENCY.sub(" ", _TRANSITION.sub(" ", _UPDATE.sub(" ", subject)))
+    required = _terms(subject) - {"my", "our"}
+    words = _WORDS.findall(subject)
+    anchors = [
+        re.compile(rf"\b{a} {b}\b")
+        for a, b in pairwise(words)
+        if len(_terms(a + " " + b) & required) == 2 and min(len(a), len(b)) >= 3
+    ]
+    if not anchors:
+        return None
+    old, new = [], []
+    for p in passages:
+        text = _normal(p.quote)
+        if not p.hit.get("document_id") or not names <= p.matched or _NEGATIVE.search(text):
+            continue
+        if "?" in text or not any(a.search(text) for a in anchors):
+            continue
+        if _PRIOR.search(text):
+            old.append((p, text))
+        elif _UPDATE.search(text) and not re.search(
+            r"\b(?:if|may|might|could|would|should)\b", text
+        ):
+            new.append((p, text))
+    for first, before in old:
+        for last, after in new:
+            if first.hit["document_id"] == last.hit["document_id"]:
+                continue
+            if not any(a.search(before) and a.search(after) for a in anchors):
+                continue
+            if not required <= (_terms(before) | _terms(after)):
+                continue
+            if not _terms(before) - _terms(query) or not _terms(after) - _terms(query):
+                continue
+            # An acknowledgment can introduce the replacement in the next sentence.
+            # Keep that detail only inside this segment and the normal quote budget.
+            source = last.hit["text"][:32000]
+            for window in _windows(source):
+                if not window.startswith(last.quote):
+                    continue
+                tail = window[len(last.quote) :]
+                if tail.strip() and not re.search(r"[\r\n?]", tail):
+                    last = _Passage(last.hit, window, last.matched, last.quality)
+                    break
+            return first, last
+    return None
+
+
 def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) -> dict:
     """Greedily cover complementary parts of the question without padding results."""
     names = {
@@ -200,6 +267,14 @@ def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) 
     required_numbers = set(_NUMBERS.findall(query))
     qualifiers = {v for v in required_numbers if len(v) == 4 and v.isdecimal()}
     seen_numbers: set[str] = set()
+    if (
+        not required_numbers
+        and len(clauses) == 1
+        and (pair := _history_pair(query, passages, names))
+    ):
+        if limit < 2:
+            return _abstain(query)
+        return _quotes(list(pair))
     while len(chosen) < min(limit, _MAX_CLAIMS):
         best = None
         best_weight = 0.0
@@ -257,6 +332,10 @@ def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) 
     # are not enough to substantiate a factual answer.
     if not all(_terms(p.quote) & terms and _terms(p.quote) - terms for p in chosen):
         return _abstain(query)
+    return _quotes(chosen)
+
+
+def _quotes(chosen: list[_Passage]) -> dict:
     return {
         "answer": "\n".join(f"{part.quote} [{i}]" for i, part in enumerate(chosen, 1)),
         "citations": [part.hit for part in chosen],

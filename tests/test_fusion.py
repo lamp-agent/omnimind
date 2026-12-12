@@ -81,6 +81,36 @@ def test_vector_query_by_example_survives_restart(tmp_path, monkeypatch):
     assert matches[0]["source"] != probe["source"]
 
 
+def test_neural_fusion_preserves_literal_queries(tmp_path, monkeypatch):
+    class Meaning:
+        name = "test-semantic"
+
+        @staticmethod
+        def encode(items):
+            return np.array(
+                [
+                    [0.45, np.sqrt(1 - 0.45**2)] if item.text.startswith("Keyword") else [1, 0]
+                    for item in items
+                ],
+                dtype=np.float32,
+            )
+
+    monkeypatch.delenv("OMNIMIND_RERANK_MODEL", raising=False)
+    kb = KnowledgeBase(tmp_path / "library", encoder=Meaning())
+    who = Principal("example", frozenset({"show"}), True)
+    for name, text in (
+        ("a", "Keyword index Find a venue XYZ-27"),
+        ("b", "The exhibition takes place in the atrium"),
+    ):
+        path = tmp_path / f"{name}.txt"
+        path.write_text(text, encoding="utf-8")
+        kb.ingest(who, path, "show")
+    assert kb.search(who, "Find a venue")[0]["source"] == "b.txt"
+    for query in ('"Find a venue"', "XYZ-27"):
+        assert kb.search(who, query)[0]["source"] == "a.txt"
+    assert kb.search(who, "Find a venue", mode="lexical")[0]["source"] == "a.txt"
+
+
 def test_temporal_sampling_covers_a_long_stream():
     assert _sample_windows(iter(range(32))) == list(range(32))
     points = _sample_windows(iter(range(20000)))

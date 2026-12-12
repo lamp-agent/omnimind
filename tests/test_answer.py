@@ -346,3 +346,43 @@ def test_short_paragraph_facts_can_span_nonconsecutive_sentences():
     result = answer(Store(p), USER, "What are the venue and tutor of Coral?")
     assert result["grounded"] and "Jun" in result["answer"] and "red hall" in result["answer"]
     assert result["citations"] == [p]
+
+
+def test_temporal_change_preserves_old_and_new_from_different_records():
+    question = "In my later note, what did I switch my garden pump from and to?"
+    old = hit("a", "Before the switch my garden pump was an Iris.", document_id="day1")
+    new = hit(
+        "b",
+        "I swapped the garden pump! The new one is a Marlow.\nOther: irrelevant",
+        document_id="day2",
+    )
+    kb = Store(new, old)
+    result = answer(kb, USER, question)
+    assert result["citations"] == [old, new]
+    assert "Iris" in result["answer"] and "Marlow" in result["answer"]
+    assert "irrelevant" not in result["answer"]
+    assert not answer(kb, USER, question, limit=1)["grounded"]
+
+
+def test_current_state_can_reopen_a_fully_matched_historical_record():
+    old = hit("a", "The old studio gate is now blue.", document_id="first")
+    new = hit("b", "I changed the studio gate to white.\nTomorrow is Friday.", document_id="last")
+    result = answer(Store(old, new), USER, "What is the studio gate now?")
+    assert result["citations"] == [old, new]
+    assert "Friday" not in result["answer"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "I swapped the garden pumpjack for a Marlow.",
+        "I never swapped the garden pump.",
+        "I might have swapped the garden pump for a Marlow.",
+        "Why was the garden pump swapped?",
+    ],
+)
+def test_speculative_or_unrelated_update_does_not_complete_comparison(line):
+    old = hit("a", "Before the switch my garden pump was an Iris.", document_id="first")
+    other = hit("b", line, document_id="second")
+    question = "In the later note, what did I switch my garden pump from and to?"
+    assert not answer(Store(old, other), USER, question)["grounded"]

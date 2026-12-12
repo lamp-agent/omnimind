@@ -229,6 +229,20 @@ class KnowledgeBase(Catalog):
             who, query, media, collection, modalities, limit, mode, as_of, evidence_id
         )
 
+    def sequence(
+        self,
+        who: Principal,
+        first: str,
+        then: str,
+        *,
+        collection: str | None = None,
+        limit: int = 10,
+        max_gap: float = 60,
+        as_of: str | None = None,
+    ) -> list[dict]:
+        """Retrieve two events in order across separate time windows of the same revision."""
+        return self._retriever.sequence(who, first, then, collection, limit, max_gap, as_of)
+
     def perceive(
         self,
         who: Principal,

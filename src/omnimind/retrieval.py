@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import threading
 from collections import OrderedDict
 from contextlib import closing
@@ -153,6 +154,42 @@ class Retriever:
             return vector
         return np.vstack(rows)
 
+    def sequence(self, who, first, then, collection, limit, max_gap, as_of):
+        """Find distinct, ordered windows in one source revision for two event prompts."""
+        if not 1 <= limit <= 100 or not 0 <= max_gap <= 21600:
+            raise ValueError("Use limit 1..100 and max_gap 0..21600 seconds")
+        if (
+            not first.strip()
+            or not then.strip()
+            or first.casefold().strip() == then.casefold().strip()
+        ):
+            raise ValueError("Describe two different events")
+        filters = dict(collection=collection, modalities=["audio", "video"], limit=100, as_of=as_of)
+        before, after = (self.kb.search(who, prompt, **filters) for prompt in (first, then))
+        earlier = {h["id"]: h["score"] for h in before}
+        later = {h["id"]: h["score"] for h in after}
+        best = {}
+        for a in before:
+            doc = a["document_id"]
+            if a["end"] is None or a["score"] <= 0:
+                continue
+            for b in after:
+                if b["document_id"] != doc or b["id"] == a["id"] or b["start"] is None:
+                    continue
+                gap = b["start"] - a["end"]
+                if gap < -1e-6 or gap > max_gap + 1e-6 or b["score"] <= 0:
+                    continue
+                # Discard an ambiguous pair when the same two windows support the
+                # reversed sequence at least as strongly. A missing score is unobserved.
+                forward = a["score"] * b["score"]
+                if b["id"] in earlier and a["id"] in later:
+                    if forward <= earlier[b["id"]] * later[a["id"]]:
+                        continue
+                score = math.sqrt(forward)
+                if doc not in best or score > best[doc]["score"]:
+                    best[doc] = {"first": a, "then": b, "gap": max(0.0, gap), "score": score}
+        return sorted(best.values(), key=lambda item: -item["score"])[:limit]
+
     def search(self, who, query, file, collection, modalities, limit, mode, as_of, evidence_id):
         if not 1 <= limit <= 100:
             raise ValueError("Limit must be 1..100")
@@ -213,12 +250,21 @@ class Retriever:
             )
 
 
+def _neural_sparse_weight(query: str) -> float:
+    # Exact codes and quoted literals benefit from a stronger sparse signal.
+    # For free-form descriptions let the trained encoder carry more weight.
+    literal = re.fullmatch(r'["“].+["”]', query)
+    identifier = re.fullmatch(r"[\w./:+-]{1,64}", query) and any(c.isdigit() for c in query)
+    return 0.62 if literal or identifier else 0.15
+
+
 def _rank(evidence, query, words, dense, sparse, limit, mode, by_media, handcrafted=False):
     dr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(dense)}
     sr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(sparse)}
     maximum = max(sparse.values(), default=1)
     ranked = []
     target = lexical.norm(query)
+    neural_weight = _neural_sparse_weight(query)
     for row in evidence:
         seq = row["seq"]
         cosine = min(1.0, dense.get(seq, 0.0))
@@ -248,7 +294,7 @@ def _rank(evidence, query, words, dense, sparse, limit, mode, by_media, handcraf
                     0.82 * match + 0.12 * sr.get(seq, 0) + 0.04 * coverage + 0.02 * phrase
                 )
             else:
-                weight = 0.62
+                weight = 0.62 if handcrafted else neural_weight
             score = weight * sparse_component + (1 - weight) * dense_component
         ranked.append(
             hit_view(row, score, dense=cosine, lexical=bm25, coverage=coverage, phrase=phrase)

@@ -22,7 +22,7 @@ docker run --rm --name omnimind-local -d -p 127.0.0.1:8765:8765 \
   -e OMNIMIND_ACCESS_FILE=/grants/access.json omnimind:local
 ```
 
-Keep `owner.json` private. It contains the generated client token. Only the digest directory is mounted into the container. Enter the token in the [workspace](http://127.0.0.1:8765/) or run this check in the same shell.
+Keep `owner.json` private. It contains the generated client token. Only the digest directory is mounted into the container. Enter the token in the [workspace](http://127.0.0.1:8765/) and select the authorized collection `exhibit` for the first upload. You can also run this check in the same shell.
 
 ```sh
 python - "$config/owner.json" <<'PY'
@@ -39,6 +39,29 @@ docker stop omnimind-local
 ```
 
 The named volume survives shutdown. Restart by repeating the `docker run` command with the same grant directory. To rotate grants, atomically replace the digest file on the host. A write grant also permits deletion of every revision of a source. Use separate read-only grants for agents. See [HTTP authorization](server.md), [MCP integration](mcp.md) and [LampOS deployment](../integrations/lampos/README.md).
+
+## HTTPS behind a local reverse proxy
+
+The CLI ignores proxy headers. To publish the workspace via a TLS proxy on the same host, set `OMNIMIND_ACCESS_FILE` first and run the ASGI server directly. The following assumes only your trusted proxy connects to this private loopback listener.
+
+```sh
+export OMNIMIND_ACCESS_FILE="$config/grants/access.json"
+python -m uvicorn omnimind.server:create_app --factory --proxy-headers \
+  --forwarded-allow-ips=127.0.0.1 --host 127.0.0.1 --port 8765 --no-access-log
+```
+
+Preserve the original HTTP Host (including an explicit port), set `X-Forwarded-Proto` to the external scheme at the proxy, and overwrite incoming forwarded headers. Otherwise the browser's HTTPS Origin will disagree with the service URL and form submissions will be rejected. Do not trust forwarded headers from arbitrary clients.
+
+## Verify a restored library
+
+After restoring into a separate directory, point `OMNIMIND_HOME` at that copy. Select the correct tenant with `OMNIMIND_TENANT` in local mode, or provide the usual `OMNIMIND_ACCESS_FILE` and `OMNIMIND_TOKEN` in grant mode. Pause deletions during verification. The SQLite snapshot and filesystem reads occur at different times.
+
+```sh
+omnimind verify --quick
+omnimind verify --collection exhibit
+```
+
+The command opens the existing database read-only without loading a model. It checks visible revisions including retired ones, original file presence and size, segment positions and counts, vector dimensions and the presence of full-text index rows. A full run also computes original SHA-256 digests and checks vector norms. The JSON report includes up to 20 example document IDs. Exit status 2 indicates failed checks. Confirm that the reported counts match the expected library, since a valid empty grant can see zero items. To check other tenants, repeat with their grants. A clean report does not check model semantics, the content of sparse postings or the accuracy of previews.
 
 ## Operational limits
 

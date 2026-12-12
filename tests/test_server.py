@@ -68,6 +68,7 @@ async def test_desk_and_offline_contract():
         status = await client.get("/api/status")
         assert "no-store" in status.headers["cache-control"]
         assert status.json()["tenant"] == "local"
+        assert status.json()["allowed_collections"] is None
 
 
 async def test_bounds_and_cleanup(monkeypatch):
@@ -140,7 +141,9 @@ async def test_authenticated_boundary(tmp_path, monkeypatch):
         assert (await client.post(url)).status_code == 401
         assert (await client.get("/api/status?token=read")).status_code == 401
         client.headers["authorization"] = "Bearer read"
-        assert (await client.get("/api/status")).json()["write"] is False
+        status = (await client.get("/api/status")).json()
+        assert status["write"] is False
+        assert status["allowed_collections"] == ["demo"]
         assert (await client.post(url)).status_code == 403
         assert (await client.delete(url + "/a")).status_code == 403
         access.write_text(json.dumps({"tokens": []}))

@@ -44,13 +44,26 @@ curl --fail http://127.0.0.1:8765/api/search/media \
   -F file=@example.jpg -F "modalities=image,video" -F limit=8
 ```
 
+## Ordered audio and video events
+
+```sh
+omnimind sequence "red" "blue" --max-gap 5
+curl --fail http://127.0.0.1:8765/api/search/sequence \
+  -H 'Content-Type: application/json' \
+  -d '{"first":"red","then":"blue","max_gap":5}'
+```
+
+Each result contains two exact evidence records and their gap in seconds. Two searches retrieve up to 100 authorized audio or video windows per prompt. Only nonoverlapping windows in the same revision are paired. When both reversed scores are available, the requested order must score higher than the reverse. The geometric mean of the two forward scores ranks the best pair for each revision. The default maximum gap is 60 seconds, measured from the end of the first window to the start of the second.
+
+This checks **segment order**. It cannot order events inside one segment. Search can still miss a window beyond the shortlist or match the wrong content. Inspect the two evidence records before relying on the sequence. The generated red/blue test uses separate shots and includes a reversed distractor.
+
 ## Data routes
 
 Paths in this table are relative to `/api`. Use JSON unless multipart is specified.
 
 | Method and path | Input and result |
 | --- | --- |
-| `GET /status` | Encoder, version, tenant, write permission, authorized counts and `perception` configuration flag |
+| `GET /status` | Encoder, version, tenant, write permission, `allowed_collections` (null means all), authorized counts and `perception` configuration flag |
 | `GET /collections` | Per-collection file and evidence counts |
 | `GET /documents` | Current documents, optionally filtered by `?collection=` |
 | `POST /documents` | Multipart `file`, `collection`, optional `title`, `source` and comma-separated `tags`. Returns document metadata |
@@ -60,6 +73,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
 | `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed |
+| `POST /search/sequence` | Two text events `first` and `then`, optional `collection`, `as_of`, `limit` and `max_gap` seconds. One ordered pair of evidence windows per source revision. |
 | `POST /search/media` | Multipart `file` and optional `query`. Supports the same filters, with comma-separated modalities |
 | `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
 | `GET /evidence/{id}/preview` | JPEG for visual evidence |

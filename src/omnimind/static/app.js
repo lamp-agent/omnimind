@@ -120,7 +120,11 @@ const state = {
 };
 const canReview = () => state.status?.perception === true;
 const reviewable = (doc) => ['image', 'pdf', 'audio', 'video'].includes(doc.modality);
-const canWrite = () => !!state.status?.write;
+const allowedCollections = () => {
+  const allowed = state.status?.allowed_collections;
+  return Array.isArray(allowed) ? allowed : null;
+};
+const canWrite = () => !!state.status?.write && allowedCollections()?.length !== 0;
 const restricted = () => !state.status;
 const scopeName = () => state.scope || t('全部知识库', 'All collections');
 const inScope = () => state.files.filter((file) => !state.scope || file.collection === state.scope);
@@ -610,23 +614,46 @@ function upload(initial = [], create = false) {
       ),
     ),
   );
-  const names = el(
-    'datalist',
-    { id: 'destinations' },
-    ...state.collections.map((c) => el('option', { value: c.name })),
-  );
-  const collection = el('input', {
-    required: true,
-    placeholder: t('输入新名称或选择已有知识库', 'Choose a collection or enter a new name'),
-    maxLength: 80,
-    value: create
-      ? ''
-      : state.scope ||
-        (state.collections.length > 1
-          ? ''
-          : state.collections[0]?.name || t('默认知识库', 'My collection')),
-  });
-  collection.setAttribute('list', 'destinations');
+  // A named grant can exist before its first file appears in /api/collections.
+  const allowed = allowedCollections();
+  let collection;
+  let names = null;
+  if (allowed) {
+    const selected = allowed.includes(state.scope)
+      ? state.scope
+      : allowed.length === 1
+        ? allowed[0]
+        : '';
+    collection = el(
+      'select',
+      { required: true },
+      el(
+        'option',
+        { value: '', disabled: true },
+        t('请选择已授权的知识库', 'Select an authorized collection'),
+      ),
+      ...allowed.map((name) => el('option', { value: name }, name)),
+    );
+    collection.value = selected;
+  } else {
+    names = el(
+      'datalist',
+      { id: 'destinations' },
+      ...state.collections.map((c) => el('option', { value: c.name })),
+    );
+    collection = el('input', {
+      required: true,
+      placeholder: t('输入新名称或选择已有知识库', 'Choose a collection or enter a new name'),
+      maxLength: 80,
+      value: create
+        ? ''
+        : state.scope ||
+          (state.collections.length > 1
+            ? ''
+            : state.collections[0]?.name || t('默认知识库', 'My collection')),
+    });
+    collection.setAttribute('list', 'destinations');
+  }
   const tags = el('input', {
     maxLength: 4096,
     placeholder: t('如 产品、手册（以逗号分隔）', 'Enter tags separated by commas'),
@@ -659,8 +686,9 @@ function upload(initial = [], create = false) {
         ),
       ),
     );
-    submit.disabled = !files.length;
+    submit.disabled = !files.length || (allowed !== null && !allowed.includes(collection.value));
   }
+  if (allowed) collection.onchange = draw;
   function add(next) {
     if (state.uploading) return;
     files.push(...next);
@@ -676,6 +704,14 @@ function upload(initial = [], create = false) {
     { class: 'modal-body' },
     label(t('知识库', 'Collection'), collection),
     names,
+    allowed && allowed.length > 1
+      ? small(
+          t(
+            '仅列出已授权的知识库，请确认上传位置。',
+            'Only authorized collections are shown. Confirm your destination.',
+          ),
+        )
+      : null,
     create
       ? small(
           t(
@@ -700,6 +736,10 @@ function upload(initial = [], create = false) {
     e.preventDefault();
     if (state.uploading || !files.length) return;
     const target = collection.value.trim();
+    if (allowed && !allowed.includes(target)) {
+      warning.textContent = t('请选择已授权的知识库。', 'Choose an authorized collection.');
+      return;
+    }
     if (!target || /[\\/\n\r]/.test(target)) {
       warning.textContent = t(
         '请输入不含路径分隔符的知识库名称。',
@@ -707,7 +747,7 @@ function upload(initial = [], create = false) {
       );
       return;
     }
-    const controls = $('modal').querySelectorAll('input,button');
+    const controls = $('modal').querySelectorAll('input,button,select');
     controls.forEach((x) => (x.disabled = true));
     state.uploading = true;
     warning.textContent = '';

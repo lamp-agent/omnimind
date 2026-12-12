@@ -41,7 +41,7 @@ python -m benchmarks.check work/candidate.json --baseline work/first.json --min 
 
 ## Recorded results
 
-[Machine-readable summaries](../benchmarks/results/) were measured on Windows, primarily with Python 3.12. The CUDA audio experiments used Python 3.13. Timing includes an in-process search and any query-media decoding. Indexing, QA and retrieval are timed separately. These runs share a development machine with other work. Their latency numbers are diagnostics, unsuitable for hardware comparisons.
+[Machine-readable summaries](../benchmarks/results/) were measured on Windows, primarily with Python 3.12. The CUDA Gemma experiments below used Python 3.13. Timing includes an in-process search and any query-media decoding. Indexing, QA and retrieval are timed separately. These runs share a development machine with other work. Their latency numbers are diagnostics, unsuitable for hardware comparisons.
 
 ### SciFact
 
@@ -53,7 +53,7 @@ python -m benchmarks --suite beir --data /path/to/scifact --split test --k 10 --
 
 The BEIR reader requires `corpus.jsonl`, `queries.jsonl`, and `qrels/test.tsv`. It joins the title and body once, removes auxiliary fields and replaces each filename with an opaque hash. It indexes the full collection. Positive relevance grades come from the selected split. Use a distinct run per dataset. Datasets requiring special self-match removal, nonstandard labels or a different cutoff need their respective protocol.
 
-All 5,183 documents and 300 test queries, 11,221 chunks. The initial comparisons use a 128 MiB vector cache. Only the last row adds the optional learned reranker.
+The runs cover all 5,183 documents, 11,221 chunks, 300 test queries and 339 positive document judgments. The initial comparisons use a 128 MiB vector cache. Only the explicitly labeled ONNX row uses a learned reranker.
 
 | System | Hit@1 | Recall@10 | MRR@10 | nDCG@10 |
 | --- | ---: | ---: | ---: | ---: |
@@ -64,10 +64,30 @@ All 5,183 documents and 300 test queries, 11,221 chunks. The initial comparisons
 | [Lexical, Porter](../benchmarks/results/scifact.json) | .5633 | .8157 | .6437 | .6794 |
 | [Hybrid, local-v2, Porter and revised fusion](../benchmarks/results/scifact.json) | .5633 | .8107 | .6446 | .6793 |
 | [Hybrid + multilingual ONNX reranker](../benchmarks/results/scifact-reranked.json) | .6067 | .8271 | .6828 | .7122 |
+| [Dense, EmbeddingGemma 2](../benchmarks/results/scifact-gemma.json) | .7300 | .9119 | .7979 | .8237 |
+| [Initial hybrid, EmbeddingGemma 2](../benchmarks/results/scifact-gemma.json) | .6100 | .8934 | .7094 | .7492 |
+| [Revised hybrid, EmbeddingGemma 2](../benchmarks/results/scifact-gemma-v2.json) | .7233 | .9502 | .7995 | .8327 |
 
-The initial hybrid lagged the independent baseline. Porter stemming and stronger weighting of lexical evidence were introduced after this observation. The later run is a regression comparison on the same split. Its nDCG@10 difference against the in-repository BM25 is +.0395 (paired bootstrap interval +.0189 to +.0621). Against the built-in lexical search the difference is −.0002 (−.0078 to +.0075). This experiment does not show a clear hybrid advantage over the stronger lexical configuration. The intermediate run changed more than one component. No individual change should be credited with the entire delta.
+The initial local hybrid lagged the independent baseline. Porter stemming and stronger weighting of lexical evidence were introduced after this observation. The later run is a regression comparison on the same split. Its nDCG@10 difference against the in-repository BM25 is +.0395 (paired bootstrap interval +.0189 to +.0621). Against the built-in lexical search the difference is −.0002 (−.0078 to +.0075). This experiment does not show a clear hybrid advantage over the stronger lexical configuration. The intermediate run changed more than one component. No individual change should be credited with the entire delta.
 
 The [optional reranker](rerank.md) with the same Porter index improved nDCG@10 by [+.0329 over hybrid](../benchmarks/results/scifact-reranked-vs-hybrid.json) (interval +.0134 to +.0534) and [+.0724 over BM25](../benchmarks/results/scifact-reranked-vs-bm25.json) (+.0450 to +.1004). The Recall@10 interval versus hybrid crosses zero. Median latency rose from 92.4 ms to 1.93 s on the shared CPU. Evaluate latency requirements before enabling reranking.
+
+#### Neural retrieval on the same questions
+
+Configure the [local Gemma model](gemma.md) with CUDA BF16 and batch size one. The measured environment is given in the audio section below. Use a fresh index for this encoder and leave the optional reranker disabled.
+
+```sh
+python -m benchmarks --suite beir --data /path/to/scifact --split test --k 10 --modes hybrid dense --trace --output work/gemma-scifact.json
+python -m benchmarks.compare work/gemma-scifact.json work/scifact.json --candidate-mode dense --reference-mode bm25
+```
+
+We independently checked all 300 top-ten document lists per mode against the supplied qrels. The [paired nDCG@10 gain](../benchmarks/results/scifact-gemma-paired.json) for neural dense retrieval was +.1839 over BM25 (interval +.1409 to +.2268) and +.1116 over reranked local hybrid (+.0743 to +.1493). Its median search latency on the test GPU was 124 ms. The corresponding initial hybrid lost .0745 in nDCG@10 compared with neural dense alone (interval −.1072 to −.0406). Both retrieval modes saw the same data and model, so this result motivated revisiting fusion.
+
+The current command reproduces the revised fusion rule. It gives free-form questions more semantic weight and retains higher lexical weight for quoted literals and identifiers containing digits. We designed this change **after seeing results on the SciFact test split**. The replay reused the same 5,183-document index (11,221 segments), all 300 questions and no reranker. It measures regression on a development set. An unbiased estimate requires a fresh evaluation set.
+
+The [paired nDCG@10 difference](../benchmarks/results/scifact-gemma-v2-paired.json) was +.0835 against the initial neural hybrid (interval +.0579 to +.1098) and +.1929 against BM25 (+.1557 to +.2293). Compared with neural dense retrieval, Recall@10 improved by .0383 (+.0200 to +.0600), while Hit@1 fell from .7300 to .7233. The nDCG@10 difference of +.0090 remains inconclusive because its interval spans zero (−.0070 to +.0238). Median search latency was 208 ms, with p95 of 263 ms on the shared GPU.
+
+These figures describe this particular English text collection and this implementation's chunking and ranking protocol. Foundation-model training overlap with public materials cannot be ruled out. A direct claim about any public leaderboard would require its exact protocol, versioned competitor results and an independent comparison.
 
 ### Environmental sounds
 
@@ -113,7 +133,8 @@ Keep the same 1,600 candidates and use 50 text prompts, one per class. Each prom
 | [Development, replay](../benchmarks/results/synthetic.json) | 1.0000 | .9920 | 16/16 | 4/4 |
 | [Development, EmbeddingGemma 2](../benchmarks/results/synthetic-gemma.json) | .8250 | .7966 | 16/16 | 4/4 |
 | [Development, initial Gemma + signal](../benchmarks/results/synthetic-joint-start.json) | .8250 | .8148 | 16/16 | 4/4 |
-| [Development, Gemma + signal with tonal agreement](../benchmarks/results/synthetic-joint.json) | 1.0000 | .9898 | 16/16 | 4/4 |
+| [Development, intermediate Gemma + signal with tonal agreement](../benchmarks/results/synthetic-joint.json) | 1.0000 | .9898 | 16/16 | 4/4 |
+| [Development, final Gemma + signal](../benchmarks/results/synthetic-joint-final.json) | .9875 | .9815 | 16/16 | 4/4 |
 | [Transfer, first run](../benchmarks/results/transfer-start.json) | .8333 | .8265 | 18/24 | 5/6 |
 | [Transfer, scene-cut change](../benchmarks/results/transfer-cuts.json) | 1.0000 | 1.0000 | 18/24 | 5/6 |
 | [Transfer, replay](../benchmarks/results/transfer.json) | 1.0000 | 1.0000 | 24/24 | 6/6 |
@@ -121,6 +142,8 @@ Keep the same 1,600 candidates and use 50 text prompts, one per class. Each prom
 To repeat the neural run, follow [the pinned local Gemma setup](gemma.md), use a fresh index and repeat the synthetic command. The recorded CPU run used FP32, PyTorch 2.15.0+cpu, Transformers 5.27.1, six OpenMP and MKL threads, and one OpenBLAS thread. The local and neural development replays used the same 52 chunks. The neural encoder retrieved the target videos for all four text prompts, but only one of four target tones from standalone recordings and zero of four tone-to-video matches in the first five results. Simple generated tones favor engineered signal features. The initial joint scoring rule improved nDCG@5 from .7966 to .8148, but left Recall@5 unchanged at .8250.
 
 A subsequent `OMNIMIND_ENCODER=gemma+signal` run reused all 33 cached documents. It gave extra weight to matching pitch for audio probes with highly concentrated spectra. This recovered the seven missing tone-based targets. The [paired Recall@5 change](../benchmarks/results/synthetic-joint-vs-initial.json) was +.1750. That CPU run used five OpenMP and MKL threads and one OpenBLAS thread. These fixtures motivated the new scoring logic. Its benefit for real-world recordings needs a separate comparison.
+
+The final joint replay exposed a trade-off from the revised query weighting. All 40 probes returned a relevant result first, but only 39 retrieved all required evidence in the first five hits. For the bilingual two-document question `handoff-2`, the departure record was retrieved and the logistics record was missed. Recall@5 fell from 1.0000 to (39 + 0.5) / 40 = .9875. The separate QA check still passed 16/16 answerable questions.
 
 The transfer replay has 18 strictly time-localized questions. Its first hit found the correct video for 18/18, with a median start error of 0.0 s and a mean of .0417 s. The 16 strictly timed questions in the synthetic replay all use grid-aligned boundaries. The additional eight mixed-media probes also accept a still image, so a correct image can contribute zero to top-one temporal overlap.
 

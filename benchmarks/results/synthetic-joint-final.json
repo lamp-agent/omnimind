@@ -1,0 +1,259 @@
+{
+  "bootstrap_samples": 1000,
+  "candidates": 5,
+  "details": {
+    "all_queries": 44
+  },
+  "documents": 33,
+  "fingerprint": "cf8af78ee8d6678bc9cf741681fd6822ce40194a6314f67c8fa350ee3bedd5d3",
+  "index": {
+    "encoder": "joint-v1:gemma2:768:v1:float32:2a23fb7c122e76b4d88de935:local-v2",
+    "omnimind_seconds": 3.18,
+    "previously_indexed": 33,
+    "segments": 52
+  },
+  "k": 5,
+  "min_tiou": 0.5,
+  "paired_95pct": {},
+  "protocol": 2,
+  "qa": {
+    "by_group": {
+      "en_text": {
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "fact_match": 1.0,
+        "mean_ms": 96.37755,
+        "n": 4,
+        "p50_ms": 97.411,
+        "p95_ms": 102.593,
+        "supported_fact_match": 1.0
+      },
+      "multi_source": {
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "fact_match": 1.0,
+        "mean_ms": 116.160025,
+        "n": 4,
+        "p50_ms": 113.221,
+        "p95_ms": 127.656,
+        "supported_fact_match": 1.0
+      },
+      "pdf_page": {
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "fact_match": 1.0,
+        "mean_ms": 87.82385,
+        "n": 4,
+        "p50_ms": 89.974,
+        "p95_ms": 91.89,
+        "supported_fact_match": 1.0
+      },
+      "unanswerable": {
+        "abstention": 1.0,
+        "mean_ms": 100.397475,
+        "n": 4,
+        "p50_ms": 99.834,
+        "p95_ms": 108.745
+      },
+      "zh_text": {
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "fact_match": 1.0,
+        "mean_ms": 102.7894,
+        "n": 4,
+        "p50_ms": 101.64,
+        "p95_ms": 107.147,
+        "supported_fact_match": 1.0
+      }
+    },
+    "n": 20,
+    "overall": {
+      "abstention": 1.0,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "fact_match": 1.0,
+      "mean_ms": 100.70966,
+      "p50_ms": 101.64,
+      "p95_ms": 114.232,
+      "supported_fact_match": 1.0
+    }
+  },
+  "queries": 44,
+  "rank_unit": "evidence",
+  "retrieval": {
+    "hybrid": {
+      "by_group": {
+        "audio_to_audio": {
+          "all@k": 1.0,
+          "best_tiou@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 525.707725,
+          "mean_start_error_s": 0.0,
+          "median_start_error_s": 0.0,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 526.005,
+          "p95_ms": 617.46,
+          "precision@k": 0.2,
+          "recall@k": 1.0,
+          "timed_document@1": 1.0,
+          "tiou@1": 1.0,
+          "within_3s@1": 1.0
+        },
+        "audio_to_video": {
+          "all@k": 1.0,
+          "best_tiou@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 663.50415,
+          "mean_start_error_s": 0.0,
+          "median_start_error_s": 0.0,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 624.148,
+          "p95_ms": 823.601,
+          "precision@k": 0.2,
+          "recall@k": 1.0,
+          "timed_document@1": 1.0,
+          "tiou@1": 1.0,
+          "within_3s@1": 1.0
+        },
+        "en_text": {
+          "all@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 86.908775,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 82.127,
+          "p95_ms": 106.231,
+          "precision@k": 0.2,
+          "recall@k": 1.0
+        },
+        "image_mixed": {
+          "all@k": 1.0,
+          "best_tiou@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 5328.115363,
+          "mrr@k": 1.0,
+          "n": 8,
+          "ndcg@k": 1.0,
+          "p50_ms": 5271.963,
+          "p95_ms": 5613.846,
+          "precision@k": 0.4,
+          "recall@k": 1.0,
+          "tiou@1": 0.0
+        },
+        "image_to_video": {
+          "all@k": 1.0,
+          "best_tiou@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 5149.37995,
+          "mean_start_error_s": 0.0,
+          "median_start_error_s": 0.0,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 5116.842,
+          "p95_ms": 5341.03,
+          "precision@k": 0.2,
+          "recall@k": 1.0,
+          "timed_document@1": 1.0,
+          "tiou@1": 1.0,
+          "within_3s@1": 1.0
+        },
+        "multi_source": {
+          "all@k": 0.75,
+          "hit@1": 1.0,
+          "mean_ms": 112.188075,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 0.815107,
+          "p50_ms": 98.342,
+          "p95_ms": 160.564,
+          "precision@k": 0.35,
+          "recall@k": 0.875
+        },
+        "pdf_page": {
+          "all@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 85.083125,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 83.182,
+          "p95_ms": 96.478,
+          "precision@k": 0.2,
+          "recall@k": 1.0
+        },
+        "text_to_video": {
+          "all@k": 1.0,
+          "best_tiou@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 74.92255,
+          "mean_start_error_s": 0.0,
+          "median_start_error_s": 0.0,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 71.759,
+          "p95_ms": 96.321,
+          "precision@k": 0.2,
+          "recall@k": 1.0,
+          "timed_document@1": 1.0,
+          "tiou@1": 1.0,
+          "within_3s@1": 1.0
+        },
+        "zh_text": {
+          "all@k": 1.0,
+          "hit@1": 1.0,
+          "mean_ms": 8986.772825,
+          "mrr@k": 1.0,
+          "n": 4,
+          "ndcg@k": 1.0,
+          "p50_ms": 102.802,
+          "p95_ms": 35656.777,
+          "precision@k": 0.2,
+          "recall@k": 1.0
+        }
+      },
+      "n": 40,
+      "overall": {
+        "all@k": 0.975,
+        "best_tiou@k": 1.0,
+        "hit@1": 1.0,
+        "mean_ms": 2634.06979,
+        "mean_start_error_s": 0.0,
+        "median_start_error_s": 0.0,
+        "mrr@k": 1.0,
+        "ndcg@k": 0.981511,
+        "p50_ms": 447.725,
+        "p95_ms": 5542.321,
+        "precision@k": 0.255,
+        "recall@k": 0.9875,
+        "timed_document@1": 1.0,
+        "tiou@1": 0.666667,
+        "within_3s@1": 1.0
+      }
+    }
+  },
+  "seed": 42,
+  "suite": "synthetic",
+  "system": {
+    "asr_configured": false,
+    "chat_configured": false,
+    "ocr_requested": false,
+    "omnimind": "0.1.0",
+    "os": "Windows",
+    "packages": {
+      "Pillow": "13.0.0",
+      "av": "19.1.0",
+      "numpy": "2.5.5",
+      "pypdfium2": "5.15.2"
+    },
+    "python": "3.12.10",
+    "reranker_configured": false,
+    "vlm_configured": false
+  }
+}

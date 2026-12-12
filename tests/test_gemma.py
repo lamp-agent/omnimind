@@ -155,6 +155,10 @@ def test_real_gemma_all_modalities(monkeypatch):
         Segment(text="如何预约火车票？", meta={"is_query": True}),
         Segment(text="在线申请列车座位，购买铁路客票。"),
         Segment(text="苹果派的配方里有糖、黄油和面粉。"),
+        Segment(text="纯红色的正方形", meta={"is_query": True}),
+        Segment(text="纯蓝色的正方形", meta={"is_query": True}),
+        # A partial final shot can have a single frame and a sub-window waveform.
+        Segment(modality="video", frames=(red,), audio=np.zeros(20, dtype=np.float32)),
     ]
     result = encoder.encode(clips)
     assert result.shape == (len(clips), DIMENSION)
@@ -162,6 +166,8 @@ def test_real_gemma_all_modalities(monkeypatch):
     np.testing.assert_allclose(np.linalg.norm(result, axis=1), 1, atol=1e-5)
     assert result[0] @ result[1] > result[0] @ result[2]
     assert result[6] @ result[7] > result[6] @ result[8]
+    assert result[9] @ result[1] > result[9] @ result[2]
+    assert result[10] @ result[2] > result[10] @ result[1]
     assert float(result[4] @ result[5]) < 0.99999
     np.testing.assert_allclose(result[0] @ encoder.encode(clips[:1])[0], 1, atol=1e-4)
     np.testing.assert_allclose(result[1] @ encoder.encode(clips[1:2])[0], 1, atol=1e-3)

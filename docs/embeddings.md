@@ -94,6 +94,10 @@ print(encoder.name, rows.shape, rows @ rows.T)
 
 The network-independent tests in `tests/test_embeddings.py` inspect form bodies with a mock HTTP transport, decode the generated MP4 and WAV, and check failures from malformed responses. They do not measure an upstream model's quality.
 
+## Neural hybrid ranking
+
+For neural backends, hybrid text search weights the sparse score by 0.15 on ordinary descriptions and by 0.62 for a quoted string or compact identifier containing a digit. The rest of the score combines dense similarity and dense rank. This change was motivated by [SciFact results](evaluation.md). Media probes retain their separate fusion weight. Use `--mode dense` for direct similarity or `--mode lexical` for text-only keyword search.
+
 ## Matching original media alongside semantics
 
 Choose `OMNIMIND_ENCODER=gemma+signal` or `wemm+signal` with a new `OMNIMIND_HOME`. The neural model handles language and concepts. A second channel uses frames and raw sound to recover close visual and acoustic matches, including shared soundtracks. Captions, filenames and text are excluded from this extra channel. Text-only queries keep the neural similarity.

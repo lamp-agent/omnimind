@@ -6,7 +6,7 @@
 
 ## Prepare data you can use
 
-The [pinned Hugging Face release](https://huggingface.co/datasets/gzone0111/MOSAIC/tree/c4567178d7430d87484db1ab207f5c8aaa26199a) was publicly accessible without a gate. I found no explicit license in the dataset card or the linked evaluation repository at the pinned revisions. Check usage and redistribution rights with the maintainers for your intended use. OmniMind includes no MOSAIC conversations, media, predictions or upstream evaluator code.
+The [pinned Hugging Face release](https://huggingface.co/datasets/gzone0111/MOSAIC/tree/c4567178d7430d87484db1ab207f5c8aaa26199a) was publicly accessible without a gate. The dataset card and linked evaluation repository did not declare an explicit license at the pinned revisions. Check usage and redistribution rights with the maintainers for your intended use. OmniMind includes no MOSAIC conversations, media, predictions or upstream evaluator code.
 
 If you already have the release, pass the directory **containing** `dataset/` as `--root`. For a small reproduction in an empty directory, the following Hugging Face CLI command selects the three annotation files for one persona. The shell commands below work from the OmniMind repository root in a fresh Python environment.
 
@@ -47,6 +47,21 @@ Use `--trace work/mosaic-trace.jsonl` for private error analysis. The optional f
 ## Development pilot and independent check
 
 The 13 questions for `0083bb89` served as development data. To check the changed reader, we set aside a different persona before tuning and withheld its questions and scores from the reader developer. Both samples come from the same public release. This convenience sample is too small for a leaderboard comparison. The local baseline used `local-v2`, exact search, no OCR or ASR, no reranker, one answer hop and *k* = 5.
+
+The holdout contains the 15 questions for `02a3a6f5`. To reproduce it, replace all three instances of `0083bb89` in the small download command with `02a3a6f5`. Use a separate directory such as `work/mosaic-heldout` for both `--local-dir` and `--root`. Do not mix the two sets in the same input directory.
+
+The [baseline](../benchmarks/results/mosaic-baseline.json) and [candidate](../benchmarks/results/mosaic-candidate.json) reports include SHA-256 hashes of the UTF-8, LF-normalized reader and runner source files. Arrows show changes from the baseline to the revised reader. A single value means the metric stayed the same.
+
+| Sample | Input | Session recall@5 | All sessions@5 | Citation recall | Alias + full citation | False abstentions | Correct abstentions |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development | text | 96.97% | 10/11 | 33.33% → 46.97% | 0/11 | 6/11 → 5/11 | 2/2 |
+| Development | caption | 86.36% | 7/11 | 30.30% → 43.94% | 0/11 | 6/11 → 5/11 | 2/2 |
+| Development | omni | 86.36% | 7/11 | 39.39% → 53.03% | 0/11 | 5/11 → 4/11 | 2/2 |
+| Holdout | text | 92.31% | 10/13 | 38.46% | 1/13 | 7/13 | 1/2 |
+| Holdout | caption | 87.18% | 9/13 | 38.46% | 1/13 | 7/13 | 1/2 |
+| Holdout | omni | 89.74% | 10/13 | 38.46% | 2/13 | 7/13 | 1/2 |
+
+The reader revision increased citation recall by 13.64 percentage points on the development sample across the three representations. **No measured improvement carried over to the holdout.** On the holdout, retrieval located all labeled sessions in at least 9 of 13 answerable cases per representation, while the reader abstained in 7. Inspect evidence selection, ordering of updates and the quoted answer span before attributing these failures to the retriever. The six rows cover 28 distinct questions, with the same questions repeated across representations.
 
 **Input quality warning.** In the development sample one of 137 attachment occurrences in the upstream `omni` representation had a `textualized` string equal to its source `generation_prompt` after trimming whitespace. We kept the supplied representation unchanged and report it separately. This potential leakage makes it particularly unsuitable for inferring image comprehension. A literal string check cannot exclude other leakage. The pilot did not run original MOSAIC media. The test suite exercises native ingestion using a generated fixture.
 

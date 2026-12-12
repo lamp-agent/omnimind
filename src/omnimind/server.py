@@ -195,6 +195,7 @@ class Search(Question):
 class Status(BaseModel):
     version: str
     perception: bool
+    allowed_collections: list[str] | None
     encoder: str
     tenant: str
     write: bool
@@ -244,6 +245,23 @@ class Hit(BaseModel):
     pos: int
     scores: dict
     tags: list[str]
+
+
+class SequenceQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    first: str = Field(min_length=1, max_length=4096)
+    then: str = Field(min_length=1, max_length=4096)
+    max_gap: float = Field(default=60, ge=0, le=21600, allow_inf_nan=False)
+    collection: Collection | None = None
+    limit: Limit = 10
+    as_of: str | None = Field(default=None, max_length=64)
+
+
+class EventPair(BaseModel):
+    first: Hit
+    then: Hit
+    gap: float
+    score: float
 
 
 class Answer(BaseModel):
@@ -328,6 +346,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         return {
             "version": __version__,
             "perception": is_configured(),
+            "allowed_collections": None if "*" in who.collections else sorted(who.collections),
             "encoder": kb.encoder.name,
             "tenant": who.tenant,
             "write": who.write,
@@ -415,6 +434,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     def search(who: Who, body: Search):
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
         return kb.search(who, **body.model_dump())
+
+    @api.post("/search/sequence", response_model=list[EventPair])
+    def sequence(who: Who, body: SequenceQuery):
+        """Find one ordered pair per audio or video revision. max_gap is in seconds."""
+        return kb.sequence(who, **body.model_dump())
 
     @api.post("/search/media", response_model=list[Hit])
     def search_media(

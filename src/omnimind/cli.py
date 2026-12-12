@@ -54,6 +54,17 @@ def status():
 
 
 @app.command()
+def verify(collection: Library = None, quick: bool = False):
+    """Verify visible revisions, originals and indexes. Quick mode skips hashes and norms."""
+    from .verify import verify as inspect_library
+
+    report = inspect_library(home(), _who(), collection, quick=quick)
+    output(report)
+    if not report["ok"]:
+        raise typer.Exit(2)
+
+
+@app.command()
 def ingest(
     paths: Annotated[list[Path], typer.Argument(exists=True)],
     collection: Library = "inbox",
@@ -123,6 +134,24 @@ def search(
             limit=limit,
             as_of=as_of,
             evidence_id=evidence_id,
+        )
+    )
+
+
+@app.command()
+def sequence(
+    first: str,
+    then: str,
+    collection: Library = None,
+    max_gap: float = 60,
+    limit: Count = 10,
+    as_of: str | None = None,
+):
+    """Find two separate audio or video events in chronological order."""
+    who = _who()
+    output(
+        _kb().sequence(
+            who, first, then, collection=collection, max_gap=max_gap, limit=limit, as_of=as_of
         )
     )
 
