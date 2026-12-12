@@ -1,0 +1,235 @@
+"""Streaming extraction, atomic publication and authenticated retrieval."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+import threading
+from collections.abc import Iterator
+from contextlib import closing
+from datetime import UTC, datetime
+from itertools import islice
+from pathlib import Path
+from uuid import uuid4
+
+import numpy as np
+
+from . import lexical, media
+from .answer import answer
+from .embeddings import Encoder
+from .enrich import Enricher
+from .storage import Catalog, document_view, scope
+from .types import Principal, Segment
+
+
+def _batches(items: Iterator[Segment], size: int = 8):
+    while batch := list(islice(items, size)):
+        yield batch
+
+
+class KnowledgeBase(Catalog):
+    def __init__(self, root: Path, *, encoder=None, enricher=None):
+        super().__init__(root)
+        self.encoder = encoder if encoder is not None else Encoder()
+        self.enricher = enricher if enricher is not None else Enricher()
+        self._model = threading.RLock()
+        self._extractor = "v1/" + self.enricher.name
+        with self.connection(write=True) as db:
+            db.execute("INSERT OR IGNORE INTO settings VALUES('epoch','0')")
+            db.execute("INSERT OR IGNORE INTO settings VALUES('catalog_id',?)", (uuid4().hex,))
+            db.execute("INSERT OR IGNORE INTO settings VALUES('encoder',?)", (self.encoder.name,))
+            if (
+                db.execute("SELECT value FROM settings WHERE key='encoder'").fetchone()[0]
+                != self.encoder.name
+            ):
+                raise ValueError("Encoder mismatch. Reindex into a new OMNIMIND_HOME.")
+        from .retrieval import Retriever
+
+        self._retriever = Retriever(self)
+
+    def encode(self, inputs: list[Segment]) -> np.ndarray:
+        with self._model:
+            return self.encoder.encode(inputs)
+
+    def _stage(self, db, path, title, tags):
+        # Temp tables spill to disk and don't hold the catalog's write lock during inference.
+        db.execute("""CREATE TEMP TABLE batch(
+          pos INTEGER PRIMARY KEY, id TEXT, modality TEXT, text TEXT, start REAL, end REAL,
+          page INTEGER,meta TEXT,image BLOB,vec BLOB,terms TEXT,links TEXT)""")
+        count = 0
+        with closing(media.extract(path)) as source:
+            for batch in _batches(source):
+                with self._model:
+                    enhanced = self.enricher.enrich(batch)
+                    vectors = self.encode(enhanced)
+                for segment, vector in zip(enhanced, vectors, strict=True):
+                    db.execute(
+                        "INSERT INTO batch VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            count,
+                            uuid4().hex,
+                            segment.modality,
+                            segment.text,
+                            segment.start,
+                            segment.end,
+                            segment.page,
+                            json.dumps(segment.meta, ensure_ascii=False, allow_nan=False),
+                            segment.image,
+                            vector.astype("<f4", copy=False).tobytes(),
+                            " ".join(lexical.tokens(segment.text)),
+                            json.dumps(
+                                lexical.entities(title + "\n" + segment.text, tags),
+                                ensure_ascii=False,
+                            ),
+                        ),
+                    )
+                    count += 1
+        if not count:
+            raise ValueError("No indexable segments")
+        return count
+
+    def ingest(
+        self,
+        who: Principal,
+        path: Path,
+        collection: str,
+        *,
+        title: str | None = None,
+        source: str | None = None,
+        tags: list[str] | None = None,
+    ) -> dict:
+        if not who.write:
+            raise PermissionError("Read-only grant")
+        scope(who, collection)
+        path = Path(path)
+        kind = media.modality_for(path)
+        title = (title or path.name).strip()
+        source = (source or path.name).strip()
+        if any(not v or len(v) > 512 or "\x00" in v for v in (title, source)):
+            raise ValueError("Title and source must contain 1..512 characters")
+        if tags and (len(tags) > 48 or any(not t.strip() or len(t) > 80 for t in tags)):
+            raise ValueError("Invalid tags")
+        tags = list(dict.fromkeys(t.strip() for t in (tags or [])))
+        encoded = json.dumps(tags, ensure_ascii=False)
+        suffix = path.suffix.lower()
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Expected a regular file")
+        key = (who.tenant, collection, source)
+        current = """SELECT * FROM documents WHERE tenant=? AND collection=? AND source=?
+                        AND retired_at IS NULL"""
+        digest = hashlib.sha256()
+        size = 0
+        with tempfile.TemporaryDirectory(dir=self.root, prefix="stage-") as tmp:
+            copy = Path(tmp) / ("input" + suffix)
+            with path.open("rb") as reader, copy.open("wb") as writer:
+                while chunk := reader.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > media.Limits().file_bytes:
+                        raise ValueError("File too large")
+                    digest.update(chunk)
+                    writer.write(chunk)
+            signature = digest.hexdigest()
+
+            def unchanged(old):
+                return old and (
+                    old["digest"],
+                    old["suffix"],
+                    old["title"],
+                    old["tags"],
+                    old["extractor"],
+                ) == (signature, suffix, title, encoded, self._extractor)
+
+            with self.connection() as db:
+                old = db.execute(current, key).fetchone()
+                if unchanged(old):
+                    return document_view(old)
+                count = self._stage(db, copy, title, tags)
+                # Keep TEMP batch, drop any stale read snapshot, serialize publication only.
+                db.commit()
+                with self._writer:
+                    db.execute("BEGIN IMMEDIATE")
+                    old = db.execute(current, key).fetchone()
+                    if unchanged(old):
+                        return document_view(old)
+                    now = datetime.now(UTC).isoformat(timespec="microseconds")
+                    if old and now <= old["created_at"]:
+                        raise RuntimeError("Clock has not advanced since previous version")
+                    version = 1
+                    if old:
+                        version = old["version"] + 1
+                        db.execute("UPDATE documents SET retired_at=? WHERE id=?", (now, old["id"]))
+                    doc = uuid4().hex
+                    db.execute(
+                        """INSERT INTO documents
+                      (id,tenant,collection,source,title,version,created_at,digest,suffix,tags,
+                       modality,size,segments,extractor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            doc,
+                            *key,
+                            title,
+                            version,
+                            now,
+                            signature,
+                            suffix,
+                            encoded,
+                            kind,
+                            size,
+                            count,
+                            self._extractor,
+                        ),
+                    )
+                    db.execute(
+                        """INSERT INTO chunks(id,doc,pos,modality,text,start,end,page,meta)
+                         SELECT id,?,pos,modality,text,start,end,page,meta FROM batch ORDER BY pos""",
+                        (doc,),
+                    )
+                    joins = " FROM batch b JOIN chunks c ON c.id=b.id "
+                    db.execute("INSERT INTO vectors SELECT c.seq,b.vec" + joins)
+                    db.execute(
+                        "INSERT INTO previews SELECT c.seq,b.image"
+                        + joins
+                        + "WHERE image IS NOT NULL"
+                    )
+                    db.execute(
+                        "INSERT INTO links SELECT j.value,c.seq"
+                        + joins
+                        + "JOIN json_each(b.links) j"
+                    )
+                    head = " ".join(lexical.tokens(" ".join([title, *tags])))
+                    db.execute(
+                        "INSERT INTO words(rowid,heading,body) SELECT c.seq,?,b.terms" + joins,
+                        (head,),
+                    )
+                    db.execute(
+                        "UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='epoch'"
+                    )
+                    obj = self.objects / (signature + suffix)
+                    if not obj.exists():
+                        os.replace(copy, obj)
+                    result = document_view(self._by_id(db, who, doc))
+                    db.commit()
+                    return result
+
+    def search(
+        self,
+        who: Principal,
+        query: str = "",
+        *,
+        media: Path | None = None,
+        collection: str | None = None,
+        modalities: list[str] | None = None,
+        limit: int = 10,
+        mode: str = "hybrid",
+        as_of: str | None = None,
+        evidence_id: str | None = None,
+    ) -> list[dict]:
+        return self._retriever.search(
+            who, query, media, collection, modalities, limit, mode, as_of, evidence_id
+        )
+
+    def answer(
+        self, who: Principal, query: str, *, collection: str | None = None, limit: int = 6
+    ) -> dict:
+        return answer(self, who, query, collection=collection, limit=limit)

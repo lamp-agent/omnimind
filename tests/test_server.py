@@ -1,0 +1,281 @@
+"""Public ASGI entry point tests, including upload streaming and grant reloads."""
+
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from omnimind.server import create_app
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(autouse=True)
+def local(monkeypatch):
+    for key in (
+        "OMNIMIND_ACCESS_FILE",
+        "OMNIMIND_LAMP_CONFIG",
+        "OMNIMIND_MAX_UPLOAD_MB",
+        "OMNIMIND_TENANT",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+class Desk:
+    encoder = SimpleNamespace(name="test")
+    staged: Path | None = None
+
+    def stats(self, who):
+        return {"documents": 0, "segments": 0, "collections": len(who.collections)}
+
+    def ingest(self, who, path, collection, **metadata):
+        self.staged = path
+        assert path.is_file()
+        return {
+            "id": "a",
+            "collection": collection,
+            **metadata,
+            "created_at": "2026-01-01T00:00:00Z",
+            "segments": 1,
+            "version": 1,
+            "size": path.stat().st_size,
+            "modality": "text",
+        }
+
+    def search(self, who, **kwargs):
+        raise RuntimeError("private device path")
+
+
+def _client(kb, peer="127.0.0.1"):
+    transport = httpx.ASGITransport(app=create_app(kb), client=(peer, 1234))
+    return httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8765")
+
+
+async def test_desk_and_offline_contract():
+    async with _client(Desk()) as client:
+        index = await client.get("/")
+        assert index.status_code == 200 and "OmniMind" in index.text
+        assert "media-src 'self' blob:" in index.headers["Content-Security-Policy"]
+        assert (await client.get("/static/logo.svg")).status_code == 200
+        docs = await client.get("/api/docs")
+        assert "/api/search/media" in docs.text
+        spec = (await client.get("/api/openapi.json")).json()
+        endpoint = spec["paths"]["/api/search"]["post"]
+        assert endpoint["security"] == [{"HTTPBearer": []}]
+        status = await client.get("/api/status")
+        assert "no-store" in status.headers["cache-control"]
+        assert status.json()["tenant"] == "local"
+
+
+async def test_bounds_and_cleanup(monkeypatch):
+    monkeypatch.setenv("OMNIMIND_MAX_UPLOAD_MB", "1")
+    kb = Desk()
+    async with _client(kb) as client:
+        url = "/api/documents"
+        data = {"collection": "娴嬭瘯", "tags": "RAG, 鏂囨。"}
+        res = await client.post(url, data=data, files={"file": ("docs/notes.txt", b"archive")})
+        assert res.status_code == 200
+        assert res.json()["source"] == res.json()["title"] == "notes.txt"
+        assert res.json()["tags"] == ["RAG", "鏂囨。"]
+        assert kb.staged and not kb.staged.exists()
+        files = {"file": ("notes.txt", b"x" * ((1 << 20) + 1))}
+        assert (await client.post(url, data=data, files=files)).status_code == 413
+        for name, content in [("empty.txt", b""), ("bad", b"text")]:
+            res = await client.post(url, data=data, files={"file": (name, content)})
+            assert res.status_code == 422
+
+        async def stream():
+            for _ in range(70):
+                yield b"x" * 1024
+
+        oversized = await client.post(
+            "/api/search", headers={"Content-Type": "application/json"}, content=stream()
+        )
+        assert oversized.status_code == 413
+        assert (await client.post("/api/search", content=b"x" * 65537)).status_code == 413
+
+
+async def test_authority_and_validation():
+    async with _client(Desk(), "192.0.2.5") as client:
+        assert (await client.get("/api/status")).status_code == 403
+    async with _client(Desk()) as client:
+        assert (await client.get("http://other.example/api/status")).status_code == 403
+        origin = {"Origin": "https://other.example"}
+        assert (await client.post("/api/documents", headers=origin)).status_code == 403
+        for body in (
+            {"query": "  "},
+            {"query": "sky", "tenant": "other"},
+            {"query": "sky", "mode": "bad"},
+            {"query": "sky", "limit": 101},
+            {"query": "sky", "modalities": ["bad"]},
+        ):
+            reply = await client.post("/api/search", json=body)
+            assert reply.status_code == 422
+            assert isinstance(reply.json()["detail"], str)
+        result = await client.post("/api/search", json={"query": "sky"})
+        assert result.status_code == 503
+        assert "private device" not in result.text
+
+
+def grant(tenant: str, token: str, *, write: bool) -> dict:
+    return {
+        "tenant": tenant,
+        "subject": "test",
+        "collections": ["demo"],
+        "sha256": hashlib.sha256(token.encode()).hexdigest(),
+        "write": write,
+    }
+
+
+async def test_authenticated_boundary(tmp_path, monkeypatch):
+    access = tmp_path / "grants.json"
+    access.write_text(json.dumps({"tokens": [grant("acme", "read", write=False)]}))
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(access))
+    async with _client(Desk(), "192.0.2.9") as client:
+        url = "/api/documents"
+        assert (await client.get("/api/openapi.json")).status_code == 200
+        assert (await client.post(url)).status_code == 401
+        assert (await client.get("/api/status?token=read")).status_code == 401
+        client.headers["authorization"] = "Bearer read"
+        assert (await client.get("/api/status")).json()["write"] is False
+        assert (await client.post(url)).status_code == 403
+        assert (await client.delete(url + "/a")).status_code == 403
+        access.write_text(json.dumps({"tokens": []}))
+        assert (await client.get("/api/status")).status_code == 401
+
+
+async def test_authenticated_knowledge_roundtrip(tmp_path, monkeypatch):
+    """Exercise the real index, authorization, previews, media queries, and revisions."""
+    import io
+
+    from PIL import Image
+
+    from omnimind.core import KnowledgeBase
+
+    tokens = [grant(tenant, tenant, write=True) for tenant in ("team", "other")]
+    access = tmp_path / "grants.json"
+    access.write_text(json.dumps({"tokens": tokens}))
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(access))
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_OCR", "0")
+    monkeypatch.delenv("OMNIMIND_ASR_MODEL", raising=False)
+    monkeypatch.delenv("OMNIMIND_VLM_URL", raising=False)
+    monkeypatch.delenv("OMNIMIND_ANSWER_URL", raising=False)
+    async with _client(KnowledgeBase(tmp_path / "store")) as client:
+        client.headers["authorization"] = "Bearer team"
+        docs = "/api/documents"
+        form = {"collection": "demo"}
+        original = b"Saturn has ice rings."
+        upload = await client.post(docs, data=form, files={"file": ("note.txt", original)})
+        assert upload.status_code == 200, upload.text
+        path = docs + "/" + upload.json()["id"]
+        assert (await client.get(path)).json() == upload.json()
+        assert len((await client.get(path + "/versions")).json()) == 1
+        assert (await client.head(path + "/content")).status_code == 200
+        chunk = await client.get(path + "/content", headers={"Range": "bytes=2-5"})
+        assert chunk.status_code == 206 and chunk.content == original[2:6]
+        assert chunk.headers["content-range"] == f"bytes 2-5/{len(original)}"
+        bad_range = await client.get(path + "/content", headers={"Range": "bytes=100-"})
+        assert bad_range.status_code == 416
+        assert (await client.get(docs, params={"collection": "elsewhere"})).status_code == 403
+        query = {"query": "Saturn", "limit": 1}
+        search = await client.post("/api/search", json=query)
+        hit = search.json()[0]
+        assert hit["document_id"] == upload.json()["id"]
+        eid = "/api/evidence/" + hit["id"]
+        assert (await client.get(eid)).json()["text"] == original.decode()
+        assert (await client.get(eid + "/related")).status_code == 200
+        answer = await client.post("/api/answer", json=query)
+        assert answer.json()["citations"][0]["id"] == hit["id"]
+        buf = io.BytesIO()
+        Image.new("RGB", (128, 80), (200, 10, 12)).save(buf, format="PNG")
+        png = {"file": ("picture.png", buf.getvalue(), "image/png")}
+        picture = await client.post(docs, data=form, files=png)
+        result = await client.post("/api/search/media", data={"modalities": "image"}, files=png)
+        image_hit = result.json()[0]
+        assert image_hit["document_id"] == picture.json()["id"]
+        thumb = "/api/evidence/" + image_hit["id"] + "/preview"
+        assert (await client.get(thumb)).content.startswith(b"\xff\xd8")
+        assert (await client.get("/api/status")).json()["documents"] == 2
+        by_ref = {"evidence_id": image_hit["id"], "query": "Saturn"}
+        more = await client.post("/api/search", json=by_ref)
+        assert more.status_code == 200
+        assert all(h["id"] != image_hit["id"] for h in more.json())
+        by_ref["mode"] = "lexical"
+        assert (await client.post("/api/search", json=by_ref)).status_code == 422
+
+        later = await client.post(docs, data=form, files={"file": ("note.txt", b"Saturn orbits.")})
+        assert later.json()["version"] == 2
+        assert len((await client.get(path + "/versions")).json()) == 2
+        past = await client.post(
+            "/api/search", json={**query, "as_of": upload.json()["created_at"]}
+        )
+        assert past.json()[0]["document_id"] == upload.json()["id"]
+        assert (await client.get(path + "/content")).content == original
+
+        client.headers["authorization"] = "Bearer other"
+        for route in (path, path + "/versions", path + "/content", eid, eid + "/related", thumb):
+            assert (await client.get(route)).status_code == 404
+        assert (await client.get("/api/collections")).json() == []
+        assert (await client.post("/api/search", json=query)).json() == []
+        assert (await client.delete(path)).status_code == 404
+
+        client.headers["authorization"] = "Bearer team"
+        assert (await client.delete(path)).status_code == 204
+        assert (await client.get(docs + "/" + later.json()["id"])).status_code == 404
+        assert (await client.get(path)).status_code == 404
+
+
+async def test_timed_evidence_and_media_query(tmp_path, monkeypatch):
+    import io
+    import wave
+
+    import av
+    import numpy as np
+    from PIL import Image
+
+    from omnimind.core import KnowledgeBase
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_OCR", "0")
+    monkeypatch.delenv("OMNIMIND_ASR_MODEL", raising=False)
+    monkeypatch.delenv("OMNIMIND_VLM_URL", raising=False)
+    audio = io.BytesIO()
+    samples = np.sin(np.arange(16000) * 2 * np.pi * 440 / 16000) * 16000
+    with wave.open(audio, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(samples.astype("<i2").tobytes())
+    video = io.BytesIO()
+    with av.open(video, mode="w", format="mp4") as container:
+        stream = container.add_stream("mpeg4", rate=10)
+        codec = stream.codec_context
+        codec.width, codec.height, codec.pix_fmt = 96, 64, "yuv420p"
+        for t in range(10):
+            frame = av.VideoFrame.from_image(Image.new("RGB", (96, 64), "red"))
+            frame.pts = t
+            container.mux(stream.encode(frame))
+        container.mux(stream.encode())
+
+    async with _client(KnowledgeBase(tmp_path / "media")) as client:
+        for kind, name, content in (
+            ("audio", "tone.wav", audio.getvalue()),
+            ("video", "frame.mp4", video.getvalue()),
+        ):
+            file = {"file": (name, content)}
+            uploaded = await client.post("/api/documents", data={"collection": "clips"}, files=file)
+            assert uploaded.status_code == 200, uploaded.text
+            search = await client.post("/api/search/media", data={"modalities": kind}, files=file)
+            assert search.status_code == 200, search.text
+            exact = search.json()[0]
+            assert exact["document_id"] == uploaded.json()["id"]
+            assert exact["start"] == 0 and exact["end"] == pytest.approx(1, abs=0.1)
+            url = f"/api/documents/{exact['document_id']}/content"
+            cut = await client.get(url, headers={"Range": "bytes=4-14"})
+            assert cut.status_code == 206
+            assert cut.headers["content-type"].startswith(f"{kind}/")
+            assert cut.content == content[4:15]
+            preview = await client.get(f"/api/evidence/{exact['id']}/preview")
+            assert preview.status_code == (200 if kind == "video" else 404)

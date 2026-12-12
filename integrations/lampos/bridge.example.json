@@ -1,0 +1,16 @@
+{
+  "origin": "https://knowledge.example.com",
+  "jwks_file": "runtime.public.jwks.json",
+  "grants": [
+    {
+      "tenant_id": "app.support",
+      "app_id": "support",
+      "agent_id": "manual-expert",
+      "user_id": "customer-42",
+      "actor_id": "customer-42",
+      "actor_type": "HUMAN",
+      "kb_tenant": "helpdesk",
+      "collections": ["published-manuals"]
+    }
+  ]
+}

@@ -1,0 +1,207 @@
+"""Command line for owners of a local data directory."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sys
+from ipaddress import ip_address
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from .config import Access, default_principal, home
+
+app = typer.Typer(no_args_is_help=True, help="OmniMind · multimodal evidence search")
+Library = Annotated[str | None, typer.Option("--collection", "-c")]
+Count = Annotated[int, typer.Option("--limit", "-n", min=1, max=100)]
+
+
+def _kb():
+    from .core import KnowledgeBase
+
+    return KnowledgeBase(home())
+
+
+def _who():
+    access = Access()
+    if access.local:
+        return default_principal()
+    return access.authorize(os.getenv("OMNIMIND_TOKEN"))
+
+
+def output(value):
+    typer.echo(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+@app.command()
+def status():
+    """Inspect authorized collections and the active encoder."""
+    who = _who()
+    kb = _kb()
+    output(
+        dict(
+            tenant=who.tenant,
+            encoder=kb.encoder.name,
+            enrichment=kb.enricher.name,
+            totals=kb.stats(who),
+            collections=kb.collections(who),
+        )
+    )
+
+
+@app.command()
+def ingest(
+    paths: Annotated[list[Path], typer.Argument(exists=True)],
+    collection: Library = "inbox",
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+    source: str | None = None,
+):
+    """Index files or directory trees. Reusing a source publishes a revision."""
+    from .media import SUPPORTED_EXTENSIONS
+
+    who = _who()
+    if not who.write:
+        raise PermissionError("Read-only grant")
+    if source and (len(paths) != 1 or paths[0].is_dir()):
+        raise ValueError("--source requires exactly one file")
+    kb = _kb()
+    errors = 0
+    total = 0
+    for entry in paths:
+        if entry.is_symlink():
+            raise ValueError("Choose a file or directory, not a symlink")
+        folder = entry.is_dir()
+        if folder and entry.resolve().is_relative_to(kb.root):
+            raise ValueError("Input tree must be outside the index directory")
+        for path in sorted(entry.rglob("*")) if folder else [entry]:
+            if folder and (
+                path.is_symlink()
+                or not path.is_file()
+                or path.suffix.lower() not in SUPPORTED_EXTENSIONS
+                or any(p.startswith(".") for p in path.relative_to(entry).parts)
+                or path.resolve().is_relative_to(kb.root)
+            ):
+                continue
+            origin = entry.name + "/" + path.relative_to(entry).as_posix() if folder else source
+            try:
+                record = kb.ingest(who, path, collection or "inbox", tags=tag, source=origin)
+                total += 1
+                typer.echo(json.dumps(record, ensure_ascii=False))
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors += 1
+                typer.echo(f"{path.name}: {exc}", err=True)
+    if errors or not total:
+        typer.echo(f"{total} indexed, {errors} failed", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def search(
+    query: Annotated[str, typer.Argument()] = "",
+    collection: Library = None,
+    limit: Count = 10,
+    media: Path | None = None,
+    mode: str = "hybrid",
+    evidence_id: str | None = None,
+    modality: Annotated[list[str] | None, typer.Option("--modality")] = None,
+    as_of: str | None = None,
+):
+    """Find evidence by text, a media file, or an existing evidence ID."""
+    who = _who()
+    output(
+        _kb().search(
+            who,
+            query,
+            collection=collection,
+            modalities=modality,
+            media=media,
+            mode=mode,
+            limit=limit,
+            as_of=as_of,
+            evidence_id=evidence_id,
+        )
+    )
+
+
+@app.command()
+def ask(query: str, collection: Library = None, limit: Count = 6):
+    """Return an answer with inspectable citations or abstain."""
+    who = _who()
+    output(_kb().answer(who, query, collection=collection, limit=limit))
+
+
+@app.command()
+def evidence(identifier: str, related: bool = False):
+    """Resolve an evidence ID or show adjacent and linked evidence."""
+    who = _who()
+    kb = _kb()
+    output(kb.related(who, identifier) if related else kb.evidence(who, identifier))
+
+
+@app.command()
+def versions(identifier: str):
+    """List revisions of a source, newest first."""
+    who = _who()
+    output(_kb().versions(who, identifier))
+
+
+@app.command()
+def serve(host: str = "127.0.0.1", port: int = 8765):
+    """Start the API and web workspace. Non-loopback binds require access control."""
+    import uvicorn
+
+    from .server import create_app
+
+    if host != "localhost" and not ip_address(host).is_loopback and Access().local:
+        raise ValueError("Set OMNIMIND_ACCESS_FILE before binding a network interface")
+    uvicorn.run(create_app(), host=host, port=port, proxy_headers=False, access_log=False)
+
+
+@app.command()
+def grant(
+    tenant: str,
+    subject: str,
+    collection: Annotated[list[str], typer.Option("--collection", "-c")],
+    write: bool = False,
+):
+    """Print one new application token and a separately storable digest grant, once."""
+    from .storage import check_collection
+
+    for name in collection:
+        if name != "*":
+            check_collection(name)
+    if not tenant.strip() or not subject.strip():
+        raise ValueError("Tenant and subject required")
+    token = secrets.token_urlsafe(32)
+    output(
+        {
+            "token": token,
+            "access_file": {
+                "tokens": [
+                    {
+                        "sha256": hashlib.sha256(token.encode()).hexdigest(),
+                        "tenant": tenant,
+                        "subject": subject,
+                        "collections": collection,
+                        "write": write,
+                    }
+                ]
+            },
+        }
+    )
+
+
+def main():
+    try:
+        app()
+    except (ValueError, KeyError, PermissionError, RuntimeError, OSError) as exc:
+        typer.echo(f"OmniMind: {exc}", err=True)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

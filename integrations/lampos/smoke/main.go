@@ -1,0 +1,197 @@
+// Command smoke exercises a LampOS checkout against a temporary OmniMind service.
+// Run it from the LampOS source tree. It only dials the fixture on loopback.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lamp-agent/lampos/api"
+	"github.com/lamp-agent/lampos/harness/tools/remote"
+	"github.com/lamp-agent/lampos/pkg/identity"
+	"github.com/lamp-agent/lampos/pkg/plugin/extension"
+)
+
+const exampleOrigin = "https://knowledge.example.com"
+
+type result struct {
+	EvidenceID string `json:"evidence_id"`
+	Collection string
+	Text       string
+	Title      string
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+// Start the fixture with test-only material sent over an anonymous pipe.
+// The only stdout reply is the ephemeral TCP port. EOF requests shutdown.
+func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac string) (string, func()) {
+	server := exec.CommandContext(ctx, python, "-I", filepath.Join(dir, "smoke", "serve.py"))
+	server.Stderr = os.Stderr
+	for _, env := range os.Environ() {
+		upper := strings.ToUpper(env)
+		if !strings.HasPrefix(upper, "OMNIMIND_") && !strings.HasPrefix(upper, "LAMP_") {
+			server.Env = append(server.Env, env)
+		}
+	}
+	input, err := server.StdinPipe()
+	check(err)
+	output, err := server.StdoutPipe()
+	check(err)
+	check(server.Start())
+	check(json.NewEncoder(input).Encode(map[string]any{"jwks": jwks, "mac": mac}))
+	line, err := bufio.NewReader(output).ReadString('\n')
+	check(err)
+	port, err := strconv.Atoi(strings.TrimSpace(line))
+	check(err)
+	if port < 1 || port > 65535 {
+		panic("invalid loopback port")
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", port), func() {
+		input.Close()
+		check(server.Wait())
+	}
+}
+
+func main() {
+	log.SetFlags(0)
+	if len(os.Args) != 3 {
+		log.Fatal("usage: smoke <OmniMind Python interpreter> <integrations/lampos directory>")
+	}
+	dir, err := filepath.Abs(os.Args[2])
+	check(err)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	// A throwaway issuer and a generated MAC key belong to this test only.
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	check(err)
+	jwks, err := json.Marshal(map[string]any{"keys": []map[string]string{{
+		"iss": "spiffe://lamp/svc/runtime", "kid": "synthetic-runtime", "crv": "Ed25519", "kty": "OKP",
+		"x": base64.RawURLEncoding.EncodeToString(pub),
+	}}})
+	check(err)
+	runtime, err := identity.NewAuthority(identity.Runtime, "synthetic-runtime", priv, jwks)
+	check(err)
+	random := make([]byte, 32)
+	_, err = io.ReadFull(rand.Reader, random)
+	check(err)
+	mac := hex.EncodeToString(random)
+	base, finish := start(ctx, os.Args[1], dir, jwks, mac)
+	defer finish()
+
+	data, err := os.ReadFile(filepath.Join(dir, "lamp-extension.yaml"))
+	check(err)
+	manifest, err := extension.Parse([]byte(strings.ReplaceAll(string(data), exampleOrigin, base)))
+	check(err)
+	specs := map[string]api.RemoteToolSpec{}
+	var endpoints, scopes []string
+	for _, tool := range manifest.Tools {
+		endpoint, err := remote.Endpoint(tool.RemoteToolSpec)
+		check(err)
+		if !strings.HasPrefix(endpoint, base+"/integrations/lampos/") || tool.SideEffectClass != api.ReadOnly {
+			panic("expected a read-only loopback tool in the example manifest")
+		}
+		endpoints = append(endpoints, endpoint)
+		scopes = append(scopes, "tool:"+tool.Name)
+		specs[tool.Name] = tool.RemoteToolSpec
+	}
+	if len(specs) != 2 {
+		panic("expected the two example tools")
+	}
+	bridge, err := remote.New(remote.Config{AllowedEndpoints: endpoints, ResolveSecret: func(dest, ref string) (string, bool) {
+		return mac, ref == "OMNIMIND"
+	}})
+	check(err)
+	defer bridge.Close()
+
+	// Simulate one active business turn. LampOS creates the run credential
+	// and delegates each individual tool call to its own endpoint.
+	owner := api.Scope{TenantID: "app.support", UserID: "customer-42"}
+	speaker := api.Participant{ActorID: owner.UserID, ActorType: "HUMAN", DisplayName: "Synthetic"}
+	ctx = api.WithInitiatingParticipant(ctx, speaker)
+	spec := identity.DelegationSpec{
+		AgentID: "manual-expert", AgentVersion: 1, SessionID: "session-fixture",
+		RunID: "run-fixture", DotID: "test-dot", Scopes: scopes, LeaseEpoch: 1,
+	}
+	parent, err := identity.AgentRootGrant(owner, spec.DotID, spec.SessionID, spec.AgentID, spec.AgentVersion, scopes, 0)
+	check(err)
+	active, done, err := runtime.BindAgentPassport(ctx, parent, spec, func(c context.Context, target api.Scope, act identity.Actor) error {
+		if target != owner || act.SessionID != spec.SessionID || act.RunID != spec.RunID ||
+			act.DotID != spec.DotID || act.LeaseEpoch != spec.LeaseEpoch || act.AgentID != spec.AgentID || act.AgentVersion != spec.AgentVersion {
+			return api.ErrForbidden
+		}
+		return c.Err()
+	})
+	check(err)
+	defer done()
+
+	sequence := 0
+	call := func(name string, body map[string]any) []byte {
+		sequence++
+		tool := specs["omnimind_"+name]
+		audience, err := remote.Endpoint(tool)
+		check(err)
+		token, err := runtime.MintRemotePassport(active, owner, spec.SessionID, "support", spec.AgentID, spec.AgentVersion, tool.Name, audience)
+		check(err)
+		raw, err := json.Marshal(body)
+		check(err)
+		key := api.ToolIdempotencyKey(spec.RunID, sequence, "reading")
+		data, err := bridge.Invoke(active, tool, raw, token, key)
+		check(err)
+		return data
+	}
+	search := func(body map[string]any) result {
+		var response struct{ Hits []result }
+		check(json.Unmarshal(call("search", body), &response))
+		if len(response.Hits) == 0 {
+			panic("no results")
+		}
+		for _, hit := range response.Hits {
+			if hit.Collection != "published-manuals" || hit.EvidenceID == "" {
+				panic("unexpected projection")
+			}
+		}
+		return response.Hits[0]
+	}
+	hit := search(map[string]any{"query": "Maple", "modalities": []string{"text"}})
+	if !strings.Contains(hit.Text, "SKU-209") {
+		panic("unexpected manual")
+	}
+	fmt.Println("PASS manual found in the permitted collection")
+
+	var ev struct{ Evidence result }
+	check(json.Unmarshal(call("evidence", map[string]any{"evidence_id": hit.EvidenceID}), &ev))
+	if ev.Evidence.EvidenceID != hit.EvidenceID || ev.Evidence.Text != hit.Text {
+		panic("wrong evidence")
+	}
+	fmt.Println("PASS evidence expansion preserved the ID and manual text")
+
+	red := search(map[string]any{"query": "Sunrise", "modalities": []string{"image"}})
+	if red.Title != "Sunrise.png" {
+		panic("title reference missing")
+	}
+	related := search(map[string]any{"evidence_id": red.EvidenceID, "modalities": []string{"image"}})
+	if related.Title != "Crimson.png" || related.EvidenceID == red.EvidenceID {
+		panic("wrong image neighbor")
+	}
+	fmt.Println("PASS similar-image search ranked the second red image above blue")
+}

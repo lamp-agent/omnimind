@@ -1,0 +1,88 @@
+# LampOS 接入 OmniMind
+
+[English](README.md)
+
+业务系统继续通过 LampOS Agent API 调用 Agent。平台运营方给指定应用和 Agent 授权，再安装这个运行时扩展。知识库每次收到请求，都会核对实际调用者的身份和可读范围。业务方不需要接触向量索引，也不需要给每个 Agent 复制资料。
+
+| 工具 | 参数 | 返回 |
+| --- | --- | --- |
+| `omnimind_search` | 提供 `query`、已有 `evidence_id` 或两者。可选 `collection`、`modalities` 和 `limit`，默认 5 条，最多 10 条 | 证据 ID、标题、版本、集合、模态、页码或时间段，以及最多 450 个字符的摘录 |
+| `omnimind_evidence` | `evidence_id` 和可选的 `offset` | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取 |
+
+两个工具只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+
+## 1. 准备一份可验证的授权
+
+先在测试环境准备一份合成手册，放入知识库租户 `helpdesk` 的 `published-manuals` 集合。为测试人员开一个单独会话。
+
+将 [bridge.example.json](bridge.example.json) 复制到项目之外，如 `/etc/omnimind/lamp.json`。按实际身份设置 `grants`。每条规则精确匹配以下六项，未命中则拒绝。多位用户分别配置。
+
+| LampOS 身份字段 | 示例 | 含义 |
+| --- | --- | --- |
+| `tenant_id`、`app_id` | `app.support`、`support` | 业务租户和所属应用 |
+| `agent_id` | `manual-expert` | 可调用工具的 Agent |
+| `user_id` | `customer-42` | 会话归属账号 |
+| `actor_id`、`actor_type` | `customer-42`、`HUMAN` | 实际发起本轮请求的人或程序 |
+
+`kb_tenant` 和 `collections` 指定允许读取的知识库租户和集合，模型无法通过工具参数修改。群聊只绑定允许向整组成员披露的资料。已进入会话的内容不会因撤销权限而自动删除。
+
+个人 Agent 需要单独审批的服务入口和配置。授权里省略 `app_id`，使用个人租户，`actor_type` 设为 `HUMAN`，`actor_id` 与 `user_id` 相同。Runtime 配置中省略 `allowed_app_ids`，创建者用个人管理身份按 `?agent_id=...` 安装。
+
+## 2. 启动知识库服务
+
+1. 把 `origin` 设为外部 HTTPS 入口，末尾不带路径或斜杠。HTTP 限本机回环开发。反向代理只向 Runtime 开放两个 POST 路径 `/integrations/lampos/search` 和 `/integrations/lampos/evidence`。远程部署请设置 `OMNIMIND_ACCESS_FILE`，专供插件使用的实例可让它指向内容为 `{"tokens":[]}` 的文件以关闭普通数据 API。未配置时只接受本机回环访问。
+2. `jwks_file` 指向可信的 LampOS 服务**公钥**文件，使用相对路径时以配置文件目录为准。Runtime 公钥需要包含 `iss=spiffe://lamp/svc/runtime`、`kid`、`kty=OKP`、`crv=Ed25519` 和 base64url 编码的 `x`。签名私钥留在 LampOS。
+3. `OMNIMIND_LAMP_CONFIG` 指向步骤 1 保存的本地 JSON。用部署系统给 OmniMind 和 LampOS Runtime 注入同一个独立的 `OMNIMIND_LAMP_HMAC`，建议使用至少 32 个随机字节编码成的文本。业务应用密钥仅在业务后端管理。
+4. 按[主项目说明](../../README.md)启动 OmniMind，指向放有手册的知识库。配置、公钥或签名密钥变更后，重启所有服务实例。轮换签名公钥时，先让验证方同时信任旧公钥和新公钥。
+
+接入层校验 HTTP 原始请求体的签名，以及与具体目标地址、工具、会话和 Agent 绑定的短时凭证。代理转发须保留原始正文和签名相关请求头。各主机保持时钟同步。
+
+## 3. 安装扩展并发布业务调用
+
+先编辑 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，将两个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
+
+由业务后端通过 LampOS 的应用管理身份发送以下请求。沿用平台规定的应用与操作者身份请求头，正文直接发送扩展清单的完整 YAML。
+
+```http
+POST /v1/agent-api/plugins/install?app_id=support
+Content-Type: application/yaml
+```
+
+通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。确认 Agent 的有效工具权限包含清单中的两个名称。业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
+
+## 4. 分层验收
+
+在 OmniMind 项目中安装开发依赖后执行以下测试。
+
+```sh
+python -m pytest -q tests/test_lampos.py
+```
+
+将 `BRIDGE` 设为本目录绝对路径，从 **LampOS 源码目录**执行下列命令，使用目标平台的 Go 解析器验证清单。这个步骤不会安装插件，也不会连接远端。
+
+```sh
+go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
+```
+
+### 跨语言联调
+
+可选的 [Go 测试客户端](smoke/main.go) 使用当前 LampOS 源码中的运行时身份组件和 HTTP 工具调用实现，对接 [Python 测试服务](smoke/serve.py)。脚本会创建临时 SQLite 索引，写入两份合成手册、三张色块图片，并且只在本机回环地址临时监听。测试密钥在本次运行中生成，无需上线、真实凭据或外部模型。部署请使用示例的副本，以便仓库保留原始测试配置。
+
+准备好安装了 OmniMind 依赖的 Python 环境、LampOS 源码和 Go 模块依赖后，在 **LampOS 源码目录**执行。`BRIDGE` 指向本目录绝对路径，`PYTHON` 指向已安装依赖的解释器绝对路径，Windows 通常为 `.venv\Scripts\python.exe`。
+
+```sh
+go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
+```
+
+成功时应看到三行 PASS，分别对应检索范围、证据展开和相似图片排序。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
+
+### 业务验收
+
+从业务 Agent API 提问手册里的具体问题，检查工具是否被调用、引用的版本和页码是否正确。使用另一个未获授权的参与者重复测试，确认不能看到手册。查看安装清单只验证注册成功，远程服务是否正常仍需实际调用。
+
+| 返回状态 | 核查内容 |
+| --- | --- |
+| 401 | Runtime 公钥、请求体签名、外部地址、时钟和工具名称 |
+| 403 | 应用、Agent、用户、实际参与者、知识集合的授权 |
+| 404 | 证据不存在，或当前身份无权读取 |
+| 413 / 422 | 请求体超过 16 KiB，或工具参数不符合约定 |

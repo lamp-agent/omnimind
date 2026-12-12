@@ -1,0 +1,105 @@
+# OmniMind HTTP API
+
+[中文说明](#中文说明) · [LampOS](../integrations/lampos/README.md) · [MCP](mcp.md)
+
+Run the Python service from an installed checkout. This example uses the offline local encoder, a single worker and the `.omnimind` directory in the working directory.
+
+```sh
+python -m uvicorn omnimind.server:create_app --factory --host 127.0.0.1 --port 8765
+```
+
+Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The [route browser](http://127.0.0.1:8765/api/docs) and [OpenAPI JSON](http://127.0.0.1:8765/api/openapi.json) are self-contained. These two contract endpoints and the static frontend do not require a token. The default profile accepts loopback clients only. It gives local processes read and write access to the selected tenant. Configure grants on multi-user machines.
+
+## A round trip
+
+Run in an empty scratch directory. These requests create a synthetic document and return retrievable references. The final two requests illustrate follow-up by evidence ID and retrieval of an original byte range.
+
+```python
+import os
+
+import httpx
+
+token = os.getenv("OMNIMIND_CLIENT_TOKEN")  # client-side variable for this example
+headers = {"Authorization": f"Bearer {token}"} if token else {}
+with httpx.Client(base_url="http://127.0.0.1:8765/api/", headers=headers, timeout=120) as api:
+    document = api.post(
+        "documents",
+        data={"collection": "demo", "tags": "astronomy,planets"},
+        files={"file": ("note.txt", b"Saturn has ice rings.")},
+    ).raise_for_status().json()
+    hits = api.post("search", json={"query": "Saturn", "collection": "demo"}).raise_for_status().json()
+    print(hits[0]["text"], hits[0]["scores"])
+    more = api.post("search", json={"evidence_id": hits[0]["id"]}).raise_for_status().json()
+    print(len(more), "other matches")
+    original = api.get(
+        f"documents/{document['id']}/content", headers={"Range": "bytes=0-5"}
+    ).raise_for_status()
+    assert original.content == b"Saturn"
+```
+
+For an image, audio or video query, upload a file to `/api/search/media`. This is an ephemeral query. To put a file into the index, use `/api/documents` separately.
+
+```sh
+curl --fail http://127.0.0.1:8765/api/search/media \
+  -F file=@example.jpg -F "modalities=image,video" -F limit=8
+```
+
+## Data routes
+
+Paths in this table are relative to `/api`. Use JSON unless multipart is specified.
+
+| Method and path | Input and result |
+| --- | --- |
+| `GET /status` | Encoder, version, tenant, write permission and authorized counts |
+| `GET /collections` | Per-collection file and evidence counts |
+| `GET /documents` | Current documents, optionally filtered by `?collection=` |
+| `POST /documents` | Multipart `file`, `collection`, optional `title`, `source` and comma-separated `tags`. Returns document metadata |
+| `GET /documents/{id}` | One revision and its hash |
+| `GET /documents/{id}/versions` | All revisions of that source, newest first |
+| `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
+| `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
+| `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed |
+| `POST /search/media` | Multipart `file` and optional `query`. Supports the same filters, with comma-separated modalities |
+| `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
+| `GET /evidence/{id}/preview` | JPEG for visual evidence |
+| `GET /evidence/{id}/related` | Direct neighbors and shared entities. Optional `?limit=` |
+| `POST /answer` | Text `query`, optional `collection` and `limit`. Returns `answer`, `grounded`, and `citations` |
+
+Use a stable `source` label. The same tenant, collection and source form one revision history. A missing title or source defaults to the uploaded basename, so include a distinct source when different files have the same name. Supplying a URL as a source only sets metadata.
+
+Search accepts optional `collection`, `limit` (1–100), `modalities` (array of `text`, `image`, `audio`, `video`, `pdf`), `mode` (`hybrid`, `dense`, text-only `lexical`) and timezone-aware ISO 8601 `as_of`. Query strings are limited to 4,096 characters. Hit `id` is the **evidence ID**. Use `document_id` for the corresponding original. Page numbers start at 1. Time offsets are in seconds. Scores rank items within a query and should not be interpreted as probabilities.
+
+The default `OMNIMIND_MAX_UPLOAD_MB` is 512 MiB per file. The server counts wire bytes as they arrive and reserves 64 KiB for multipart framing and fields. JSON requests have a 64 KiB ceiling. The [media parsers](media.md) have separate content limits. Ingestion waits for indexing to finish. Set appropriate client timeouts for long recordings.
+
+Errors include a `detail` field. Typical status codes are 401 for missing or invalid authorization, 403 for a denied action, 404 for unavailable resources, 413 for oversized input, 422 for invalid requests and 503 for unavailable model processing. Range errors use standard HTTP responses.
+
+## Identity and deployment
+
+Set `OMNIMIND_HOME` to an absolute directory with space for original files, previews and indexes. For token mode, set `OMNIMIND_ACCESS_FILE` before startup to an operator-managed JSON file outside the repository. Each SHA-256 digest must be computed over a distinct high-entropy token. Example structure with a placeholder digest:
+
+```json
+{
+  "tokens": [
+    {
+      "sha256": "<64 lowercase hex digits>",
+      "tenant": "example",
+      "subject": "analyst",
+      "collections": ["demo"],
+      "write": false
+    }
+  ]
+}
+```
+
+Send `Authorization: Bearer <token>` on each data request, including media playback. The service reads grants on each request. `["*"]` grants every collection in the specified tenant. A write grant permits ingestion **and** deletion. To revoke access, remove the record and replace the grant file atomically. An in-flight request keeps the identity it started with. Changes to environment variables require a restart.
+
+Keep client tokens out of URLs, logs, source files and manifests. Serve the UI and API from the same origin. An external deployment needs authenticated access, TLS, correctly forwarded host and scheme, trusted proxy settings, capacity limits and a dedicated data directory. The [LampOS bridge](../integrations/lampos/README.md) uses its own signed requests and mappings when enabled. Local-only mode also limits that bridge to loopback.
+
+## 中文说明
+
+服务默认使用本机回环地址。打开首页后可导入资料、上传查询样本、查看原件和引文。访问 `/api/docs` 可离线展开每个接口的参数，`/api/openapi.json` 提供机器可读契约。
+
+- 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。
+- 搜索返回的 `id` 对应证据，`document_id` 对应原件。使用带时区的 `as_of` 查询历史版本。音视频时间使用秒，文档页码从 1 开始。
+- 图片、音频或视频可直接作为一次性查询上传。也可用已有结果的 `evidence_id` 继续查相似内容。
+- 多用户部署需要配置 `OMNIMIND_ACCESS_FILE`，每个调用方绑定所属租户、可用知识库和读写权限。授权表只存令牌摘要。业务方只读使用时应设置 `write: false`。

@@ -1,0 +1,292 @@
+"""Read-only LampOS HTTP_WEBHOOK adapter.
+
+Only the signed runtime identity selects an operator-defined knowledge grant.
+The service has no dependency on LampOS state, app keys, or model credentials.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Literal
+from urllib.parse import urlsplit
+
+import jwt
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+
+from .storage import check_collection
+from .types import Principal
+
+if TYPE_CHECKING:
+    from .core import KnowledgeBase
+
+_PREFIX = "/integrations/lampos"
+_ISSUER = "spiffe://lamp/svc/runtime"
+_PASSPORT = "lamp-remote-passport+jwt"
+_MAX_BODY = 16 * 1024
+_ID = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^\S(?:[^\x00\r\n]*\S)?$")]
+_MODALITY = Literal["text", "image", "audio", "video", "pdf"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class _Grant(_Strict):
+    tenant_id: _ID
+    app_id: str = ""
+    agent_id: _ID
+    user_id: _ID
+    actor_id: _ID
+    actor_type: Literal["HUMAN", "SYSTEM", "AGENT"]
+    kb_tenant: _ID
+    collections: list[_ID] = Field(min_length=1, max_length=64)
+
+    def identity(self) -> tuple[str, ...]:
+        return (
+            self.tenant_id,
+            self.app_id,
+            self.agent_id,
+            self.user_id,
+            self.actor_id,
+            self.actor_type,
+        )
+
+
+class _Settings(_Strict):
+    origin: str
+    jwks_file: _ID
+    grants: list[_Grant]
+
+
+class _Search(_Strict):
+    query: str = Field("", min_length=1, max_length=2048)
+    evidence_id: str | None = Field(None, min_length=1, max_length=256)
+    collection: str | None = Field(None, min_length=1, max_length=80)
+    modalities: list[_MODALITY] | None = Field(None, min_length=1, max_length=5)
+    limit: int = Field(5, ge=1, le=10)
+
+
+class _Evidence(_Strict):
+    evidence_id: str = Field(min_length=1, max_length=256)
+    offset: int = Field(0, ge=0, le=2**31 - 1)
+
+
+def _runtime_keys(path: Path) -> dict:
+    keys = {}
+    identifiers = set()
+    issuers = {}
+    for key in json.loads(path.read_bytes())["keys"]:
+        kid, iss, material = key["kid"], key["iss"], key["x"]
+        if (
+            not kid
+            or kid in identifiers
+            or issuers.setdefault(material, iss) != iss
+            or "d" in key
+            or key["kty"] != "OKP"
+            or key["crv"] != "Ed25519"
+            or key.get("use", "sig") != "sig"
+            or key.get("alg", "EdDSA") != "EdDSA"
+        ):
+            raise ValueError("Expected distinct public LampOS Ed25519 keys")
+        identifiers.add(kid)
+        if iss == _ISSUER:
+            keys[kid] = jwt.PyJWK.from_dict(key, algorithm="EdDSA").key
+    if not keys:
+        raise ValueError("LampOS JWKS contains no runtime signing key")
+    return keys
+
+
+class _Policy:
+    def __init__(self, path: Path) -> None:
+        cfg = _Settings.model_validate_json(path.read_bytes())
+        url = urlsplit(cfg.origin)
+        local = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (
+            not url.hostname
+            or url.username is not None
+            or url.password is not None
+            or cfg.origin != f"{url.scheme}://{url.netloc}"
+            or (url.scheme != "https" and not local)
+        ):
+            raise ValueError("LampOS origin must be an HTTPS origin or HTTP loopback")
+        self.origin = cfg.origin
+        self.keys = _runtime_keys(path.parent / cfg.jwks_file)
+        self.secret = os.environ.get("OMNIMIND_LAMP_HMAC", "").encode()
+        if len(self.secret) < 32:
+            raise ValueError("Configure OMNIMIND_LAMP_HMAC with at least 32 bytes")
+        self.rules = {}
+        for rule in cfg.grants:
+            if rule.app_id:
+                valid = rule.tenant_id == f"app.{rule.app_id}"
+            else:
+                valid = (
+                    not rule.tenant_id.startswith("app.")
+                    and rule.user_id == rule.actor_id
+                    and rule.actor_type == "HUMAN"
+                )
+            if (
+                not valid
+                or "*" in rule.collections
+                or "*" in rule.identity()
+                or rule.identity() in self.rules
+            ):
+                raise ValueError(
+                    "LampOS grants require explicit, unique identities and collections"
+                )
+            self.rules[rule.identity()] = Principal(
+                tenant=rule.kb_tenant,
+                subject=rule.actor_id,
+                collections=frozenset(check_collection(item) for item in rule.collections),
+                write=False,
+            )
+
+    def _identity(self, token: str, action: str) -> tuple[str, ...]:
+        if len(token) > 32768 or len(token.partition(".")[0]) > 2048:
+            raise ValueError
+        header = jwt.get_unverified_header(token)
+        if header.get("typ") != _PASSPORT or header.get("crit") or not header.get("b64", True):
+            raise ValueError
+        claims = jwt.decode(
+            token,
+            self.keys[header["kid"]],
+            algorithms=["EdDSA"],
+            issuer=_ISSUER,
+            audience=f"{self.origin}{_PREFIX}/{action}",
+            # LampOS tolerates a runtime clock up to 10 s ahead only for the issue time.
+            options={
+                "strict_aud": True,
+                "verify_iat": False,
+                "require": ["exp", "iat", "sub", "iss", "aud", "jti"],
+            },
+        )
+        ids = (
+            claims["tenant_id"],
+            claims.get("app_id", ""),
+            claims["agent_id"],
+            claims["user_id"],
+            claims["actor_id"],
+            claims["actor_type"],
+        )
+        act = claims["act"]
+        issued, expires = claims["iat"], claims["exp"]
+        if (
+            type(issued) is not int
+            or type(expires) is not int
+            or issued <= 0
+            or issued > time.time() + 10
+            or not 0 < expires - issued <= 60
+            or claims["user_id"] != claims["sub"]
+            or claims.get("traffic_class") != "LIVE"
+            or claims.get("drill_id")
+            or claims.get("fault_rules")
+            or claims["scopes"] != [f"tool:omnimind_{action}"]
+            or any(
+                value.lower().removeprefix("app.").startswith(("drill_", "__drill_", "__chaos_"))
+                for value in (claims["tenant_id"], claims["user_id"])
+                if isinstance(value, str)
+            )
+            or not claims["jti"]
+            or not claims["session_id"]
+            or not act["run_id"]
+            or act["session_id"] != claims["session_id"]
+            or act["agent_id"] != claims["agent_id"]
+            or type(claims["agent_version"]) is not int
+            or claims["agent_version"] <= 0
+            or act["agent_version"] != claims["agent_version"]
+            or type(act["lease_epoch"]) is not int
+            or act["lease_epoch"] <= 0
+        ):
+            raise ValueError
+        return ids
+
+    async def authorize(self, request: Request, action: str) -> tuple[Principal, bytes]:
+        tokens = request.headers.getlist("x-lamp-agent-passport")
+        signatures = request.headers.getlist("x-lamp-signature-256")
+        if len(tokens) != 1 or len(signatures) != 1:
+            raise HTTPException(401, "Missing LampOS identity")
+        body = bytearray()
+        async for part in request.stream():
+            if len(body) + len(part) > _MAX_BODY:
+                raise HTTPException(413, "LampOS arguments too large")
+            body.extend(part)
+        expected = "sha256=" + hmac.digest(self.secret, body, hashlib.sha256).hex()
+        if not hmac.compare_digest(expected.encode(), signatures[0].encode()):
+            raise HTTPException(401, "Invalid LampOS signature")
+        try:
+            who = self.rules.get(self._identity(tokens[0], action))
+        except (jwt.PyJWTError, KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(401, "Invalid LampOS identity") from exc
+        if who is None:
+            raise HTTPException(403, "No matching knowledge grant")
+        return who, bytes(body)
+
+
+def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
+    """Do not include internal metadata, filesystem paths, media bytes or signed URLs."""
+    text = hit["text"] or ""
+    return {
+        "evidence_id": hit["id"],
+        "title": hit["title"][:256],
+        "version": hit["version"],
+        "collection": hit["collection"],
+        "modality": hit["modality"],
+        "page": hit.get("page"),
+        "start_seconds": hit.get("start"),
+        "end_seconds": hit.get("end"),
+        "text": text[offset : offset + max_chars],
+        "truncated": len(text) > offset + max_chars,
+        "next_offset": offset + max_chars if len(text) > offset + max_chars else None,
+    }
+
+
+def router(kb: KnowledgeBase) -> APIRouter:
+    """Load pinned verification keys and permissions on service startup."""
+    policy = _Policy(Path(os.environ["OMNIMIND_LAMP_CONFIG"]))
+    api = APIRouter(prefix=_PREFIX, tags=["LampOS"])
+
+    @api.post("/search")
+    async def search(request: Request) -> dict:
+        who, raw = await policy.authorize(request, "search")
+        try:
+            q = _Search.model_validate_json(raw)
+            if (not q.query.strip() and not q.evidence_id) or (
+                q.modalities and len(set(q.modalities)) < len(q.modalities)
+            ):
+                raise ValueError
+            if q.collection and q.collection not in who.collections:
+                raise HTTPException(403, "Collection unavailable")
+            hits = await run_in_threadpool(
+                kb.search,
+                who,
+                query=q.query,
+                evidence_id=q.evidence_id,
+                collection=q.collection,
+                modalities=q.modalities,
+                limit=q.limit,
+            )
+        except (KeyError, PermissionError) as exc:
+            raise HTTPException(404, "Evidence unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid search arguments") from exc
+        return {"hits": [_project(hit, 450) for hit in hits]}
+
+    @api.post("/evidence")
+    async def evidence(request: Request) -> dict:
+        who, raw = await policy.authorize(request, "evidence")
+        try:
+            q = _Evidence.model_validate_json(raw)
+            hit = await run_in_threadpool(kb.evidence, who, q.evidence_id)
+        except (KeyError, PermissionError) as exc:
+            raise HTTPException(404, "Evidence unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid evidence ID") from exc
+        return {"evidence": _project(hit, 6000, q.offset)}
+
+    return api

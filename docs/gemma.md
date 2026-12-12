@@ -1,0 +1,53 @@
+# EmbeddingGemma 2 on a local machine
+
+[Google's model](https://huggingface.co/google/embeddinggemma-2) projects text, images, video and audio into the same retrieval space. Use this backend when you need cross-modal meaning, for example a text query for an image or an environmental sound. The default lightweight encoder does not load these weights.
+
+## Explicit setup
+
+Start from a checkout with Python 3.12. Install a PyTorch build appropriate for your machine using the [PyTorch installer](https://pytorch.org/get-started/locally/). A CPU-only example follows.
+
+```sh
+python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -e '.[gemma,dev]'
+hf download google/embeddinggemma-2 --revision f9972ac22e696a105c482202646979e33e4b5a1e --local-dir ../models/embeddinggemma-2
+```
+
+Use an explicit path to the directory containing `model.safetensors`. The model is about 1.5 GB on disk. Keep weights and indexes outside the public repository. The official checkpoint above is Apache-2.0. Its model file SHA-256 is `197a32965d4b1105faf060417baa899e193fb73cd401f42ec9295234d5553d79`.
+
+On Linux or macOS run:
+
+```sh
+export OMNIMIND_ENCODER=gemma
+export OMNIMIND_GEMMA_PATH="$PWD/../models/embeddinggemma-2"
+export OMNIMIND_GEMMA_DEVICE=cpu
+export HF_HUB_OFFLINE=1
+export OMNIMIND_GEMMA_TEST_PATH="$OMNIMIND_GEMMA_PATH"
+python -m pytest tests/test_gemma.py -q
+```
+
+On Windows PowerShell use:
+
+```powershell
+$env:OMNIMIND_ENCODER = "gemma"
+$env:OMNIMIND_GEMMA_PATH = (Resolve-Path "../models/embeddinggemma-2").Path
+$env:OMNIMIND_GEMMA_DEVICE = "cpu"
+$env:HF_HUB_OFFLINE = "1"
+$env:OMNIMIND_GEMMA_TEST_PATH = $env:OMNIMIND_GEMMA_PATH
+python -m pytest tests/test_gemma.py -q
+```
+
+Start the API or CLI in the same environment with a **fresh data directory**. A model change requires rebuilding the index from original files. The encoder name includes a digest of the weights, processor, tokenizer and configuration. Missing files or unavailable model dependencies cause explicit failures. Files are loaded from disk without remote model code. No inference request downloads a snapshot.
+
+Set `OMNIMIND_GEMMA_DEVICE=cuda` or `cuda:0` for a CUDA-enabled PyTorch installation. The backend uses BF16 on compatible NVIDIA GPUs, otherwise FP32. CPU defaults to FP32. Set `OMNIMIND_GEMMA_DTYPE=bfloat16` on a compatible CPU to keep the checkpoint at its stored precision. This reduces weight memory and may cost throughput on hardware without BF16 acceleration. The explicit precision policy is part of the index identity. The CPU model weights alone take approximately 3 GB at runtime. Allow additional memory for the Python runtime, decoded media, intermediate states and the index. Start with one process. Multiple server workers each load a model. On heavily threaded CPUs, try `OMP_NUM_THREADS=4` before starting Python.
+
+## What the vectors represent
+
+- The encoder uses the upstream [task instructions](https://huggingface.co/google/embeddinggemma-2#1-task-specific-prompts) for search and document text, including English and non-English input. Raw media is accepted without a prefix. Captions, extracted page text and transcripts can accompany raw inputs.
+- For a video window the processor receives the time-ordered RGB frames and synchronized mono 16 kHz waveform together. A still frame is used when a segment has no frame sequence. Silent video and standalone audio are valid inputs. The index keeps one vector per window. It does not encode an entire movie into one point.
+- Each contextual token is projected to 768 dimensions. Mean pooling over non-padding tokens, including any prompt, is followed by L2 normalization. The export is contiguous float32. Text-only inputs can be batched. Media windows are evaluated individually to bound peak memory.
+- Inputs are bounded to 32 pre-sampled video frames, 30 seconds of mono audio, and up to 2,048 text tokens per window. Longer media must be segmented. Text beyond the token budget is omitted from the dense representation. The source and lexical search remain separate. Placeholder strings written in documents are treated as literal text.
+- The real checkpoint test is opt-in through `OMNIMIND_GEMMA_TEST_PATH`. It exercises image retrieval with a text query, Chinese semantic search, standalone sound, video with and without an audio track, and non-padding pooling. It validates that inference runs. Use the benchmark suite to measure ranking on a larger corpus.
+
+## 中文说明
+
+该后端使用本地的 Google EmbeddingGemma 2 权重，将文字、图片、原始声音以及带音轨的视频片段编码到统一的 768 维向量空间。上面的命令会下载指定版本，随后可以全程离线运行。替换模型后请使用独立的数据目录重新建库。启用 `OMNIMIND_GEMMA_TEST_PATH` 后，测试会执行真实的四模态推理。通过功能测试只说明推理链路可用，检索质量还需按场景评测。

@@ -1,0 +1,264 @@
+"""Late interaction over authorized evidence with sparse/dense fusion and diversification."""
+
+from __future__ import annotations
+
+import math
+import os
+import threading
+from collections import OrderedDict
+from contextlib import closing
+from itertools import islice
+
+import numpy as np
+
+from . import lexical, media
+from .storage import FIELDS, JOIN, hit_view, scope
+from .types import Segment
+
+_KINDS = {"text", "audio", "video", "pdf", "image"}
+
+
+def _score_block(block, queries, k, measure=None):
+    ids, vecs = block
+    # MaxSim across media windows. A short match should survive unrelated minutes.
+    similarities = (
+        measure(vecs, queries)
+        if measure is not None
+        else np.einsum("ij,kj->ik", vecs, queries, optimize=False)
+    )
+    scores = similarities.max(axis=1)
+    best = np.argpartition(-scores, k - 1)[:k] if len(scores) > k else range(len(scores))
+    return [(int(ids[i]), float(scores[i])) for i in best if scores[i] > 0.00001]
+
+
+class Retriever:
+    def __init__(self, kb):
+        self.kb = kb
+        self._cache = OrderedDict()
+        self._size = 0
+        self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
+        self._lock = threading.RLock()
+
+    def _dense(self, db, where, params, queries, k):
+        measure = getattr(self.kb.encoder, "similarities", None)
+        if os.getenv("OMNIMIND_ANN", "exact") == "usearch":
+            from .ann import candidates
+
+            keys = candidates(self.kb.root, db, where, params, queries, k)
+            if keys is not None:
+                if not keys:
+                    return {}
+                marks = ",".join("?" for _ in keys)
+                rows = db.execute(
+                    f"""SELECT c.seq,v.vec FROM {JOIN} JOIN vectors v ON v.seq=c.seq
+                        WHERE {where} AND c.seq IN ({marks}) ORDER BY c.seq""",
+                    [*params, *keys],
+                ).fetchall()
+                if not rows:
+                    return {}
+                block = (
+                    np.array([r[0] for r in rows]),
+                    np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(len(rows), -1),
+                )
+                return dict(
+                    sorted(
+                        _score_block(block, queries, k, measure),
+                        key=lambda pair: (-pair[1], pair[0]),
+                    )
+                )
+        epoch = db.execute("SELECT value FROM settings WHERE key='epoch'").fetchone()[0]
+        key = (epoch, where, *params)
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached:
+                self._cache.move_to_end(key)
+        if cached:
+            scores = [item for block in cached for item in _score_block(block, queries, k, measure)]
+        else:
+            cursor = db.execute(
+                f"""SELECT c.seq,v.vec FROM {JOIN}
+                 JOIN vectors v ON v.seq=c.seq WHERE {where} ORDER BY c.seq""",
+                params,
+            )
+            blocks = []
+            scores = []
+            size = 0
+            while rows := cursor.fetchmany(1024):
+                ids = np.array([r[0] for r in rows], dtype=np.int64)
+                matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(
+                    len(rows), -1
+                )
+                if matrix.shape[1] != queries.shape[1]:
+                    raise RuntimeError("Embedding dimension changed. Reindex with one encoder.")
+                block = ids, matrix
+                scores.extend(_score_block(block, queries, k, measure))
+                size += matrix.nbytes + ids.nbytes
+                if size <= self._budget:
+                    blocks.append(block)
+                else:
+                    blocks.clear()
+            if blocks:
+                with self._lock:
+                    if key not in self._cache:
+                        while self._cache and self._size + size > self._budget:
+                            _, evicted = self._cache.popitem(last=False)
+                            self._size -= sum(a.nbytes + b.nbytes for a, b in evicted)
+                        self._cache[key] = blocks
+                        self._size += size
+        return dict(sorted(scores, key=lambda x: (-x[1], x[0]))[:k])
+
+    def _queries(self, db, who, query, file, evidence_id, as_of):
+        rows = []
+        if file is not None:
+            with closing(media.extract(file)) as stream:
+                for _ in range(4):
+                    batch = list(islice(stream, 8))
+                    if not batch:
+                        break
+                    for segment in batch:
+                        segment.meta["is_query"] = True
+                    rows.append(self.kb.encode(batch))
+        elif evidence_id:
+            filt, params = scope(who, as_of=as_of)
+            row = db.execute(
+                f"""SELECT v.vec FROM {JOIN} JOIN vectors v ON c.seq=v.seq
+                  WHERE {filt} AND c.id=?""",
+                [*params, evidence_id],
+            ).fetchone()
+            if not row:
+                raise KeyError("Evidence not found")
+            rows.append(np.frombuffer(row[0], dtype="<f4")[None, :])
+        if query:
+            vector = self.kb.encode([Segment(text=query, meta={"is_query": True})])
+            if rows:
+                mixes = np.vstack(rows) + vector * 0.55
+                return mixes / np.maximum(1e-8, np.linalg.norm(mixes, axis=1, keepdims=True))
+            return vector
+        return np.vstack(rows)
+
+    def search(self, who, query, file, collection, modalities, limit, mode, as_of, evidence_id):
+        if not 1 <= limit <= 100:
+            raise ValueError("Limit must be 1..100")
+        if mode not in ("hybrid", "dense", "lexical"):
+            raise ValueError("Invalid mode")
+        if modalities and set(modalities) - _KINDS:
+            raise ValueError("Unsupported modality")
+        query = query.strip()
+        if len(query) > 4096 or not (query or file or evidence_id):
+            raise ValueError("Pass a query up to 4096 characters or a media reference")
+        if (file and evidence_id) or (mode == "lexical" and (file or evidence_id)):
+            raise ValueError("Incompatible query types")
+        where, params = scope(who, collection, as_of=as_of)
+        if modalities:
+            where += " AND c.modality IN (" + ",".join("?" for _ in modalities) + ")"
+            params.extend(modalities)
+        if evidence_id:
+            where += " AND c.id<>?"
+            params.append(evidence_id)
+        words = lexical.terms(query)
+        pool = min(400, max(60, limit * 5))
+        sparse = {}
+        dense = {}
+        with self.kb.connection() as db:
+            if words and mode != "dense":
+                expression = " OR ".join('"' + v + '"' for v in words)
+                sparse = dict(
+                    db.execute(
+                        f"""SELECT c.seq, -bm25(words,1.75,1.0)
+                      FROM words JOIN chunks c ON c.seq=words.rowid JOIN documents d ON d.id=c.doc
+                      WHERE words MATCH ? AND {where}
+                      ORDER BY bm25(words,1.75,1.0),c.seq LIMIT ?""",
+                        [expression, *params, pool],
+                    )
+                )
+            if mode != "lexical":
+                queries = self._queries(db, who, query, file, evidence_id, as_of)
+                dense = self._dense(db, where, params, queries, pool)
+            candidates = sorted(dense.keys() | sparse.keys())
+            if not candidates:
+                return []
+            ids = ",".join("?" for _ in candidates)
+            evidence = db.execute(
+                f"""SELECT {FIELDS} FROM {JOIN}
+                  WHERE {where} AND c.seq IN ({ids}) ORDER BY c.seq""",
+                [*params, *candidates],
+            )
+            return _rank(
+                evidence,
+                query,
+                words,
+                dense,
+                sparse,
+                limit,
+                mode,
+                bool(file or evidence_id),
+                self.kb.encoder.name.startswith("local-"),
+            )
+
+
+def _rank(evidence, query, words, dense, sparse, limit, mode, by_media, handcrafted=False):
+    dr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(dense)}
+    sr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(sparse)}
+    maximum = max(sparse.values(), default=1)
+    ranked = []
+    target = lexical.norm(query)
+    for row in evidence:
+        seq = row["seq"]
+        cosine = min(1.0, dense.get(seq, 0.0))
+        bm25 = sparse.get(seq, 0.0)
+        match = math.sqrt(bm25 / max(maximum, 1e-12))
+        body = lexical.norm(row["text"] + "\n" + row["title"] + "\n" + row["tags"])
+        coverage = sum(key in body for key in words) / max(1, len(words))
+        phrase = float(bool(target and target in body))
+        if mode == "dense":
+            score = cosine
+        elif mode == "lexical":
+            score = match
+        elif not sparse:
+            score = cosine
+        else:
+            sparse_component = (
+                0.48 * match + 0.22 * sr.get(seq, 0) + 0.23 * coverage + 0.07 * phrase
+            )
+            dense_component = 0.8 * cosine + 0.2 * dr.get(seq, 0)
+            # The offline encoder hashes words. On longer lexical questions it adds
+            # little independent evidence. Preserve rare terms and morphological matches.
+            if by_media:
+                weight = 0.25
+            elif handcrafted and row["modality"] in ("text", "pdf"):
+                weight = 0.9
+                sparse_component = (
+                    0.82 * match + 0.12 * sr.get(seq, 0) + 0.04 * coverage + 0.02 * phrase
+                )
+            else:
+                weight = 0.62
+            score = weight * sparse_component + (1 - weight) * dense_component
+        ranked.append(
+            hit_view(row, score, dense=cosine, lexical=bm25, coverage=coverage, phrase=phrase)
+        )
+    ranked.sort(key=lambda h: -h["score"])
+    if mode != "hybrid":
+        return ranked[:limit]
+    if query and not by_media and os.getenv("OMNIMIND_RERANK_MODEL"):
+        from .rerank import rerank
+
+        ranked = rerank(query, ranked)
+    # Only suppress near-duplicates from the same source. Another document is independent evidence.
+    result = []
+    rest = []
+    for h in ranked:
+        duplicate = False
+        for prev in result:
+            if h["document_id"] != prev["document_id"]:
+                continue
+            if h["start"] is not None and prev["start"] is not None:
+                overlap = min(h["end"], prev["end"]) - max(h["start"], prev["start"])
+                duplicate = overlap > 0.6 * min(h["end"] - h["start"], prev["end"] - prev["start"])
+            elif h["text"] and h["text"] == prev["text"] and h["page"] == prev["page"]:
+                duplicate = True
+            if duplicate:
+                break
+        (rest if duplicate else result).append(h)
+        if len(result) == limit:
+            break
+    return (result + rest)[:limit]

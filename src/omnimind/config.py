@@ -1,0 +1,67 @@
+"""Local ownership and bearer grants. Never infer identity from query parameters."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+from pathlib import Path
+
+from .types import Principal
+
+
+def default_principal() -> Principal:
+    return Principal(os.environ.get("OMNIMIND_TENANT", "local"), frozenset({"*"}), True)
+
+
+def home() -> Path:
+    return Path(os.getenv("OMNIMIND_HOME", ".omnimind")).expanduser()
+
+
+class Access:
+    """Load digests only. Re-read the small grant file for every authorization."""
+
+    def __init__(self):
+        value = os.getenv("OMNIMIND_ACCESS_FILE")
+        self.path = Path(value).resolve() if value else None
+        self.local = self.path is None
+        if not self.local:
+            self._load()
+
+    def _load(self) -> dict[str, Principal]:
+        assert self.path is not None
+        entries = json.loads(self.path.read_text(encoding="utf-8-sig"))["tokens"]
+        result = {}
+        for item in entries:
+            digest = item["sha256"]
+            collections = item["collections"]
+            tenant, subject = item["tenant"], item["subject"]
+            write = item.get("write", False)
+            if (
+                not re.fullmatch("[0-9a-f]{64}", digest)
+                or digest in result
+                or not isinstance(write, bool)
+                or not isinstance(collections, list)
+                or not collections
+                or not all(
+                    isinstance(v, str) and v.strip() for v in [tenant, subject, *collections]
+                )
+            ):
+                raise ValueError("Invalid or duplicate access grant")
+            result[digest] = Principal(tenant, frozenset(collections), write, subject)
+        return result
+
+    def authorize(self, token: str | None) -> Principal:
+        if self.local:
+            return default_principal()
+        if token:
+            candidate = hashlib.sha256(token.encode()).hexdigest()
+            try:
+                for digest, principal in self._load().items():
+                    if hmac.compare_digest(candidate, digest):
+                        return principal
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise PermissionError("Access configuration unavailable") from exc
+        raise PermissionError("A valid bearer token is required")

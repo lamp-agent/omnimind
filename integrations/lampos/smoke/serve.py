@@ -1,0 +1,79 @@
+"""Private loopback fixture launched by the LampOS Go smoke command."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import socket
+import sys
+import tempfile
+from pathlib import Path
+
+import uvicorn
+from PIL import Image
+
+# Run with Python -I and test the source tree next to this manifest.
+BRIDGE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
+
+
+def configure(home: Path, port: int) -> None:
+    fixture = json.loads(sys.stdin.buffer.readline())
+    cfg = json.loads((BRIDGE / "bridge.example.json").read_bytes())
+    cfg["origin"] = f"http://127.0.0.1:{port}"
+    cfg["jwks_file"] = "smoke.jwks.json"
+    (home / cfg["jwks_file"]).write_text(json.dumps(fixture["jwks"]), encoding="utf8")
+    (home / "bridge.json").write_text(json.dumps(cfg), encoding="utf8")
+    (home / "access.json").write_text('{"tokens":[]}', encoding="utf8")
+    os.environ.update(
+        OMNIMIND_ENCODER="local",
+        OMNIMIND_LAMP_CONFIG=str(home / "bridge.json"),
+        OMNIMIND_ACCESS_FILE=str(home / "access.json"),
+        OMNIMIND_LAMP_HMAC=fixture["mac"],
+    )
+
+
+def fixture_app(home: Path):
+    from omnimind.core import KnowledgeBase
+    from omnimind.server import create_app
+    from omnimind.types import Principal
+
+    kb = KnowledgeBase(home / "kb")
+    who = Principal("helpdesk", frozenset({"*"}), True)
+    for group, sku in (("internal", "SKU-990"), ("published-manuals", "SKU-209")):
+        path = home / (group + ".txt")
+        path.write_text("Maple product version " + sku, encoding="utf8")
+        kb.ingest(who, path, group, title=path.name)
+    colors = {"Sunrise": (253, 10, 0), "Crimson": (245, 20, 0), "Marine": (8, 25, 246)}
+    for name, color in colors.items():
+        path = home / (name + ".png")
+        Image.new("RGB", (80, 80), color).save(path)
+        kb.ingest(who, path, "published-manuals", title=path.name)
+    return create_app(kb)
+
+
+async def main():
+    with tempfile.TemporaryDirectory(prefix="omnimind-lamp-") as name, socket.socket() as sock:
+        home = Path(name)
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        configure(home, port)
+        config = uvicorn.Config(
+            fixture_app(home), host="127.0.0.1", port=port, access_log=False, log_level="error"
+        )
+        server = uvicorn.Server(config)
+        operation = asyncio.create_task(server.serve(sockets=[sock]))
+        while not operation.done() and not server.started:
+            await asyncio.sleep(0.01)
+        if operation.done():
+            await operation
+            raise RuntimeError("Fixture startup failed")
+        print(port, flush=True)
+        await asyncio.to_thread(sys.stdin.buffer.readline)
+        server.should_exit = True
+        await operation
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

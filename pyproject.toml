@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lamp-omnimind"
+version = "0.1.0"
+description = "Evidence-first multimodal retrieval for documents, images, audio and video"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    "numpy>=1.26,<3", "scipy>=1.12", "pillow>=10.4", "pypdfium2>=4.30",
+    "pypdf>=5", "av>=14", "python-docx>=1.1", "python-pptx>=1", "openpyxl>=3.1",
+    "httpx>=0.27", "fastapi>=0.119", "starlette>=0.49.1", "uvicorn>=0.32", "python-multipart>=0.0.19",
+    "pydantic>=2.10", "mcp>=1.12,<2", "typer>=0.16", "pyyaml>=6", "PyJWT[crypto]>=2.10.1,<3",
+    "defusedxml>=0.7", "opencc>=1.1.9,<2", "filelock>=3.15"
+]
+
+[project.optional-dependencies]
+rerank = ["onnxruntime>=1.20,<2", "tokenizers>=0.21,<1"]
+ann = ["usearch>=2.26.6,<3"]
+ocr = ["rapidocr-onnxruntime>=1.4.4,<2"]
+asr = ["faster-whisper>=1.1.1,<2"]
+gemma = ["torch>=2.9,<3","torchvision>=0.24","transformers>=5.18,<6","librosa>=0.11"]
+dev = ["pytest>=8", "ruff>=0.12", "pytest-asyncio>=0.24", "build>=1.2", "reportlab>=4"]
+[project.scripts]
+omnimind = "omnimind.cli:main"
+omnimind-mcp = "omnimind.mcp_server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omnimind"]
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["src","."]
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","B","UP"]
+ignore = ["B008"]

@@ -1,0 +1,349 @@
+"""Transactional, versioned evidence catalog. Every public read has an ACL predicate."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import sqlite3
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+from filelock import FileLock
+
+from .types import Principal
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    tenant TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    retired_at TEXT,
+    digest TEXT NOT NULL,
+    suffix TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    modality TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    segments INTEGER NOT NULL,
+    extractor TEXT NOT NULL,
+    UNIQUE (tenant,collection,source,version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS current_sources
+    ON documents(tenant,collection,source) WHERE retired_at IS NULL;
+CREATE INDEX IF NOT EXISTS contents ON documents(digest,suffix);
+CREATE TABLE IF NOT EXISTS chunks(
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    modality TEXT NOT NULL,
+    text TEXT NOT NULL,
+    start REAL, end REAL, page INTEGER,
+    meta TEXT NOT NULL,
+    UNIQUE(doc,pos)
+);
+CREATE TABLE IF NOT EXISTS previews(
+    seq INTEGER PRIMARY KEY REFERENCES chunks(seq) ON DELETE CASCADE, jpeg BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vectors(
+    seq INTEGER PRIMARY KEY REFERENCES chunks(seq) ON DELETE CASCADE, vec BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS links(
+    entity TEXT NOT NULL, seq INTEGER NOT NULL REFERENCES chunks(seq) ON DELETE CASCADE,
+    PRIMARY KEY (entity,seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS links_seq ON links(seq);
+CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(heading,body,tokenize='porter unicode61');
+CREATE TRIGGER IF NOT EXISTS drop_words AFTER DELETE ON chunks BEGIN
+    DELETE FROM words WHERE rowid=old.seq;
+END;
+PRAGMA user_version=1;
+"""
+
+FIELDS = """c.seq,c.id,c.doc AS document_id,c.modality,c.text,c.start,c.end,c.page,c.meta,
+    d.collection,d.title,d.source,d.version,d.tags,d.created_at,c.pos,d.segments"""
+JOIN = " chunks c JOIN documents d ON d.id=c.doc "
+
+
+def timestamp(when: str) -> str:
+    dt = datetime.fromisoformat(when)
+    if dt.tzinfo is None:
+        raise ValueError("as_of requires an ISO 8601 timestamp with timezone")
+    return dt.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def check_collection(name: str) -> str:
+    if (
+        not name
+        or name != name.strip()
+        or len(name) > 80
+        or name == "*"
+        or any(ord(ch) < 32 or ch in "/\\" for ch in name)
+    ):
+        raise ValueError("Invalid collection")
+    return name
+
+
+def scope(
+    who: Principal, collection: str | None = None, *, current: bool = True, as_of: str | None = None
+) -> tuple[str, list]:
+    if not who.tenant.strip() or not who.collections:
+        raise PermissionError("No collection grant")
+    conditions, args = ["d.tenant=?"], [who.tenant]
+    if collection is not None:
+        check_collection(collection)
+        if "*" not in who.collections and collection not in who.collections:
+            raise PermissionError("Collection unavailable")
+        conditions.append("d.collection=?")
+        args.append(collection)
+    elif "*" not in who.collections:
+        conditions.append("d.collection IN (" + ",".join("?" for _ in who.collections) + ")")
+        args.extend(sorted(who.collections))
+    if as_of is not None:
+        at = timestamp(as_of)
+        conditions.append("d.created_at<=? AND (d.retired_at IS NULL OR d.retired_at>?)")
+        args.extend([at, at])
+    elif current:
+        conditions.append("d.retired_at IS NULL")
+    return " AND ".join(conditions), args
+
+
+def document_view(row: sqlite3.Row) -> dict:
+    out = {
+        k: row[k]
+        for k in (
+            "id",
+            "collection",
+            "title",
+            "source",
+            "created_at",
+            "modality",
+            "segments",
+            "version",
+            "size",
+            "retired_at",
+        )
+    }
+    return {**out, "tags": json.loads(row["tags"]), "sha256": row["digest"]}
+
+
+def hit_view(row: sqlite3.Row, score: float = 1.0, **scores) -> dict:
+    view = {
+        k: row[k]
+        for k in (
+            "id",
+            "document_id",
+            "modality",
+            "text",
+            "start",
+            "end",
+            "page",
+            "collection",
+            "title",
+            "source",
+            "version",
+            "created_at",
+            "pos",
+        )
+    }
+    return {
+        **view,
+        "meta": json.loads(row["meta"]),
+        "tags": json.loads(row["tags"]),
+        "score": round(float(score), 7),
+        "scores": scores,
+    }
+
+
+class Catalog:
+    def __init__(self, root: Path):
+        self.root = Path(root).resolve()
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.objects = self.root / "objects"
+        self.objects.mkdir(mode=0o700, exist_ok=True)
+        self._writer = FileLock(str(self.root / "ingest.lock"), timeout=120)
+        with self._writer, self.connection() as db:
+            if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+                raise RuntimeError("Unsupported catalog version")
+            db.executescript(SCHEMA)
+
+    @contextlib.contextmanager
+    def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.root / "catalog.sqlite3", timeout=30, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA temp_store=FILE")
+            if not (self.root / "catalog.sqlite3").stat().st_size:
+                db.execute("PRAGMA journal_mode=WAL")
+            with db:
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def _by_id(db, who, doc):
+        filt, params = scope(who, current=False)
+        row = db.execute(
+            f"SELECT d.* FROM documents d WHERE {filt} AND d.id=?", [*params, doc]
+        ).fetchone()
+        if not row:
+            raise KeyError("Document not found")
+        return row
+
+    def document(self, who: Principal, document_id: str) -> dict:
+        with self.connection() as db:
+            return document_view(self._by_id(db, who, document_id))
+
+    def documents(self, who: Principal, collection: str | None = None) -> list[dict]:
+        filt, params = scope(who, collection)
+        with self.connection() as db:
+            return [
+                document_view(r)
+                for r in db.execute(
+                    f"SELECT d.* FROM documents d WHERE {filt} ORDER BY d.created_at DESC,d.id",
+                    params,
+                )
+            ]
+
+    def segments(
+        self, who: Principal, document_id: str, *, offset: int = 0, limit: int = 20
+    ) -> list[dict]:
+        """Walk one immutable revision in reading order."""
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Invalid evidence page")
+        with self.connection() as db:
+            self._by_id(db, who, document_id)
+            return [
+                hit_view(row)
+                for row in db.execute(
+                    f"SELECT {FIELDS} FROM {JOIN} WHERE c.doc=? AND c.pos>=? ORDER BY c.pos LIMIT ?",
+                    (document_id, offset, limit),
+                )
+            ]
+
+    def versions(self, who: Principal, document_id: str) -> list[dict]:
+        with self.connection() as db:
+            row = self._by_id(db, who, document_id)
+            return [
+                document_view(r)
+                for r in db.execute(
+                    """SELECT * FROM documents WHERE tenant=? AND collection=? AND source=?
+                   ORDER BY version DESC""",
+                    (who.tenant, row["collection"], row["source"]),
+                )
+            ]
+
+    def collections(self, who: Principal) -> list[dict]:
+        filt, params = scope(who)
+        with self.connection() as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    f"""SELECT d.collection AS name,
+              count(*) AS documents,sum(d.segments) AS segments FROM documents d
+              WHERE {filt} GROUP BY d.collection ORDER BY name""",
+                    params,
+                )
+            ]
+
+    def stats(self, who: Principal) -> dict:
+        by_collection = self.collections(who)
+        return {
+            "collections": len(by_collection),
+            **{key: sum(row[key] for row in by_collection) for key in ("documents", "segments")},
+        }
+
+    def content(self, who: Principal, document_id: str) -> Path:
+        with self.connection() as db:
+            row = self._by_id(db, who, document_id)
+            return self.objects / (row["digest"] + row["suffix"])
+
+    def preview(self, who: Principal, evidence_id: str) -> bytes:
+        filt, params = scope(who, current=False)
+        with self.connection() as db:
+            row = db.execute(
+                f"""SELECT p.jpeg FROM {JOIN} JOIN previews p ON c.seq=p.seq
+            WHERE {filt} AND c.id=?""",
+                [*params, evidence_id],
+            ).fetchone()
+            if not row:
+                raise KeyError("Preview not found")
+            return row[0]
+
+    def evidence(self, who: Principal, evidence_id: str) -> dict:
+        filt, params = scope(who, current=False)
+        with self.connection() as db:
+            row = db.execute(
+                f"SELECT {FIELDS} FROM {JOIN} WHERE {filt} AND c.id=?", [*params, evidence_id]
+            ).fetchone()
+            if not row:
+                raise KeyError("Evidence not found")
+            return hit_view(row)
+
+    def related(self, who: Principal, evidence_id: str, limit: int = 10) -> list[dict]:
+        """One-hop authorized neighbors. Edges carry their witnesses, not LLM assertions."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Limit must be 1..100")
+        seed = self.evidence(who, evidence_id)
+        filt, params = scope(who)
+        with self.connection() as db:
+            matches = db.execute(
+                f"""
+            WITH neighbors AS (
+                SELECT b.seq, json_group_array(b.entity) AS shared, count(*) AS strength
+                FROM links a JOIN links b ON a.entity=b.entity
+                WHERE a.seq=(SELECT seq FROM chunks WHERE id=?) AND a.seq<>b.seq GROUP BY b.seq
+                UNION ALL
+                SELECT seq,'[]',1 FROM chunks WHERE doc=? AND abs(pos-?)=1
+            )
+            SELECT {FIELDS},n.shared,max(n.strength) AS strength FROM {JOIN}
+            JOIN neighbors n ON c.seq=n.seq WHERE {filt} GROUP BY c.seq
+            ORDER BY (c.doc<>?) DESC, strength DESC,c.seq LIMIT ?
+            """,
+                [
+                    evidence_id,
+                    seed["document_id"],
+                    seed["pos"],
+                    *params,
+                    seed["document_id"],
+                    limit,
+                ],
+            )
+            return [
+                hit_view(r, r["strength"] / (1 + r["strength"]), links=json.loads(r["shared"]))
+                for r in matches
+            ]
+
+    def delete(self, who: Principal, document_id: str) -> None:
+        """Delete a complete lineage, avoiding resurrection of older evidence."""
+        if not who.write:
+            raise PermissionError("Read-only grant")
+        with self._writer:
+            unreferenced = []
+            with self.connection(write=True) as db:
+                row = self._by_id(db, who, document_id)
+                key = who.tenant, row["collection"], row["source"]
+                where = " WHERE tenant=? AND collection=? AND source=?"
+                blobs = db.execute(
+                    "SELECT DISTINCT digest,suffix FROM documents" + where, key
+                ).fetchall()
+                db.execute("DELETE FROM documents" + where, key)
+                for digest, suffix in blobs:
+                    if not db.execute(
+                        "SELECT 1 FROM documents WHERE digest=? AND suffix=?", [digest, suffix]
+                    ).fetchone():
+                        unreferenced.append(self.objects / (digest + suffix))
+                db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='epoch'")
+            for path in unreferenced:
+                with contextlib.suppress(PermissionError):
+                    path.unlink(missing_ok=True)
+
+    def close(self):
+        """Connections are scoped to the transaction, not retained between calls."""
