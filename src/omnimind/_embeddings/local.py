@@ -334,6 +334,50 @@ def _audio_features(signal: np.ndarray) -> np.ndarray:
     return unit(vector)
 
 
+def _unit_rows(features: np.ndarray) -> np.ndarray:
+    return features / np.maximum(np.linalg.norm(features, axis=1, keepdims=True), 1e-8)
+
+
+def _acoustic_views(matrix: np.ndarray, ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the stored channel and a timbre-focused view with equal per-row energy."""
+    wave = matrix[ids, _AUDIO]
+    original = np.concatenate((wave, matrix[ids, _SOUND_WORDS]), axis=1)
+    energy = wave[:, 192:240]
+    # A loud harmonic can otherwise dominate changes in spectral shape or rhythm.
+    # Centering the log-energy bands removes their common level. Unlike the
+    # stored pitch bins, these views are only used to compare two waveforms.
+    balanced = np.concatenate(
+        (
+            _unit_rows(np.sqrt(np.maximum(wave[:, :192], 0))),
+            _unit_rows(energy - energy.mean(axis=1, keepdims=True)),
+            _unit_rows(wave[:, 240:288]),
+            _unit_rows(wave[:, 288:]),
+        ),
+        axis=1,
+    )
+    return original, _unit_rows(balanced) * np.linalg.norm(original, axis=1, keepdims=True)
+
+
+def _balance_audio(rows: np.ndarray, queries: np.ndarray, dots: np.ndarray) -> None:
+    # Only waveforms produce log-energy bands. Text, explicit Hz queries and
+    # silence have their own matching semantics and keep the original score.
+    bands = slice(_AUDIO.start + 192, _AUDIO.start + 240)
+    qids = np.flatnonzero(queries[:, bands].any(axis=1))
+    if not qids.size:
+        return
+    ids = np.flatnonzero(rows[:, bands].any(axis=1))
+    if not ids.size:
+        return
+    base, balanced = _acoustic_views(rows, ids)
+    qbase, qbalanced = _acoustic_views(queries, qids)
+    delta = np.einsum("ij,kj->ik", balanced, qbalanced, optimize=False)
+    delta -= np.einsum("ij,kj->ik", base, qbase, optimize=False)
+    # Keep raw spectral agreement as the stronger cue for a noisy excerpt.
+    # Both views are bounded by the same audio energy, so this leaves visual
+    # and text weights intact.
+    dots[np.ix_(ids, qids)] += delta / 3
+
+
 class LocalEncoder:
     name = "local-v2"
 
@@ -357,6 +401,7 @@ class LocalEncoder:
         requested = (energy(queries) > 1e-9).astype(np.float32)
         projected = np.einsum("ij,kj->ik", energy(rows), requested, optimize=False)
         dots = np.einsum("ij,kj->ik", rows, queries, optimize=False)
+        _balance_audio(rows, queries, dots)
         # Cap amplification for near-silent channels or very sparse text cues.
         return dots / np.sqrt(np.maximum(0.25, projected))
 

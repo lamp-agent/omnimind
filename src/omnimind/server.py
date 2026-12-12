@@ -231,6 +231,8 @@ class Hit(BaseModel):
     meta: dict
     version: int
     created_at: str
+    retired_at: str | None
+    is_current: bool
     pos: int
     scores: dict
     tags: list[str]

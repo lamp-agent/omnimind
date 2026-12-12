@@ -66,7 +66,7 @@ PRAGMA user_version=1;
 """
 
 FIELDS = """c.seq,c.id,c.doc AS document_id,c.modality,c.text,c.start,c.end,c.page,c.meta,
-    d.collection,d.title,d.source,d.version,d.tags,d.created_at,c.pos,d.segments"""
+    d.collection,d.title,d.source,d.version,d.tags,d.created_at,d.retired_at,c.pos,d.segments"""
 JOIN = " chunks c JOIN documents d ON d.id=c.doc "
 
 
@@ -153,6 +153,8 @@ def hit_view(row: sqlite3.Row, score: float = 1.0, **scores) -> dict:
     }
     return {
         **view,
+        "retired_at": row["retired_at"],
+        "is_current": row["retired_at"] is None,
         "meta": json.loads(row["meta"]),
         "tags": json.loads(row["tags"]),
         "score": round(float(score), 7),

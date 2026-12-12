@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import threading
 from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
@@ -27,6 +28,8 @@ _LOG = logging.getLogger(__name__)
 _BATCH = 512
 _SHARD_BYTES = 96 * 1024**2
 _MAX_SCOPES = 8
+_SMALL: dict[Path, None] = {}
+_SMALL_LOCK = threading.Lock()
 _SCOPE = re.compile(r"^([0-9]+)-[0-9a-f]{64}$")
 _TRANSIENT = (OSError, RuntimeError, ValueError, TypeError, KeyError, OverflowError)
 
@@ -42,7 +45,7 @@ def _remove(folder: Path) -> None:
         folder.rmdir()
 
 
-def _prune(folder: Path, epoch: int) -> None:
+def _prune(folder: Path, epoch: int, *, reserve: int = 1) -> None:
     current = []
     for path in folder.iterdir():
         if path.name.startswith(".build-"):
@@ -55,7 +58,7 @@ def _prune(folder: Path, epoch: int) -> None:
             elif generation == epoch:
                 current.append(path)
     current.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
-    for path in current[_MAX_SCOPES - 1 :]:
+    for path in current[_MAX_SCOPES - reserve :]:
         _remove(path)
 
 
@@ -134,7 +137,7 @@ def _read(path: Path, queries: np.ndarray, count: int, excluded: int = 0) -> lis
     checksums = manifest["shards"]
     if not isinstance(checksums, list) or not checksums:
         raise ValueError("Incomplete snapshot")
-    breadth = min(8192, max(count, int(os.getenv("OMNIMIND_ANN_EXPANSION", "1024"))))
+    configured = os.getenv("OMNIMIND_ANN_EXPANSION")
     best: dict[int, float] = {}
     query = np.ascontiguousarray(queries, dtype=np.float32)
     for n, expected in enumerate(checksums):
@@ -152,7 +155,10 @@ def _read(path: Path, queries: np.ndarray, count: int, excluded: int = 0) -> lis
             try:
                 if index.ndim != query.shape[1] or not len(index):
                     raise ValueError("Incompatible index")
-                index.expansion_search = breadth
+                # Higher-dimensional and larger shards need a wider frontier.
+                auto = max(1024, min(4096, len(index) * min(index.ndim, 256) // 4096))
+                breadth = int(configured) if configured else auto
+                index.expansion_search = min(8192, max(count, breadth))
                 result = index.search(
                     query, count=min(len(index), count + bool(excluded)), threads=1
                 )
@@ -190,7 +196,11 @@ def candidates(
         return None
     if "d.retired_at IS NULL" not in where or "d.created_at<=?" in where or not db.in_transaction:
         return None
-    threshold = max(0, int(os.getenv("OMNIMIND_ANN_MIN_ROWS", "4096")))
+    dim = queries.shape[1]
+    # A warm in-memory exact matrix is often faster for small grants.
+    cache_bytes = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
+    default_min = max(4096, 1 + cache_bytes // (4 * dim + 8))
+    threshold = max(0, int(os.getenv("OMNIMIND_ANN_MIN_ROWS", str(default_min))))
     try:
         from usearch import __version__
     except ImportError as exc:
@@ -208,7 +218,6 @@ def candidates(
     if not settings.get("catalog_id"):
         return None  # A legacy catalog needs a durable identity before snapshot reuse.
     epoch = int(settings["epoch"])
-    dim = queries.shape[1]
     payload = [
         settings["catalog_id"],
         settings["encoder"],
@@ -222,6 +231,9 @@ def candidates(
     folder = Path(root) / "ann-v1"
     path = folder / f"{epoch}-{fingerprint}"
     count = min(800, 2 * k)
+    with _SMALL_LOCK:
+        if path in _SMALL:
+            return None
     if folder.is_symlink() or path.is_symlink():
         return None
     if path.is_dir():
@@ -235,6 +247,13 @@ def candidates(
             f"SELECT 1 FROM {JOIN} WHERE {where} LIMIT 1 OFFSET ?", [*params, threshold - 1]
         ).fetchone()
     ):
+        with _SMALL_LOCK:
+            if len(_SMALL) >= 256:
+                _SMALL.pop(next(iter(_SMALL)))
+            _SMALL[path] = None
+        if folder.is_dir():
+            with suppress(OSError, Timeout), FileLock(str(folder / "build.lock"), timeout=0):
+                _prune(folder, epoch, reserve=0)
         return None
     try:
         folder.mkdir(mode=0o700, exist_ok=True)

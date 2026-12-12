@@ -256,3 +256,30 @@ def test_sampled_video_text_survives_a_representative_frame_change(monkeypatch):
     assert result.text == "Overview\nInvoice"
     assert [r["time"] for r in result.meta["ocr_regions"]] == [10, 10.5, 11, 11.5]
     assert calls == [b"Overview", b"Invoice"]
+
+
+def test_overlapping_audio_is_not_decoded_twice(tmp_path, monkeypatch):
+    local_model(monkeypatch, tmp_path)
+    engine = Enricher()
+
+    def transcribe(samples, **kwargs):
+        assert samples.shape == (24000,)
+        assert np.all(samples[:16000] == 1)
+        assert np.all(samples[16000:] == 2)
+        words = [
+            SimpleNamespace(word="Use", start=0.0, end=0.65),
+            SimpleNamespace(word=" headphones", start=0.65, end=1.45),
+        ]
+        phrase = SimpleNamespace(text="Use headphones", start=0.0, end=1.45, words=words)
+        return iter([phrase]), SimpleNamespace(language="en")
+
+    engine._listener = SimpleNamespace(transcribe=transcribe)
+    first, second = engine.enrich(
+        [
+            Segment(modality="audio", start=1, end=2, audio=np.ones(16000)),
+            Segment(modality="audio", start=1.5, end=2.5, audio=np.full(16000, 2)),
+        ]
+    )
+    assert [first.text, second.text] == ["Use", "headphones"]
+    assert first.meta["utterances"][0]["end"] == 1.75
+    assert second.meta["utterances"][0]["words"][0]["end"] == 2.45

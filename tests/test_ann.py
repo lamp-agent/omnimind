@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from time import perf_counter
@@ -151,6 +152,56 @@ def test_threshold_history_and_busy_fallback(tmp_path, monkeypatch, enabled):
         assert _lookup(kb, vectors[0]) is None
     assert not _snapshots(kb)
     assert _lookup(kb, vectors[0])[0] == 3
+
+
+def test_snapshot_reuse_and_lock_across_processes(tmp_path, enabled):
+    kb, vectors = _populate(tmp_path)
+    folder = tmp_path / "ann-v1"
+    folder.mkdir()
+    script = """
+import sys
+from pathlib import Path
+from omnimind import ann
+from omnimind.storage import Catalog,scope
+from omnimind.types import Principal
+import numpy as np
+root = Path(sys.argv[1])
+db = Catalog(root)
+with db.connection() as conn:
+    raw = conn.execute("SELECT vec FROM vectors WHERE seq=3").fetchone()[0]
+    q = np.frombuffer(raw, "<f4")[None,:]
+    where,params=scope(Principal("team",frozenset({"public"})))
+    ids = ann.candidates(root,conn,where,params,q,5)
+    print("busy" if ids is None else ids[0])
+"""
+
+    def invoke():
+        env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+        return subprocess.check_output(
+            [sys.executable, "-c", script, str(kb.root)], env=env, text=True, timeout=60
+        ).strip()
+
+    with FileLock(str(folder / "build.lock")):
+        assert invoke() == "busy"
+    assert invoke() == "3"
+    before = _snapshots(kb)[0].stat().st_mtime_ns
+    assert _lookup(kb, vectors[0])[0] == 3
+    assert _snapshots(kb)[0].stat().st_mtime_ns == before
+
+
+def test_model_generation_and_threshold_invalidation(tmp_path, monkeypatch, enabled):
+    kb, vectors = _populate(tmp_path)
+    assert _lookup(kb, vectors[0])[0] == 3
+    with kb.connection(write=True) as db:
+        db.execute("UPDATE settings SET value='next' WHERE key='encoder'")
+    assert _lookup(kb, vectors[0])[0] == 3
+    assert len(_snapshots(kb)) == 2
+    monkeypatch.setenv("OMNIMIND_ANN_MIN_ROWS", "64")
+    assert _lookup(kb, vectors[0]) is None
+    with kb.connection(write=True) as db:
+        db.execute("UPDATE settings SET value='2' WHERE key='epoch'")
+    assert _lookup(kb, vectors[0]) is None
+    assert not _snapshots(kb)
 
 
 def test_cleanup_failed_publication(tmp_path, monkeypatch, enabled):

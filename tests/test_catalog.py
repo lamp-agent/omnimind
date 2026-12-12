@@ -38,7 +38,13 @@ def test_revision_switch_history_stable_refs_and_purge(kb, tmp_path):
     assert not kb.search(reader, "Tuesday", mode="lexical")
     assert kb.search(reader, "Tuesday", as_of=first["created_at"])[0]["id"] == old["id"]
     assert kb.search(reader, "Friday", as_of=second["created_at"])[0]["version"] == 2
-    assert kb.evidence(reader, old["id"])["version"] == 1
+    previous = kb.evidence(reader, old["id"])
+    assert previous["version"] == 1 and not previous["is_current"]
+    assert previous["retired_at"] == second["created_at"]
+    assert kb.segments(reader, second["id"])[0]["is_current"]
+    assert not kb.segments(reader, second["id"], offset=1)
+    with pytest.raises(KeyError):
+        kb.segments(other, second["id"])
     kb.delete(owner, second["id"])
     assert not kb.documents(reader)
     with pytest.raises(KeyError):

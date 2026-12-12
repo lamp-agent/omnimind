@@ -295,3 +295,54 @@ def test_semantic_substitutions_are_conservatively_rejected(server, claim):
     )
     result = answer(Store(hit("p", "Orchid opens on Tuesday.")), USER, "When does Orchid open?")
     assert not result["grounded"]
+
+
+@pytest.mark.parametrize(
+    ("question", "statement"),
+    [
+        (
+            "Where was the Atlas keyboard put together?",
+            "The Atlas keyboard was put together in Oslo.",
+        ),
+        (
+            "What did the Alpine network go through?",
+            "The Alpine network went through two upgrades.",
+        ),
+        (
+            "Where did the Zephyr motor get its name from?",
+            "The Zephyr motor got its name from Greek mythology.",
+        ),
+        ("When was the Elm ledger handed in?", "The Elm ledger was handed in on Tuesday."),
+    ],
+)
+def test_english_action_and_nominal_forms(question, statement):
+    result = answer(Store(hit("item", statement)), USER, question)
+    assert result["grounded"] and statement in result["answer"]
+
+
+@pytest.mark.parametrize("attribute", ["value", "owner", "cost"])
+def test_code_and_entity_hits_do_not_establish_the_requested_attribute(attribute):
+    item = hit("item", "Fixture KP-836 has a green label. The equipment replacement is scheduled.")
+    result = answer(Store(item), USER, f"Give the replacement {attribute} for fixture KP-836.")
+    assert not result["grounded"]
+
+
+def test_cross_document_wrong_subject_cannot_fill_a_missing_fact():
+    correct = hit("one", "The Northview music festival location is Park Street.")
+    wrong = hit("two", "The Seaview music festival attendance was 900.")
+    question = "What are the Northview music festival location and attendance?"
+    assert not answer(Store(correct, wrong), USER, question)["grounded"]
+    other = hit("three", "The Northview music festival attendance was 875.")
+    result = answer(Store(correct, wrong, other), USER, question)
+    assert result["grounded"]
+    assert {h["id"] for h in result["citations"]} == {"one", "three"}
+
+
+def test_short_paragraph_facts_can_span_nonconsecutive_sentences():
+    p = hit(
+        "workshop",
+        "Coral venue is the red hall. Seating is free. Lunch is optional. Coral tutor is Jun.",
+    )
+    result = answer(Store(p), USER, "What are the venue and tutor of Coral?")
+    assert result["grounded"] and "Jun" in result["answer"] and "red hall" in result["answer"]
+    assert result["citations"] == [p]

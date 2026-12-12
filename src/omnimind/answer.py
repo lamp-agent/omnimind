@@ -36,8 +36,20 @@ _STOP = frozenset(
     "which who why will with would you".split()
 )
 _CLAUSES = re.compile(r"[?？!！;；。\n]+")
-_FOCUS = re.compile(
-    r"\b(?:who|what|which) (?:is |was |are |were )?(?:the |an? )([^?!.]{2,50}?) of\b", re.I
+# In a relational noun phrase, matching the subject alone is insufficient.
+# "The replacement cost of device X" specifically asks for a cost.
+_FOCUS = re.compile(r"\b(?:the|an?) ((?:[a-z-]+ ){0,4}[a-z-]+) (?:of|for)\b")
+_COORDINATOR = re.compile(r"\band\b|以及|和")
+# Light verbs lose much of their lexical meaning in prepositional constructions.
+# Keep content-bearing verbs fully weighted in all other positions.
+_LIGHT_VERBS = frozenset(
+    "come comes came coming go goes going gone went take takes taking took taken put puts "
+    "putting make makes made making get gets getting got gotten give gives gave given giving "
+    "bring brings bringing brought keep keeps kept keeping carry carries carried carrying "
+    "hold holds held holding set sets setting".split()
+)
+_PHRASE = re.compile(
+    r"\b([a-z]+) (about|across|as|at|by|for|from|in|into|of|on|out|over|through|to|with)\b"
 )
 _POSSESSIVE = re.compile(r"的([\u3400-\u9fff]{2,16}?)(?:是|有多少|为多少|[？?]|$)")
 _LINK = re.compile(r"\b(?:and|compare|both|between|vs)\b|[和与、及]|比较|对比", re.I)
@@ -107,7 +119,13 @@ class _Passage:
 def _rank(hit: dict, terms: set[str], rank: int) -> _Passage | None:
     title_terms = _terms(hit.get("title", "")) & terms
     top = None
-    for quote in _windows(hit["text"][:32000]):
+    text = hit["text"][:32000]
+    windows = _windows(text)
+    # A short paragraph can carry several facts with intervening sentences.
+    # Narrower windows win ties, so a complete paragraph is used only if useful.
+    if len(text) <= _MAX_WINDOW:
+        windows = chain(windows, (text.strip(),))
+    for quote in windows:
         observed = _terms(quote)
         if not observed:
             continue
@@ -125,14 +143,61 @@ def _rank(hit: dict, terms: set[str], rank: int) -> _Passage | None:
     return top
 
 
+def _coverage_ok(
+    query: str, terms: set[str], covered: set[str], chosen: list[_Passage], clauses: list[set[str]]
+) -> bool:
+    """Score literal support, discounting only contextually weak query terms."""
+    # A name or identifier can dominate the score even when the requested
+    # attribute is absent. Require the nominal head in a possessive question.
+    for phrase in _FOCUS.findall(query):
+        for noun_group in phrase.split(" and "):
+            head = noun_group.split()[-1]
+            if head not in _LIGHT_VERBS and _terms(head) - covered:
+                return False
+    for phrase in _POSSESSIVE.findall(query):
+        focus = {t for t in _terms(phrase) if len(t) > 1}
+        if focus and not focus.intersection(covered):
+            return False
+
+    # A full sentence and a shorter noun phrase can convey the same relation.
+    # Count a missing support verb as a quarter term only if the surviving
+    # preposition and at least two content anchors occur in a single excerpt.
+    weak: set[str] = set()
+    for verb, prep in _PHRASE.findall(query):
+        if verb not in _LIGHT_VERBS:
+            continue
+        if any(
+            len(_terms(p.quote) & terms) >= 2 and prep in _normal(p.quote).split() for p in chosen
+        ):
+            weak.update(_terms(verb))
+    for slot in _COORDINATOR.split(query):
+        if (required := _terms(slot) - weak) and required.isdisjoint(covered):
+            return False
+
+    # Separate questions can refer back to an entity or date in a previous
+    # clause. Require evidence for each rather than only a strong first hit.
+    threshold = 2 / 3 if len(clauses) > 1 and len(chosen) > 1 else 0.75
+    uncovered = terms - covered
+    weight = len(terms) - 0.75 * len(weak & uncovered)
+    return len(covered) >= weight * threshold and all(
+        len(c & covered) >= len(c - weak) / 2 for c in clauses
+    )
+
+
 def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) -> dict:
     """Greedily cover complementary parts of the question without padding results."""
+    names = {
+        term
+        for match in _NAME.finditer(query)
+        if match.start() > 0
+        for term in _terms(match.group())
+    }
     query = _normal(query)
     chosen: list[_Passage] = []
     clauses = [t for x in _CLAUSES.split(query) if (t := _terms(x))]
     explicitly_linked = len(clauses) > 1 or bool(_LINK.search(query))
     covered = set()
-    required_numbers = set(_NUMBERS.findall(_normal(query)))
+    required_numbers = set(_NUMBERS.findall(query))
     qualifiers = {v for v in required_numbers if len(v) == 4 and v.isdecimal()}
     seen_numbers: set[str] = set()
     while len(chosen) < min(limit, _MAX_CLAIMS):
@@ -154,9 +219,20 @@ def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) 
             years = {v for v in numbers if len(v) == 4 and v.isdecimal()}
             if years and qualifiers and years.isdisjoint(qualifiers):
                 continue
-            if chosen and not (
-                part.matched & covered or part.bridge in {p.hit["id"] for p in chosen}
-            ):
+            linked = any(
+                other.hit["id"] == part.bridge
+                or other.bridge == part.hit["id"]
+                or (
+                    part.hit.get("document_id")
+                    and part.hit["document_id"] == other.hit.get("document_id")
+                )
+                for other in chosen
+            )
+            # Do not fill a missing attribute with a different entity's data.
+            # A graph edge or common document can license an indirect answer.
+            if len(names) == len(clauses) == 1 and not linked and names.isdisjoint(part.matched):
+                continue
+            if chosen and not (part.matched & covered or linked):
                 # A second fact may be explicitly requested in a different file.
                 if len(gain) < 2 or not explicitly_linked:
                     continue
@@ -175,15 +251,8 @@ def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) 
 
     if not chosen or not required_numbers <= seen_numbers:
         return _abstain(query)
-    # Separate questions may refer back to an entity or date in a previous clause.
-    # Require evidence for every clause rather than accepting a strong first match.
-    threshold = 2 / 3 if len(clauses) > 1 and len(chosen) > 1 else 0.75
-    if len(covered) < len(terms) * threshold or any(len(c & covered) < len(c) / 2 for c in clauses):
+    if not _coverage_ok(query, terms, covered, chosen, clauses):
         return _abstain(query)
-    for phrase in _FOCUS.findall(query) + _POSSESSIVE.findall(query):
-        focus = {t for t in _terms(phrase) if len(t) > 1}
-        if focus and not focus.intersection(covered):
-            return _abstain(query)
     # File-name-only hits, empty captions, or a question echoed in the source
     # are not enough to substantiate a factual answer.
     if not all(_terms(p.quote) & terms and _terms(p.quote) - terms for p in chosen):

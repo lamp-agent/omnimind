@@ -193,7 +193,7 @@ class Enricher:
         return regions
 
     def _speech(self, segments: list[Segment]) -> dict[int, dict]:
-        """Join adjacent shots so a camera cut need not split a spoken phrase."""
+        """Join adjacent shots and overlapping speech windows across mid-phrase cuts."""
         results = {}
         i = 0
         while i < len(segments):
@@ -202,18 +202,20 @@ class Enricher:
                 i += 1
                 continue
             stop = i + 1
-            if first.modality == "video" and first.start is not None:
+            if first.modality in {"audio", "video"} and first.start is not None:
                 while stop < len(segments):
                     prev, following = segments[stop - 1], segments[stop]
                     if (
-                        following.modality != "video"
+                        following.modality != first.modality
                         or following.audio is None
                         or not following.audio.size
                         or following.start is None
                         or following.end is None
                         or prev.end is None
                         or prev.start is None
-                        or abs(following.start - prev.end) > 1e-6
+                        or following.start <= prev.start
+                        or following.end <= prev.end
+                        or not -1e-6 <= prev.end - following.start <= 0.500001
                         or abs((prev.end - prev.start) * 16000 - prev.audio.size) > 1.01
                         or following.end - first.start > 28
                     ):
@@ -225,7 +227,11 @@ class Enricher:
         return results
 
     def _listen(self, group: list[Segment]) -> dict[int, dict]:
-        arrays = [np.asarray(seg.audio, dtype=np.float32) for seg in group]
+        arrays = []
+        for i, seg in enumerate(group):
+            # The media reader overlaps long, uninterrupted audio by 0.5 s.
+            repeated = round((group[i - 1].end - seg.start) * 16000) if i else 0
+            arrays.append(np.asarray(seg.audio[repeated:], dtype=np.float32))
         wave = arrays[0] if len(arrays) == 1 else np.concatenate(arrays)
         if wave.ndim != 1 or not np.isfinite(wave).all():
             raise ValueError("Speech input must be finite mono audio at 16 kHz")
@@ -256,7 +262,9 @@ class Enricher:
         end = start + len(wave) / 16000
         if group[-1].end is not None:
             end = min(end, group[-1].end)
-        boundaries = [round(s.start, 3) for s in group[1:]]
+        boundaries = [
+            round((group[i - 1].end + group[i].start) / 2, 3) for i in range(1, len(group))
+        ]
         edges = [round(start, 3), *boundaries, round(end, 3)]
 
         def absolute(t: float) -> float:

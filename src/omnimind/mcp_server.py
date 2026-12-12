@@ -146,7 +146,18 @@ def configured_principal() -> Principal:
 
 def _citation(hit: dict, length: int = 500, offset: int = 0) -> dict:
     # Do not forward arbitrary metadata, local source paths or transport URLs.
-    fields = ("id", "document_id", "collection", "version", "modality", "page", "start", "end")
+    fields = (
+        "id",
+        "document_id",
+        "collection",
+        "version",
+        "is_current",
+        "retired_at",
+        "modality",
+        "page",
+        "start",
+        "end",
+    )
     record = {field: hit.get(field) for field in fields}
     frame_time = hit.get("meta", {}).get("frame_time")
     if isinstance(frame_time, (int, float)):
