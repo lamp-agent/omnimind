@@ -87,6 +87,17 @@ class _Moments(_Args):
         allow_inf_nan=False,
         description="Maximum seconds between successive matching windows.",
     )
+    min_query_score: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        allow_inf_nan=False,
+        description=(
+            "Optional threshold on the highest dense score for the complete query. "
+            "Below it, the entire search returns no moments. Individual moment scores "
+            "are never filtered. A similarity score cannot establish factual probability."
+        ),
+    )
 
 
 class _Media(_Filter):
@@ -276,9 +287,10 @@ def _invoke(kb: KnowledgeBase, who: Principal, args: _Args) -> tuple[list, dict]
         if args.collection is not None and args.collection not in who.collections:
             raise PermissionError
     if isinstance(args, _Moments):
-        moments = kb.moments(
-            who, args.query, collection=args.collection, limit=args.limit, max_gap=args.max_gap
-        )
+        filters = args.model_dump(exclude={"query"})
+        if args.min_query_score is None:
+            del filters["min_query_score"]
+        moments = kb.moments(who, args.query, **filters)
         return [], {
             "moments": [
                 {

@@ -44,6 +44,39 @@ func check(err error) {
 	}
 }
 
+func checkAttachment(call func(string, map[string]any) []byte, text, image result) {
+	type neighbor struct {
+		result
+		Links   []string
+		Binding struct {
+			TextID  string `json:"text_id"`
+			MediaID string `json:"media_id"`
+			Start   int
+			End     int
+		}
+	}
+	for _, pair := range [][2]result{{text, image}, {image, text}} {
+		var response struct {
+			Evidence result
+			Related  []neighbor
+		}
+		args := map[string]any{"evidence_id": pair[0].EvidenceID, "related_limit": 1}
+		check(json.Unmarshal(call("evidence", args), &response))
+		if response.Evidence != pair[0] || len(response.Related) != 1 || response.Related[0].result != pair[1] {
+			panic("wrong attachment reference")
+		}
+		ref := response.Related[0]
+		b := ref.Binding
+		chars := []rune(text.Text)
+		if len(ref.Links) != 1 || ref.Links[0] != "attachment" || b.TextID != text.EvidenceID ||
+			b.MediaID != image.EvidenceID || b.Start < 0 || b.End > len(chars) ||
+			b.Start >= b.End || string(chars[b.Start:b.End]) != "SKU-209" {
+			panic("wrong attachment range")
+		}
+	}
+	fmt.Println("PASS explicit binding resolved both ways with the original text range")
+}
+
 // Start the fixture with test-only material sent over an anonymous pipe.
 // The only stdout reply is the ephemeral TCP port. EOF requests shutdown.
 func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac string) (string, func()) {
@@ -197,6 +230,7 @@ func main() {
 		panic("wrong image neighbor")
 	}
 	fmt.Println("PASS similar-image search ranked the second red image above blue")
+	checkAttachment(call, hit, red)
 
 	var ordered struct {
 		Pairs []struct {

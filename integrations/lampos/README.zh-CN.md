@@ -7,23 +7,35 @@
 | 工具 | 参数 | 返回 |
 | --- | --- | --- |
 | `omnimind_search` | 提供 `query`、已有 `evidence_id` 或两者。可选 `collection`、`modalities`、`group_by` 和 `limit`，默认 5 条，最多 10 条 | 证据 ID、标题、版本、集合、模态、页码或时间段，以及最多 450 个字符的摘录 |
-| `omnimind_evidence` | `evidence_id` 和可选的 `offset` | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取 |
+| `omnimind_evidence` | `evidence_id`，可选 `offset` 和 `related_limit`（0 至 10，默认 0） | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取。`related_limit` 大于 0 时附带 `related` |
 | `omnimind_sequence` | 用 `first` 和 `then` 分别描述两个不同事件。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 60）和 `limit`（1 至 5 组，默认 3） | `pairs` 中每组包含 `first` 和 `then` 两条证据、间隔秒数 `gap` 和排序分数 `score` |
-| `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
+| `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
 
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
 四个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
 
+### 从文字找到关联媒体
+
+用 `{"evidence_id":"<片段ID>","related_limit":3}` 调用 `omnimind_evidence`，可以同时取得原片段和最多三条关联引用。省略 `related_limit` 或传 0 时不查询关联，仍然只返回 `evidence`。正整数会在同一层增加 `related` 列表，可能为空。每条关联引用保留原有引用字段、最多 256 字符的摘录和最多八条 `links`。请求中的 `offset` 只作用于主片段。
+
+**只有带 `binding` 的引用才代表人工明确绑定。** 其余结果可能由共享词或相邻位置推断而来，请把它们当作线索，核实原文后再引用。直接绑定排在前面，双向返回同样的 `binding`，例如 `{"text_id":"abc","media_id":"def","start":3,"end":5}`。位置是相对于完整片段文字的 Unicode 码点偏移，从零开始，含起点、不含终点。在 `A📷 北厅 blue` 中，这个范围选中“北厅”。音视频时间仍用 `start_seconds` 和 `end_seconds` 表示。
+
+用关联项的 `evidence_id` 再次调用 `omnimind_evidence` 即可展开。若从媒体反查对应文字，可将 `binding.text_id` 作为 `evidence_id`，将 `binding.start` 作为 `offset`。每次请求都会重新核对当前授权。直接绑定仅在同一集合的两个当前版本之间生效。历史引用仍可按权限展开，但不返回关联项。运营方可通过单独的写权限[维护关联](../../docs/bindings.md#中文说明)，四个 Agent 工具仍然只读。
+
+### 查找音频和视频片段
+
 查询事件顺序时，联调视频可用 `{"first":"red","then":"blue","max_gap":0.5}` 查找先出现红色、再出现蓝色的片段。两个片段来自同一份音频或视频的同一当前版本，间隔从第一段结束算到第二段开始。每个版本最多返回一组。引用时分别列出两条 `evidence_id` 和各自的 `start_seconds`、`end_seconds`。摘录超过 450 字符时，可用 `omnimind_evidence` 分别展开。空结果只代表未找到符合条件的组合。同一时间窗内或时间窗重叠的两个事件无法组成一对。
 
 用户只提供一句描述时，可调用 `omnimind_moments`。例如，在联调视频中查询 `{"query":"red then blue","max_gap":0.5}`。每个候选时间段可以由同一份音频或视频的一个或多个片段组成。外层 `start` 和 `end` 是从文件开头算起的秒数，`max_gap` 限制相邻匹配片段的间隔。每段保留各自的 `start_seconds`、`end_seconds`、`evidence_id` 和最多 256 字符的摘录。需要继续读取时，将该片段的 `next_offset` 作为 `omnimind_evidence` 的 `offset`。
+
+1.3.1 版为 `omnimind_moments` 增加了可选参数 `min_query_score`，不传时行为与以前一致。它只接受 0 至 1 之间的有限数值。例如 `{"query":"red then blue","min_query_score":0.4}` 会在当前授权和筛选范围内，用**完整问句**检索音视频片段。如果最佳向量相似度低于 0.4，整次查询返回 `{"moments":[]}`。达到或超过 0.4 时，保留原有候选结果，即使其中某个时间段或片段自身的分数低于 0.4 也会保留。0.4 只是示例，不能直接套用到其他知识库。请使用自己的资料、查询样本和实际编码模型校准阈值。
 
 **即使所问事件从未发生，仍可能返回相似片段。** 分数只用于候选排序，不能作为事件发生概率。确认事件前，请核对原始片段或可靠的转写资料。暂时无法核实时，请明确说明这只是可能匹配的片段，并给出时间范围。
 
 每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
 
-1.3.0 版的四个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+1.4.0 版的四个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
@@ -73,7 +85,7 @@ POST /v1/agent-api/plugins/install?app_id=support
 Content-Type: application/yaml
 ```
 
-通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。从 1.2.0 升级时，先部署新服务，在反向代理和 Runtime 中添加 `/integrations/lampos/moments`，再更新扩展清单。向需要查找候选时间段的 Agent 授予 `omnimind_moments` 权限。原有工具的路径和权限保持不变，新清单也会让 Agent 看到 `omnimind_search` 的 `group_by` 参数。从 1.1.0 升级时，先在反向代理和 Runtime 中加入新的顺序查询路径，再部署新版清单，并向需要查询事件顺序的 Agent 授予 `omnimind_sequence` 权限。业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
+通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。从 1.3.x 升级时，先部署新服务，再更新扩展清单以启用可选参数 `related_limit`，四个工具的路径和权限均不变。从 1.2.0 升级时，先部署新服务，在反向代理和 Runtime 中添加 `/integrations/lampos/moments`，再更新扩展清单。向需要查找候选时间段的 Agent 授予 `omnimind_moments` 权限。原有工具的路径和权限保持不变，新清单也会让 Agent 看到 `omnimind_search` 的 `group_by` 参数。从 1.1.0 升级时，先在反向代理和 Runtime 中加入新的顺序查询路径，再部署新版清单，并向需要查询事件顺序的 Agent 授予 `omnimind_sequence` 权限。业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
 
 ## 4. 分层验收
 
@@ -99,7 +111,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-成功时应看到六行 PASS，分别对应检索范围、证据展开、相似图片排序、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
+成功时应看到七行 PASS，分别对应检索范围、证据展开、相似图片排序、文字和图片双向绑定、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
 
 ### 业务验收
 

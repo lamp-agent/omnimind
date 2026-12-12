@@ -2,22 +2,34 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.3.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.4.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
 | Tool | Input | Response |
 | --- | --- | --- |
 | `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (1–10, default 5) | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text |
-| `omnimind_evidence` | `evidence_id` from an authorized hit and optional `offset` | `evidence` with up to 6,000 characters, a `truncated` flag and `next_offset` for continuation |
+| `omnimind_evidence` | `evidence_id` from an authorized hit, optional `offset` and `related_limit` (0–10, default 0) | `evidence` with up to 6,000 characters, a `truncated` flag and `next_offset` for continuation. Positive `related_limit` adds `related` |
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
-| `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
+| `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
 
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
 All four tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
 
+### Follow a text-to-media binding
+
+Call `omnimind_evidence` with `{"evidence_id":"<segment-id>","related_limit":3}` to request the original segment and up to three related references. With zero or no `related_limit`, the tool skips neighbor lookup and returns only `evidence`. A positive limit adds a top-level `related` list, possibly empty. Each reference includes the usual citation fields, a text excerpt of up to 256 characters and up to eight `links`. The request's `offset` applies only to the original segment.
+
+**Only `binding` marks an explicit attachment recorded by a person.** Other neighbors may be inferred from shared terms or nearby positions in a document. Use them as leads and check the original evidence. Direct bindings rank first. Both directions carry the same `binding` object, for example `{"text_id":"abc","media_id":"def","start":3,"end":5}`. The range selects Unicode code points in the full stored text, starting at zero and excluding the end. For `A📷 北厅 blue`, it selects `北厅`. Media times stay in `start_seconds` and `end_seconds`.
+
+Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. The four Agent tools remain read-only.
+
+### Find audio and video segments
+
 For a sequence query, the smoke fixture accepts `{"first":"red","then":"blue","max_gap":0.5}`. Both windows belong to the same current audio or video revision. The gap runs from the end of the first window to the start of the second. The service returns at most one pair per revision. Cite both `evidence_id` values and their `start_seconds` and `end_seconds`. Use `omnimind_evidence` to expand either excerpt beyond 450 characters. Empty results mean the retriever found no qualifying pair. Events within one window or overlapping windows cannot form a pair.
 
 Use `omnimind_moments` when the caller provides one description, such as `{"query":"red then blue","max_gap":0.5}`. It can return one matching window or a sequence of windows from one audio or video revision. The outer `start` and `end` are seconds from the start of the recording. `max_gap` limits the time between successive windows. Each segment keeps its own `start_seconds`, `end_seconds`, `evidence_id` and up to 256 characters. Use `omnimind_evidence` and the segment's `next_offset` to continue.
+
+Version 1.3.1 adds an optional `min_query_score` to `omnimind_moments`. Omit it to keep the original behavior. Supply a finite number from 0 to 1 only after checking examples from your own library with the same encoder. For illustration, `{"query":"red then blue","min_query_score":0.4}` returns `{"moments":[]}` if the best dense match for the **entire query** across the authorized audio and video segments in scope scores below 0.4. At or above 0.4, the tool returns the usual candidates, including those whose own scores are lower. The threshold applies once per request. This example value is specific to the illustration and should not be reused as a default for other libraries.
 
 **A similar clip can be returned even when the requested event never occurred.** The score ranks candidates. It gives no probability that the event happened. Review the original segment or a reliable transcript before confirming an event. If verification is unavailable, identify the clip as a possible match and cite its time range.
 
@@ -73,7 +85,7 @@ POST /v1/agent-api/plugins/install?app_id=support
 Content-Type: application/yaml
 ```
 
-Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy. To upgrade from 1.2.0, deploy the service and add the `/integrations/lampos/moments` destination to the proxy and Runtime before refreshing the manifest. Grant `omnimind_moments` to Agents that need candidate time spans. Existing tools retain their routes and permissions. The new manifest also exposes `group_by` on `omnimind_search`. When upgrading from 1.1.0, add the sequence destination to the proxy and Runtime before deploying the updated manifest. Include `omnimind_sequence` in the Agent policy for ordered queries. The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
+Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy. When updating from 1.3.x, deploy the service first, then refresh the manifest to expose the new optional `related_limit` argument. All four routes and permissions stay the same. To upgrade from 1.2.0, deploy the service and add the `/integrations/lampos/moments` destination to the proxy and Runtime before refreshing the manifest. Grant `omnimind_moments` to Agents that need candidate time spans. Existing tools retain their routes and permissions. The new manifest also exposes `group_by` on `omnimind_search`. When upgrading from 1.1.0, add the sequence destination to the proxy and Runtime before deploying the updated manifest. Include `omnimind_sequence` in the Agent policy for ordered queries. The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
 
 ## 4. Verify each layer
 
@@ -99,7 +111,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces six PASS lines covering collection filtering, evidence expansion, image-to-image similarity, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Success produces seven PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
 
 ### Business acceptance
 

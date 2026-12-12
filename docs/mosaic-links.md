@@ -51,3 +51,56 @@ The fixed cap imposed a tradeoff. Explicit links displaced 71 chunks from the or
 ## Measured cost
 
 One local run with process affinity restricted to two logical CPUs and one BLAS thread took about 102 seconds. Ingest and source-range mapping took 77.78 seconds, installing the links took 7.66 seconds, and verification took 10.46 seconds. Across 56 question and seed-mode combinations, unbound expansion took 0.90 seconds and linked expansion took 0.92 seconds. The latter always ran second on the same catalog. These single-run timings include cache and ordering effects.
+
+## Independent comparison on the remaining 895 questions
+
+The [full aggregate report](../benchmarks/results/mosaic-links-full.json) excludes both pilot personas. It covers all **68 remaining personas**, **760 answerable questions** and **135 unanswerable questions** in the [frozen split](mosaic.md). This comparison uses the original attachments. It measures which sources an application can open, without running a reader or the official answer judge.
+
+Use the [verified full native release](mosaic-media.md) with separate pilot and full directories. The following command checks the entire release offline, including all 923 question IDs and the original files, then evaluates the frozen 895. The content hash in the report therefore covers the full download. The split hash identifies the evaluated subset. No network access or GPU is needed.
+
+```sh
+python -m benchmarks.mosaic_links_full --root work/mosaic-full --workers 1
+python -m pytest -q tests/test_mosaic_links_full.py
+```
+
+The default is one process. Up to four workers can handle independent personas. Every question gets a fresh catalog used for both comparisons. The same five seeds are reused with and without links, with one lookup per seed and up to five additional distinct chunks. The runner rechecks the seed order after binding. Timings are sums of operation durations and will vary by machine. With parallel workers their sum can exceed wall time.
+
+### Handling missing attachment labels
+
+The raw data contain 10,451 attachments across 15,691 session occurrences. Of those, 189 attachments in 14 questions lack the `_tier` field used in the pilot. We report three views of one run.
+
+| Report field | Answerable | Unanswerable | Attachments | Required |
+| --- | ---: | ---: | ---: | ---: |
+| `all_895` | 760 | 135 | 10,451 | 1,539 |
+| `explicit_tiers_only` | 748 | 133 | 10,262 | 1,513 |
+| `missing_tier_subset` | 12 | 2 | 189 | 26 |
+
+The last two rows are disjoint and sum to the first. For an absent tier, the runner requires agreement between the message's `has_answer` flag and whether its fact key occurs among `required_for_answer` facts. If both indicate a requirement, it counts the attachment as required. Disagreement aborts scoring. Explicit tiers are preserved and checked by the pilot scorer. The input transcripts and media locations were checked for equality before and after this scoring convention. Supplemental labels are never written to the release or encoded into the index.
+
+### Results under the fixed expansion budget
+
+| Measure | Evidence seeds | Document seeds |
+| --- | ---: | ---: |
+| Required attachments found by search alone | 0 / 1,539 | 0 / 1,539 |
+| Required attachments after unbound expansion | 0 / 1,539 | 0 / 1,539 |
+| Required attachments after linked expansion | 1,294 / 1,539 (84.08%) | 1,180 / 1,539 (76.67%) |
+| Required attachment recall averaged by question | 86.68% | 79.46% |
+| At least one required attachment | 747 / 760 | 729 / 760 |
+| All required attachments | 542 / 760 | 450 / 760 |
+| Visible attachments in gold sessions | 2,292 / 2,498 | 1,472 / 1,965 |
+| Questions with all gold sessions, unbound → linked | 629 → 615 | 723 → 721 |
+| Unanswerable questions reaching media after linking | 132 / 135 | 131 / 135 |
+
+| Required attachments found after linking | Evidence seeds | Document seeds |
+| --- | ---: | ---: |
+| Explicit tiers only | 1,273 / 1,513 (84.14%) | 1,157 / 1,513 (76.47%) |
+| Missing-tier subset | 21 / 26 | 23 / 26 |
+| All images | 811 / 883 | 734 / 883 |
+| All audio clips | 319 / 470 | 292 / 470 |
+| All videos | 164 / 186 | 154 / 186 |
+
+The distinction between finding a session and finding its required files also appears in the larger split. With ordinary evidence seeds, 91.75% of visible attachments belonged to a gold session, while 51.80% were actually required. Document grouping reached more complete sets of gold sessions but exposed fewer required attachments.
+
+**The fixed budget can displace useful evidence.** Ordinary unbound expansion returned 7,147 chunks including seeds across the 760 answerable questions. Linked expansion returned 7,592 and displaced 2,330 earlier chunks. Fourteen questions lost complete gold-session coverage. Both document-grouped runs returned 7,600 chunks, and two questions lost complete gold-session coverage. A reader must still check relevance, especially because the linked strategies returned media for most unanswerable questions.
+
+All 21,229 original media windows passed the source-location check across 33,265 bidirectional links. Some messages span multiple text chunks and some attachments have multiple windows. The experiment ran in about 23 minutes with at most four concurrent CPU workers and no GPU. These counts and timing describe this input, implementation and machine.

@@ -271,7 +271,8 @@ async def test_perception_http_scope_upload_and_evidence(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(acl))
     received = []
 
-    def reply(cfg, content):
+    def reply(cfg, content, *, compare=False):
+        assert compare is False
         received.append(content)
         return json.dumps({"claims": [{"refs": ["m1"], "text": "A blue panel."}]})
 

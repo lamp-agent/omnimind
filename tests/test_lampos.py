@@ -211,6 +211,7 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
         update(json.dumps(removed).encode())
         assert (await call("search", lookup)).status_code == 403
         assert (await call("evidence", read)).status_code == 403
+        assert (await call("evidence", {**read, "related_limit": 1})).status_code == 403
         assert (await call("moments", {"query": "red"})).status_code == 403
         assert (await call("sequence", {"first": "red", "then": "blue"})).status_code == 403
         update(initial)
@@ -283,6 +284,8 @@ async def test_historical_reference_is_labelled(bridge, tmp_path):
         assert historical["document_id"] == original["document_id"] != current["document_id"]
         assert historical["version"] == 1 and "10:00" in historical["text"]
         assert historical["is_current"] is False and historical["retired_at"]
+        old = await call("evidence", {"evidence_id": original["evidence_id"], "related_limit": 3})
+        assert old.json() == {"evidence": historical, "related": []}
 
 
 @pytest.mark.asyncio
@@ -429,6 +432,7 @@ async def test_moments_policy_and_schema(bridge):
     schema = spec["parameters_schema"]
     assert schema["required"] == ["query"] and schema["additionalProperties"] is False
     assert schema["properties"]["query"]["maxLength"] == 2048
+    assert schema["properties"]["min_query_score"] == {"type": "number", "minimum": 0, "maximum": 1}
     assert (
         schema["properties"]["limit"]["default"] == schema["properties"]["max_gap"]["default"] == 3
     )
@@ -447,10 +451,65 @@ async def test_moments_policy_and_schema(bridge):
             {"max_gap": 21601},
             {"limit": True},
             {"max_gap": "2"},
+            {"min_query_score": -0.001},
+            {"min_query_score": 1.001},
+            {"min_query_score": None},
+            {"min_query_score": False},
+            {"min_query_score": True},
+            {"min_query_score": "0.5"},
+            {"min_query_score": float("inf")},
+            {"min_query_score": float("nan")},
             {"as_of": "2026-01-01T00:00:00Z"},
             {"tenant_id": "internal"},
         ]:
             assert (await call("moments", {**query, **invalid})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_moments_threshold_checks_whole_query_and_keeps_lower_scoring_segments(
+    bridge, tmp_path, monkeypatch
+):
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    query = {"query": "red then blue", "collection": "published-manuals"}
+    calls = []
+
+    def retrieve(who, prompt, **options):
+        assert who == _Catalog.expected
+        assert options["collection"] == query["collection"]
+        assert options["mode"] == "dense" and options["modalities"] == ["audio", "video"]
+        calls.append(prompt)
+        score = {"red then blue": 0.8, "red": 0.4, "blue": 0.2}[prompt]
+        pos = int(prompt == "blue")
+        return [
+            {
+                **_Catalog.record,
+                "pos": pos,
+                "id": f"event{pos}",
+                "start": pos,
+                "end": pos + 1,
+                "score": score,
+            }
+        ]
+
+    monkeypatch.setattr(kb, "search", retrieve)
+    async with bridge(kb) as call:
+        expected = (await call("moments", query)).json()
+        (moment,) = expected["moments"]
+        assert moment["score"] < 0.8 and len(moment["segments"]) == 2
+        assert calls == ["red", "blue"]
+        for cutoff in (0, 0.8):
+            calls.clear()
+            result = await call("moments", {**query, "min_query_score": cutoff})
+            assert result.json() == expected
+            if cutoff:
+                assert calls == [query["query"], "red", "blue"]
+        for cutoff in (0.801, 1):
+            calls.clear()
+            result = await call("moments", {**query, "min_query_score": cutoff})
+            assert result.json() == {"moments": []}
+            assert calls == [query["query"]]
 
 
 @pytest.mark.asyncio
@@ -490,3 +549,135 @@ async def test_moments_retain_real_video_evidence(bridge, tmp_path):
         assert all(seg["is_current"] and seg["version"] == 2 for seg in new["segments"])
         saved = await call("evidence", {"evidence_id": a["evidence_id"]})
         assert saved.json()["evidence"]["is_current"] is False
+
+
+@pytest.mark.asyncio
+async def test_related_is_opt_in_and_range_checked(bridge):
+    manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
+    assert manifest["version"] == "1.4.0"
+    spec = next(t for t in _TOOLS if t["name"] == "omnimind_evidence")
+    schema = spec["parameters_schema"]
+    assert schema["required"] == ["evidence_id"]
+    assert schema["properties"]["related_limit"] == {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10,
+        "default": 0,
+    }
+    # This legacy adapter has no related method. The default must never call it.
+    async with bridge(_Catalog()) as call:
+        read = {"evidence_id": "clip01"}
+        legacy = (await call("evidence", read)).json()
+        assert set(legacy) == {"evidence"}
+        assert (await call("evidence", {**read, "related_limit": 0})).json() == legacy
+        for value in (-1, 11, True, False, 1.5, "2", None):
+            response = await call("evidence", {**read, "related_limit": value})
+            assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_related_reuses_one_grant_and_projects_only_citation_fields(bridge):
+    class Graph(_Catalog):
+        def evidence(self, who, evidence_id):
+            self.principal = who
+            return super().evidence(who, evidence_id)
+
+        def related(self, who, evidence_id, *, limit):
+            assert who is self.principal and evidence_id == "clip01" and limit == 2
+            return [
+                {
+                    **self.record,
+                    "id": "note",
+                    "modality": "text",
+                    "start": None,
+                    "end": None,
+                    "scores": {
+                        "links": ["attachment"],
+                        "binding": {
+                            "text_id": "note",
+                            "media_id": "clip01",
+                            "start": 2,
+                            "end": 4,
+                            "private": "omit",
+                        },
+                    },
+                },
+                {
+                    **self.record,
+                    "id": "clip02",
+                    "scores": {"links": [f"label{i}" for i in range(13)]},
+                },
+            ]
+
+    async with bridge(Graph()) as call:
+        response = await call(
+            "evidence", {"evidence_id": "clip01", "offset": 700, "related_limit": 2}
+        )
+        payload = response.json()
+        assert payload["evidence"]["text"] == _Catalog.record["text"][700:]
+        explicit, inferred = payload["related"]
+        assert explicit["binding"] == {
+            "text_id": "note",
+            "media_id": "clip01",
+            "start": 2,
+            "end": 4,
+        }
+        assert explicit["links"] == ["attachment"] and explicit["start_seconds"] is None
+        assert "binding" not in inferred and len(inferred["links"]) == 8
+        for ref in (explicit, inferred):
+            assert ref["truncated"] and ref["next_offset"] == len(ref["text"]) == 256
+            assert ref["text"] == _Catalog.record["text"][:256]
+            assert not {"source", "meta", "scores"}.intersection(ref)
+
+
+@pytest.mark.asyncio
+async def test_follow_explicit_attachment_in_both_directions_and_recheck_grants(bridge, tmp_path):
+    from PIL import Image
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    writer = Principal("helpdesk", frozenset({"*"}), True)
+    foreign = Principal("another", frozenset({"*"}), True)
+    photo = tmp_path / "photo.png"
+    Image.new("RGB", (64, 64), "blue").save(photo)
+
+    def add(path, group="published-manuals", who=writer):
+        doc = kb.ingest(who, path, group, tags=["tour"])
+        return kb.segments(who, doc["id"])[0]["id"]
+
+    caption = tmp_path / "label.txt"
+    caption.write_text("A📷 北厅 blue", encoding="utf8")
+    text = add(caption)
+    extra = tmp_path / "guide.txt"
+    extra.write_text("See you at reception.", encoding="utf8")
+    neighbor = add(extra)
+    image = add(photo)
+    hidden = add(photo, "internal")
+    alien = add(photo, who=foreign)
+    binding = kb.bind_media(writer, text, image, start=3, end=5)
+    policy = tmp_path / "bridge.json"
+
+    async with bridge(kb) as call:
+
+        async def follow(seed, limit=10):
+            return await call("evidence", {"evidence_id": seed, "related_limit": limit})
+
+        for seed, dest in [(text, image), (image, text)]:
+            payload = (await follow(seed, 1)).json()
+            (ref,) = payload["related"]
+            assert ref["evidence_id"] == dest and ref["links"] == ["attachment"]
+            assert ref["binding"] == binding
+            excerpt = payload["evidence"] if seed == text else ref
+            assert excerpt["text"][binding["start"] : binding["end"]] == "北厅"
+        all_refs = (await follow(text)).json()["related"]
+        assert [ref["evidence_id"] for ref in all_refs] == [image, neighbor]
+        assert "binding" not in all_refs[1]
+        assert (await follow(hidden)).status_code == 422
+        assert (await follow(alien)).status_code == 422
+        policy_data = json.loads(policy.read_bytes())
+        policy_data["grants"][0]["collections"] = ["internal"]
+        policy.write_text(json.dumps(policy_data), encoding="utf8")
+        assert (await follow(text)).status_code == 422
+        assert (await follow(image)).status_code == 422
+        assert (await follow(hidden)).json()["related"] == []

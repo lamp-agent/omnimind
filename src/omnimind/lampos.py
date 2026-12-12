@@ -87,11 +87,13 @@ class _Moments(_Strict):
     collection: str | None = Field(None, min_length=1, max_length=80)
     limit: int = Field(3, ge=1, le=5)
     max_gap: float = Field(3.0, ge=0, le=21600, allow_inf_nan=False)
+    min_query_score: float | None = Field(None, ge=0, le=1, allow_inf_nan=False)
 
 
 class _Evidence(_Strict):
     evidence_id: str = Field(min_length=1, max_length=256)
     offset: int = Field(0, ge=0, le=2**31 - 1)
+    related_limit: int = Field(0, ge=0, le=10)
 
 
 def _runtime_keys(path: Path) -> dict:
@@ -287,6 +289,18 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
     }
 
 
+def _related_reference(hit: dict) -> dict:
+    """Keep graph witnesses separate from manually recorded text ranges."""
+    scores = hit.get("scores", {})
+    citation = _project(hit, 256)
+    citation["links"] = scores.get("links", [])[:8]
+    binding = scores.get("binding")
+    keys = ("text_id", "media_id", "start", "end")
+    if isinstance(binding, dict) and all(key in binding for key in keys):
+        citation["binding"] = {key: binding[key] for key in keys}
+    return citation
+
+
 def router(kb: KnowledgeBase) -> APIRouter:
     """Pin trust settings on startup and re-read grants on each tool call."""
     policy = _Policy(Path(os.environ["OMNIMIND_LAMP_CONFIG"]))
@@ -321,11 +335,17 @@ def router(kb: KnowledgeBase) -> APIRouter:
         try:
             q = _Evidence.model_validate_json(raw)
             hit = await run_in_threadpool(kb.evidence, who, q.evidence_id)
+            result: dict = {"evidence": _project(hit, 6000, q.offset)}
+            if q.related_limit:
+                neighbors = await run_in_threadpool(
+                    kb.related, who, q.evidence_id, limit=q.related_limit
+                )
+                result["related"] = [_related_reference(row) for row in neighbors]
         except (KeyError, PermissionError) as exc:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
-            raise HTTPException(422, "Invalid evidence ID") from exc
-        return {"evidence": _project(hit, 6000, q.offset)}
+            raise HTTPException(422, "Invalid evidence arguments") from exc
+        return result
 
     @api.post("/sequence")
     async def sequence(request: Request) -> dict:
@@ -360,7 +380,12 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 raise ValueError
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
-            candidates = await run_in_threadpool(kb.moments, who, **q.model_dump())
+            args = q.model_dump()
+            if q.min_query_score is None:
+                if "min_query_score" in q.model_fields_set:
+                    raise ValueError
+                args.pop("min_query_score")
+            candidates = await run_in_threadpool(kb.moments, who, **args)
         except (KeyError, PermissionError) as exc:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:

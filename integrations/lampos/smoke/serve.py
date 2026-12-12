@@ -62,15 +62,22 @@ def fixture_app(home: Path):
 
     kb = KnowledgeBase(home / "kb")
     who = Principal("helpdesk", frozenset({"*"}), True)
+    manuals = {}
     for group, sku in (("internal", "SKU-990"), ("published-manuals", "SKU-209")):
         path = home / (group + ".txt")
         path.write_text("Maple product version " + sku, encoding="utf8")
-        kb.ingest(who, path, group, title=path.name)
+        doc = kb.ingest(who, path, group, title=path.name)
+        manuals[group] = kb.segments(who, doc["id"])[0]
     colors = {"Sunrise": (253, 10, 0), "Crimson": (245, 20, 0), "Marine": (8, 25, 246)}
     for name, color in colors.items():
         path = home / (name + ".png")
         Image.new("RGB", (80, 80), color).save(path)
-        kb.ingest(who, path, "published-manuals", title=path.name)
+        doc = kb.ingest(who, path, "published-manuals", title=path.name)
+        if name == "Sunrise":
+            manual = manuals["published-manuals"]
+            image = kb.segments(who, doc["id"])[0]
+            start = manual["text"].index("SKU-209")
+            kb.bind_media(who, manual["id"], image["id"], start=start, end=start + len("SKU-209"))
     add_movie(kb, who, home)
     return create_app(kb)
 

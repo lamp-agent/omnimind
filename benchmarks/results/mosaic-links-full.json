@@ -1,0 +1,709 @@
+{
+  "benchmark": "MOSAIC native attachment reachability (unofficial)",
+  "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+  "content_sha256": "1cd5c44dedcf03c4396dc03738c7ca78b0aa855b691244eeb6d690409f0ea168",
+  "split_inventory_sha256": "77dae50118b865eb9db837aaa9c18b86cbdb50700b2979d0b03fe70148b48842",
+  "questions": 895,
+  "seed_limit": 5,
+  "extra_limit": 5,
+  "related_limit_per_seed": 5,
+  "encoder": "local-v2",
+  "newlines": "CRLF",
+  "reader_evaluated": false,
+  "all_895": {
+    "counts": {
+      "sessions": 15691,
+      "attachments": 10451,
+      "multiple_chunks": 4772,
+      "windows": 21229,
+      "multiple_windows": 5190,
+      "edges": 33265,
+      "reopened_windows": 21229,
+      "required_image": 883,
+      "required_video": 186,
+      "required_audio": 470
+    },
+    "seconds": {
+      "ingest_s": 2723.1471,
+      "search_s": 21.9462,
+      "unbound_s": 27.6423,
+      "bind_s": 290.6454,
+      "bound_s": 26.8172,
+      "verify_s": 258.7277
+    },
+    "answerable": {
+      "questions": 760,
+      "evidence": {
+        "search": {
+          "chunks": 3800,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 613,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "unbound": {
+          "chunks": 7147,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 629,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "bound": {
+          "chunks": 7592,
+          "media_windows": 2775,
+          "direct_media_windows": 2775,
+          "attachments": 2498,
+          "any_attachment": 758,
+          "attachments_in_gold_sessions": 2292,
+          "required_found": 1294,
+          "any_required": 747,
+          "all_required": 542,
+          "all_gold_sessions": 615,
+          "required_image": 811,
+          "required_audio": 319,
+          "required_video": 164,
+          "mean_required_recall": 0.8667763157894737,
+          "gold_session_share": 0.9175340272217775,
+          "required_share": 0.5180144115292233,
+          "attachment_recall": 0.8408057179987004
+        },
+        "changes": {
+          "added_required": 1294,
+          "lost_required": 0,
+          "lost_gold_sessions": 14,
+          "displaced_chunks": 2330,
+          "any_required_improved_questions": 747,
+          "any_required_regressed_questions": 0,
+          "all_required_improved_questions": 542,
+          "all_required_regressed_questions": 0,
+          "all_gold_sessions_improved_questions": 0,
+          "all_gold_sessions_regressed_questions": 14,
+          "required_found_improved_questions": 747,
+          "required_found_regressed_questions": 0
+        }
+      },
+      "document": {
+        "search": {
+          "chunks": 3800,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 720,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "unbound": {
+          "chunks": 7600,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 723,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "bound": {
+          "chunks": 7600,
+          "media_windows": 1970,
+          "direct_media_windows": 1970,
+          "attachments": 1965,
+          "any_attachment": 757,
+          "attachments_in_gold_sessions": 1472,
+          "required_found": 1180,
+          "any_required": 729,
+          "all_required": 450,
+          "all_gold_sessions": 721,
+          "required_image": 734,
+          "required_audio": 292,
+          "required_video": 154,
+          "mean_required_recall": 0.7946271929824561,
+          "gold_session_share": 0.7491094147582698,
+          "required_share": 0.6005089058524173,
+          "attachment_recall": 0.7667316439246263
+        },
+        "changes": {
+          "added_required": 1180,
+          "lost_required": 0,
+          "lost_gold_sessions": 3,
+          "displaced_chunks": 1970,
+          "any_required_improved_questions": 729,
+          "any_required_regressed_questions": 0,
+          "all_required_improved_questions": 450,
+          "all_required_regressed_questions": 0,
+          "all_gold_sessions_improved_questions": 0,
+          "all_gold_sessions_regressed_questions": 2,
+          "required_found_improved_questions": 729,
+          "required_found_regressed_questions": 0
+        }
+      }
+    },
+    "unanswerable": {
+      "questions": 135,
+      "evidence": {
+        "search": {
+          "chunks": 675,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "unbound": {
+          "chunks": 1295,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "bound": {
+          "chunks": 1346,
+          "media_windows": 418,
+          "direct_media_windows": 418,
+          "attachments": 310,
+          "any_attachment": 132
+        },
+        "changes": {
+          "added_required": 0,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 367
+        }
+      },
+      "document": {
+        "search": {
+          "chunks": 675,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "unbound": {
+          "chunks": 1350,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "bound": {
+          "chunks": 1350,
+          "media_windows": 311,
+          "direct_media_windows": 311,
+          "attachments": 308,
+          "any_attachment": 131
+        },
+        "changes": {
+          "added_required": 0,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 311
+        }
+      }
+    }
+  },
+  "explicit_tiers_only": {
+    "counts": {
+      "sessions": 15440,
+      "attachments": 10262,
+      "multiple_chunks": 4679,
+      "windows": 20878,
+      "multiple_windows": 5101,
+      "edges": 32718,
+      "reopened_windows": 20878,
+      "required_image": 868,
+      "required_video": 182,
+      "required_audio": 463
+    },
+    "seconds": {
+      "ingest_s": 2674.4928,
+      "search_s": 21.5822,
+      "unbound_s": 27.2748,
+      "bind_s": 285.8239,
+      "bound_s": 26.4291,
+      "verify_s": 254.5045
+    },
+    "answerable": {
+      "questions": 748,
+      "evidence": {
+        "search": {
+          "chunks": 3740,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 605,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "unbound": {
+          "chunks": 7038,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 621,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "bound": {
+          "chunks": 7472,
+          "media_windows": 2731,
+          "direct_media_windows": 2731,
+          "attachments": 2455,
+          "any_attachment": 746,
+          "attachments_in_gold_sessions": 2255,
+          "required_found": 1273,
+          "any_required": 736,
+          "all_required": 534,
+          "all_gold_sessions": 607,
+          "required_image": 797,
+          "required_audio": 315,
+          "required_video": 161,
+          "mean_required_recall": 0.8675356506238859,
+          "gold_session_share": 0.9185336048879837,
+          "required_share": 0.5185336048879837,
+          "attachment_recall": 0.8413747521480502
+        },
+        "changes": {
+          "added_required": 1273,
+          "lost_required": 0,
+          "lost_gold_sessions": 14,
+          "displaced_chunks": 2297,
+          "any_required_improved_questions": 736,
+          "any_required_regressed_questions": 0,
+          "all_required_improved_questions": 534,
+          "all_required_regressed_questions": 0,
+          "all_gold_sessions_improved_questions": 0,
+          "all_gold_sessions_regressed_questions": 14,
+          "required_found_improved_questions": 736,
+          "required_found_regressed_questions": 0
+        }
+      },
+      "document": {
+        "search": {
+          "chunks": 3740,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 710,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "unbound": {
+          "chunks": 7480,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 713,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "bound": {
+          "chunks": 7480,
+          "media_windows": 1937,
+          "direct_media_windows": 1937,
+          "attachments": 1932,
+          "any_attachment": 745,
+          "attachments_in_gold_sessions": 1448,
+          "required_found": 1157,
+          "any_required": 718,
+          "all_required": 441,
+          "all_gold_sessions": 711,
+          "required_image": 720,
+          "required_audio": 287,
+          "required_video": 150,
+          "mean_required_recall": 0.79400623885918,
+          "gold_session_share": 0.7494824016563147,
+          "required_share": 0.5988612836438924,
+          "attachment_recall": 0.7647058823529411
+        },
+        "changes": {
+          "added_required": 1157,
+          "lost_required": 0,
+          "lost_gold_sessions": 2,
+          "displaced_chunks": 1937,
+          "any_required_improved_questions": 718,
+          "any_required_regressed_questions": 0,
+          "all_required_improved_questions": 441,
+          "all_required_regressed_questions": 0,
+          "all_gold_sessions_improved_questions": 0,
+          "all_gold_sessions_regressed_questions": 2,
+          "required_found_improved_questions": 718,
+          "required_found_regressed_questions": 0
+        }
+      }
+    },
+    "unanswerable": {
+      "questions": 133,
+      "evidence": {
+        "search": {
+          "chunks": 665,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "unbound": {
+          "chunks": 1278,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "bound": {
+          "chunks": 1326,
+          "media_windows": 413,
+          "direct_media_windows": 413,
+          "attachments": 307,
+          "any_attachment": 130
+        },
+        "changes": {
+          "added_required": 0,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 365
+        }
+      },
+      "document": {
+        "search": {
+          "chunks": 665,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "unbound": {
+          "chunks": 1330,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "bound": {
+          "chunks": 1330,
+          "media_windows": 307,
+          "direct_media_windows": 307,
+          "attachments": 304,
+          "any_attachment": 129
+        },
+        "changes": {
+          "added_required": 0,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 307
+        }
+      }
+    }
+  },
+  "missing_tier_subset": {
+    "counts": {
+      "sessions": 251,
+      "attachments": 189,
+      "multiple_chunks": 93,
+      "windows": 351,
+      "multiple_windows": 89,
+      "edges": 547,
+      "reopened_windows": 351,
+      "required_image": 15,
+      "required_video": 4,
+      "required_audio": 7
+    },
+    "seconds": {
+      "ingest_s": 48.6543,
+      "search_s": 0.3639,
+      "unbound_s": 0.3675,
+      "bind_s": 4.8215,
+      "bound_s": 0.3881,
+      "verify_s": 4.2232
+    },
+    "answerable": {
+      "questions": 12,
+      "evidence": {
+        "search": {
+          "chunks": 60,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 8,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "unbound": {
+          "chunks": 109,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 8,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "bound": {
+          "chunks": 120,
+          "media_windows": 44,
+          "direct_media_windows": 44,
+          "attachments": 43,
+          "any_attachment": 12,
+          "attachments_in_gold_sessions": 37,
+          "required_found": 21,
+          "any_required": 11,
+          "all_required": 8,
+          "all_gold_sessions": 8,
+          "required_image": 14,
+          "required_audio": 4,
+          "required_video": 3,
+          "mean_required_recall": 0.8194444444444444,
+          "gold_session_share": 0.8604651162790697,
+          "required_share": 0.4883720930232558,
+          "attachment_recall": 0.8076923076923077
+        },
+        "changes": {
+          "added_required": 21,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 33,
+          "any_required_improved_questions": 11,
+          "any_required_regressed_questions": 0,
+          "all_required_improved_questions": 8,
+          "all_required_regressed_questions": 0,
+          "all_gold_sessions_improved_questions": 0,
+          "all_gold_sessions_regressed_questions": 0,
+          "required_found_improved_questions": 11,
+          "required_found_regressed_questions": 0
+        }
+      },
+      "document": {
+        "search": {
+          "chunks": 60,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 10,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "unbound": {
+          "chunks": 120,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0,
+          "attachments_in_gold_sessions": 0,
+          "required_found": 0,
+          "any_required": 0,
+          "all_required": 0,
+          "all_gold_sessions": 10,
+          "required_image": 0,
+          "required_audio": 0,
+          "required_video": 0,
+          "mean_required_recall": 0.0,
+          "gold_session_share": null,
+          "required_share": null,
+          "attachment_recall": 0.0
+        },
+        "bound": {
+          "chunks": 120,
+          "media_windows": 33,
+          "direct_media_windows": 33,
+          "attachments": 33,
+          "any_attachment": 12,
+          "attachments_in_gold_sessions": 24,
+          "required_found": 23,
+          "any_required": 11,
+          "all_required": 9,
+          "all_gold_sessions": 10,
+          "required_image": 14,
+          "required_audio": 5,
+          "required_video": 4,
+          "mean_required_recall": 0.8333333333333334,
+          "gold_session_share": 0.7272727272727273,
+          "required_share": 0.696969696969697,
+          "attachment_recall": 0.8846153846153846
+        },
+        "changes": {
+          "added_required": 23,
+          "lost_required": 0,
+          "lost_gold_sessions": 1,
+          "displaced_chunks": 33,
+          "any_required_improved_questions": 11,
+          "any_required_regressed_questions": 0,
+          "all_required_improved_questions": 9,
+          "all_required_regressed_questions": 0,
+          "all_gold_sessions_improved_questions": 0,
+          "all_gold_sessions_regressed_questions": 0,
+          "required_found_improved_questions": 11,
+          "required_found_regressed_questions": 0
+        }
+      }
+    },
+    "unanswerable": {
+      "questions": 2,
+      "evidence": {
+        "search": {
+          "chunks": 10,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "unbound": {
+          "chunks": 17,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "bound": {
+          "chunks": 20,
+          "media_windows": 5,
+          "direct_media_windows": 5,
+          "attachments": 3,
+          "any_attachment": 2
+        },
+        "changes": {
+          "added_required": 0,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 2
+        }
+      },
+      "document": {
+        "search": {
+          "chunks": 10,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "unbound": {
+          "chunks": 20,
+          "media_windows": 0,
+          "direct_media_windows": 0,
+          "attachments": 0,
+          "any_attachment": 0
+        },
+        "bound": {
+          "chunks": 20,
+          "media_windows": 4,
+          "direct_media_windows": 4,
+          "attachments": 4,
+          "any_attachment": 2
+        },
+        "changes": {
+          "added_required": 0,
+          "lost_required": 0,
+          "lost_gold_sessions": 0,
+          "displaced_chunks": 4
+        }
+      }
+    }
+  }
+}

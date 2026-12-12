@@ -163,6 +163,10 @@ async function api(path, options = {}, raw = false) {
   }
   const res = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
   if (!res.ok) {
+    if (reviewItems.size && (res.status === 401 || res.status === 403)) {
+      clearReview();
+      notify(t('授权已变化，已清空所选证据。', 'Access changed. Selection cleared.'));
+    }
     const body = await res.json().catch(() => ({}));
     const detail = typeof body.detail === 'string' ? body.detail : '';
     const message =
@@ -208,6 +212,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 function navigation() {
+  updateReviewTray();
   const s = state.status;
   $('perceive').hidden = !canReview();
   $('search').classList.toggle('with-perception', canReview());
@@ -242,6 +247,7 @@ function navigation() {
         () => {
           navOpen(false);
           if (c.name === state.scope) return;
+          clearReview();
           state.scope = c.name;
           if (state.action === 'perceive' && state.related) setMedia(null);
           state.fileType = '';
@@ -265,6 +271,7 @@ function navigation() {
 }
 
 async function refresh() {
+  clearReview();
   refreshJob?.abort();
   const job = (refreshJob = new AbortController());
   try {
@@ -364,6 +371,8 @@ function connect() {
       state.scope = state.fileType = $('filter').value = $('query').value = '';
       $('firstEvent').value = $('thenEvent').value = '';
       $('eventGap').value = '60';
+      $('momentScore').value = '';
+      $('momentScore').removeAttribute('aria-invalid');
       $('groupByDocument').checked = false;
       state.status = null;
       state.collections = [];
@@ -891,12 +900,13 @@ function setMedia(file, related = null) {
   const moments = isMoments();
   $('groupControl').hidden = sequence || moments || state.action !== 'find';
   $('events').disabled = $('events').hidden = !sequence;
-  $('query').hidden = $('search').noValidate = sequence;
+  $('query').hidden = sequence;
+  $('search').noValidate = sequence || moments;
   $('attach').hidden = sequence || moments || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
-  $('momentNotice').hidden = !moments;
+  $('momentScore').disabled = $('momentNotice').hidden = !moments;
   if (moments) {
-    $('query').setAttribute('aria-describedby', 'momentNotice');
+    $('query').setAttribute('aria-describedby', 'momentAdvice');
     $('query').placeholder = t(
       '描述一个场景或连续事件，例如「先看到闪电，然后听到雷声」…',
       'Describe a moment, e.g. a flash of lightning, then thunder…',
@@ -947,6 +957,7 @@ $('mode').onchange = () => {
 $('groupByDocument').onchange = () => {
   if ($('searchView').classList.contains('active')) submit(lastResults?.filter);
 };
+$('momentScore').oninput = (e) => e.target.removeAttribute('aria-invalid');
 $('swapEvents').onclick = () => {
   const first = $('firstEvent');
   const then = $('thenEvent');
@@ -1009,6 +1020,24 @@ async function submit(filter = '') {
   }
   const sequence = isSequence() ? sequenceQuery() : null;
   const moments = isMoments();
+  const score = $('momentScore');
+  const threshold = moments && !score.disabled && score.value !== '' ? score.valueAsNumber : null;
+  if (
+    moments &&
+    !score.disabled &&
+    (!score.validity.valid || (threshold !== null && !Number.isFinite(threshold)))
+  ) {
+    home();
+    score.setAttribute('aria-invalid', 'true');
+    notify(
+      t(
+        '整句最低相似度请填 0 至 1 之间的数字，或留空。',
+        'Enter a number from 0 to 1 for minimum query similarity, or leave it blank.',
+      ),
+    );
+    score.focus();
+    return;
+  }
   if (isSequence() && !sequence) {
     home();
     return;
@@ -1032,6 +1061,7 @@ async function submit(filter = '') {
   };
   const grouped = !ask && !sequence && !moments && $('groupByDocument').checked;
   if (grouped) args.group_by = 'document';
+  if (threshold !== null) args.min_query_score = threshold;
   output.replaceChildren(
     div(
       'placeholder',
@@ -1072,7 +1102,7 @@ async function submit(filter = '') {
       result = await api(reviewing ? '/api/perceive' : '/api/search', { ...req, json: args });
     }
     if (task.signal.aborted) return;
-    lastResults = { result, ask, filter, reviewing, sequence, moments, grouped };
+    lastResults = { result, ask, filter, reviewing, sequence, moments, grouped, threshold };
     renderResults(lastResults, task);
   } catch (err) {
     if (!task.signal.aborted)
@@ -1105,7 +1135,7 @@ function eventButton(hit, previews, order, prompt, play = false) {
     ),
     icon(play ? 'play' : 'right'),
   );
-  return button;
+  return selectable(hit, button, 'pick-event');
 }
 function eventHeading(first, range) {
   return div(
@@ -1196,46 +1226,314 @@ function markedPassage(text, ranges, compact = false) {
   return node;
 }
 
-function renderResults({ result, ask, filter, reviewing, sequence, moments, grouped }, task) {
+// Multi-source review has its own draft. Ordinary searches, language changes and
+// keyboard shortcuts must never submit selected evidence to the media model.
+const reviewItems = new Map();
+const reviewButtons = new WeakMap();
+let reviewDraft = '';
+let reviewAnswer = null;
+function clearReview() {
+  if ($('batchReview') && $('modal').open) $('modal').close();
+  reviewItems.clear();
+  reviewDraft = '';
+  reviewAnswer = null;
+  updateReviewTray();
+}
+window.addEventListener('pagehide', clearReview);
+$('clearReview').onclick = clearReview;
+$('openReview').onclick = showReview;
+function reviewLabel(hit) {
+  return [hit.title, where(hit), hit.collection, hit.source !== hit.title ? hit.source : null]
+    .filter(Boolean)
+    .join(' · ');
+}
+function paintPicker(button) {
+  const hit = reviewButtons.get(button);
+  const picked = reviewItems.has(hit.id);
+  const samePage =
+    !picked &&
+    hit.modality === 'pdf' &&
+    [...reviewItems.values()].some((s) => s.document_id === hit.document_id && s.page === hit.page);
+  const full = !picked && reviewItems.size >= 6;
+  const caption = picked
+    ? t('移出核对', 'Deselect')
+    : samePage
+      ? t('本页已选', 'Page selected')
+      : full
+        ? t('最多 6 个', 'Limit of 6')
+        : t('加入核对', 'Select for review');
+  button.disabled = !canReview() || full || samePage;
+  button.title = caption + ' · ' + reviewLabel(hit);
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', picked);
+  button.replaceChildren(icon(picked || samePage ? 'check' : 'plus'), el('span', {}, caption));
+}
+function updateReviewTray() {
+  $('reviewTray').hidden = !canReview() || !reviewItems.size;
+  $('reviewCount').textContent = t('已选 ', 'Selected ') + reviewItems.size + ' / 6';
+  document.querySelectorAll('.review-picker').forEach(paintPicker);
+}
+function reviewPicker(hit, wide = false) {
+  if (!canReview() || !hit.document_id || !reviewable(hit)) return null;
+  const button = btn(
+    null,
+    '',
+    null,
+    () => {
+      if (!canReview() || button.disabled) return;
+      if (!reviewItems.delete(hit.id)) reviewItems.set(hit.id, hit);
+      reviewAnswer = null;
+      if (!reviewItems.size) clearReview();
+      else updateReviewTray();
+    },
+    'review-picker button ' + (wide ? 'outline' : 'quiet'),
+  );
+  reviewButtons.set(button, hit);
+  paintPicker(button);
+  return button;
+}
+function selectable(hit, content, css) {
+  const picker = reviewPicker(hit);
+  return picker ? div('selectable ' + css, content, picker) : content;
+}
+function accessContext(status) {
+  return JSON.stringify([
+    status.tenant,
+    status.allowed_collections,
+    status.write,
+    status.perception,
+    status.version,
+  ]);
+}
+function checkedReview(result) {
+  const citations = result?.citations;
+  if (
+    result?.grounded !== true ||
+    !Array.isArray(citations) ||
+    typeof result.answer !== 'string' ||
+    citations.some((hit) => !reviewItems.has(hit?.id))
+  )
+    return { grounded: false };
+  const cited = new Set();
+  for (const ref of result.answer.matchAll(/\[(\d+)\]/g)) {
+    const hit = citations[Number(ref[1]) - 1];
+    if (!hit || ref[1].startsWith('0')) return { grounded: false };
+    cited.add(hit.id);
+  }
+  if (cited.size !== reviewItems.size) return { grounded: false };
+  return {
+    grounded: true,
+    answer: result.answer,
+    citations: citations.map((s) => reviewItems.get(s.id)),
+  };
+}
+function showReview() {
+  if (!canReview() || !reviewItems.size) return;
+  const modal = $('modal');
+  const list = el('div', {
+    class: 'review-list',
+    role: 'region',
+    tabIndex: 0,
+    'aria-label': t('已选证据', 'Selected evidence'),
+  });
+  const query = el('textarea', {
+    rows: 3,
+    maxLength: 4096,
+    value: reviewDraft,
+    'aria-describedby': 'reviewPrivacy',
+    placeholder: t(
+      '这些资料的共同点和差异是什么？',
+      'What do these sources have in common? How do they differ?',
+    ),
+  });
+  const warning = el('p', { id: 'reviewPrivacy', role: 'note' }, $('mediaNotice').textContent.trim());
+  const error = el('div', { class: 'danger', role: 'alert' });
+  const response = el('div', { 'aria-live': 'polite', class: 'review-answer' });
+  const reset = t('清空', 'Clear all');
+  const sendLabel = () => t('发送并核对', 'Send for review') + ' (' + reviewItems.size + ')';
+  const send = btn(null, sendLabel(), null, submitReview, 'button primary');
+  send.setAttribute('aria-describedby', 'reviewPrivacy');
+  const clear = btn(reset, reset, null, clearReview);
+  const body = div(
+    'modal-body',
+    small(
+      t(
+        '选择 2–6 个媒体片段或文档页。回答须逐一引用所选证据。',
+        'Choose 2–6 media segments or pages. The answer must cite every selection.',
+      ),
+    ),
+    list,
+    label(t('核对问题', 'Question'), query),
+    warning,
+    error,
+    div('actions', clear, send),
+    response,
+  );
+  body.id = 'batchReview';
+  const controller = new AbortController();
+  modal.addEventListener('close', () => controller.abort(), { once: true });
+  function open(hit) {
+    modal.close();
+    details(hit);
+  }
+  function draw() {
+    list.replaceChildren();
+    send.title = sendLabel();
+    send.setAttribute('aria-label', send.title);
+    send.replaceChildren(icon('review'), send.title);
+    for (const hit of reviewItems.values()) {
+      const title = reviewLabel(hit);
+      const show = btn(null, t('查看 ', 'View ') + title, null, () => open(hit), 'related');
+      const citation = reviewAnswer?.citations?.findIndex((c) => c.id === hit.id);
+      show.append(
+        badge(hit),
+        div(
+          'file-info',
+          el(
+            'b',
+            { class: 'truncate' },
+            (citation >= 0 ? '[' + (citation + 1) + '] ' : '') + hit.title,
+          ),
+          small(
+            [where(hit), hit.collection, hit.source !== hit.title ? hit.source : null]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+        ),
+        icon('right'),
+      );
+      const remove = btn(
+        null,
+        t('移除 ', 'Remove ') + title,
+        'close',
+        () => {
+          reviewItems.delete(hit.id);
+          reviewAnswer = null;
+          if (!reviewItems.size) return clearReview();
+          updateReviewTray();
+          draw();
+          list.querySelector('button').focus();
+        },
+        'icon',
+      );
+      list.append(div('linked', show, remove));
+    }
+    send.disabled = reviewItems.size < 2 || !query.value.trim();
+    response.replaceChildren();
+    if (reviewAnswer)
+      response.append(
+        answerCard(
+          reviewAnswer.grounded
+            ? reviewAnswer
+            : {
+                grounded: false,
+                citations: [],
+                answer: t(
+                  '未能逐一核实所选证据，无法给出联合结论。',
+                  'Not every selection could be verified. No joint conclusion is available.',
+                ),
+              },
+          true,
+          open,
+        ),
+      );
+  }
+  query.oninput = () => {
+    reviewDraft = query.value;
+    error.textContent = '';
+    if (reviewAnswer) {
+      reviewAnswer = null;
+      draw();
+    }
+    send.disabled = reviewItems.size < 2 || !reviewDraft.trim();
+  };
+  async function submitReview() {
+    const ids = [...reviewItems.keys()];
+    const question = query.value.trim();
+    if (send.disabled || !canReview() || !question || ids.length < 2 || ids.length > 6) return;
+    const { signal } = controller;
+    const auth = accessContext(state.status);
+    const scope = state.scope;
+    if (reviewAnswer) {
+      reviewAnswer = null;
+      draw();
+    }
+    const busy = [...body.querySelectorAll('button,textarea')];
+    busy.forEach((node) => (node.disabled = true));
+    send.textContent = t('正在核对…', 'Reviewing…');
+    error.textContent = '';
+    try {
+      const current = await api('/api/status', { signal });
+      if (signal.aborted || !modal.open || !body.isConnected) return;
+      if (
+        !canReview() ||
+        accessContext(current) !== auth ||
+        scope !== state.scope ||
+        ids.some((id) => !reviewItems.has(id))
+      ) {
+        clearReview();
+        notify(
+          t('服务或授权已变化，已清空所选证据。', 'Access or service changed. Selection cleared.'),
+        );
+        refresh();
+        return;
+      }
+      const result = await api('/api/perceive', {
+        method: 'POST',
+        signal,
+        json: { query: question, evidence_ids: ids },
+      });
+      if (signal.aborted || !modal.open || !body.isConnected) return;
+      reviewAnswer = checkedReview(result);
+      draw();
+      response.scrollIntoView({ block: 'nearest' });
+    } catch (err) {
+      if (!signal.aborted) error.textContent = errorText(err);
+    } finally {
+      busy.forEach((node) => (node.disabled = false));
+      send.replaceChildren(icon('review'), sendLabel());
+    }
+  }
+  draw();
+  showModal(t('联合核对', 'Review together'), body);
+}
+
+function answerCard(result, reviewing, open) {
+  const text = el('p');
+  for (const part of (result.answer || '').split(/(\[\d+\])/g)) {
+    const ref = part.match(/^\[([1-9]\d*)\]$/);
+    const index = ref ? Number(ref[1]) - 1 : -1;
+    const hit = result.citations[index];
+    text.append(
+      hit
+        ? btn(part, t('查看引用 ', 'View citation ') + part, null, () => open(hit, index), 'cite')
+        : part,
+    );
+  }
+  return div(
+    'answer',
+    el(
+      'h2',
+      {},
+      icon(reviewing ? 'review' : 'sparks'),
+      result.grounded
+        ? reviewing
+          ? t('原始证据解读', 'Media review')
+          : t('根据资料回答', 'Answer from your files')
+        : t('没有足够的证据', 'Insufficient evidence'),
+    ),
+    text,
+  );
+}
+function renderResults(
+  { result, ask, filter, reviewing, sequence, moments, grouped, threshold },
+  task,
+) {
   const output = $('output');
   const hits = ask ? result.citations : result;
   const ranges = ask ? verifiedRanges(hits, result.supports) : [];
   output.replaceChildren();
-  if (ask) {
-    const text = el('p');
-    for (const part of (result.answer || '').split(/(\[\d+\])/g)) {
-      const ref = part.match(/^\[([1-9]\d*)\]$/);
-      const index = ref ? Number(ref[1]) - 1 : -1;
-      const hit = hits[index];
-      text.append(
-        hit
-          ? btn(
-              part,
-              t('查看引用 ', 'View citation ') + part,
-              null,
-              () => details(hit, true, ranges[index]),
-              'cite',
-            )
-          : part,
-      );
-    }
-    output.append(
-      div(
-        'answer',
-        el(
-          'h2',
-          {},
-          icon(reviewing ? 'review' : 'sparks'),
-          result.grounded
-            ? reviewing
-              ? t('原始证据解读', 'Media review')
-              : t('根据资料回答', 'Answer from your files')
-            : t('没有足够的证据', 'Insufficient evidence'),
-        ),
-        text,
-      ),
-    );
-  }
+  if (ask) output.append(answerCard(result, reviewing, (hit, i) => details(hit, true, ranges[i])));
   const title = moments
     ? t('相似时段', 'Similar moments')
     : sequence
@@ -1275,10 +1573,15 @@ function renderResults({ result, ask, filter, reviewing, sequence, moments, grou
           ),
           small(
             moments
-              ? t(
-                  '试试更简短的描述，或选择含有音视频的知识库。',
-                  'Try a shorter description or choose a collection with audio or video.',
-                )
+              ? threshold > 0
+                ? t(
+                    '试试降低或清空整句最低相似度，或调整描述。',
+                    'Try lowering or clearing the minimum query similarity, or change your description.',
+                  )
+                : t(
+                    '试试更简短的描述，或选择含有音视频的知识库。',
+                    'Try a shorter description or choose a collection with audio or video.',
+                  )
               : sequence
                 ? t(
                     '试试放宽最大间隔，或调整事件描述。',
@@ -1357,7 +1660,7 @@ function renderResults({ result, ask, filter, reviewing, sequence, moments, grou
       previews.observe(img);
     }
     b.append(icon('right'));
-    output.append(b);
+    output.append(selectable(hit, b, 'pick-result'));
   });
 }
 
@@ -1881,7 +2184,7 @@ function browseSegments(doc, body, task) {
           el('span', { class: 'truncate' }, hit.text || names[typeOf(hit)]),
           icon('right'),
         );
-        list.append(b);
+        list.append(selectable(hit, b, 'pick-segment'));
         offset++;
       }
       more.hidden = !rows.length || offset >= doc.segments;
@@ -2112,7 +2415,16 @@ async function details(record, evidence = true, ranges = [], play = false) {
           'button primary',
         )
       : null;
-  body.append(div('actions start', followUp, downloadButton, copy, evidence ? similar : null));
+  body.append(
+    div(
+      'actions start',
+      followUp,
+      evidence ? reviewPicker(doc, true) : null,
+      downloadButton,
+      copy,
+      evidence ? similar : null,
+    ),
+  );
   if (!evidence) browseSegments(doc, body, task);
   const box = div('related-box');
   body.append(box);

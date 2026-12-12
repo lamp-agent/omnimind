@@ -172,6 +172,12 @@ class Question(BaseModel):
 
 
 class Review(Question):
+    choices: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
+        default=None, min_length=2, max_length=16
+    )
+    evidence_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(
+        default=None, min_length=2, max_length=6
+    )
     evidence_id: str | None = Field(default=None, min_length=1, max_length=128)
     limit: int = Field(default=4, ge=1, le=6)
 
@@ -287,6 +293,9 @@ class SequenceQuery(BaseModel):
 
 class MomentRequest(Question):
     limit: Limit = 5
+    min_query_score: float | None = Field(
+        default=None, ge=0, le=1, strict=True, allow_inf_nan=False
+    )
     max_gap: float = Field(default=3, ge=0, le=21600, allow_inf_nan=False)
     as_of: str | None = Field(default=None, max_length=64)
 
@@ -570,7 +579,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
 
     @api.post("/perceive", response_model=Answer)
     def perceive(who: Who, body: Review):
-        """Revisit evidence using a configured vision or audio model. Optionally pin one ID."""
+        """Review retrieved media, a single pin, or two to six explicitly selected segments."""
         return kb.perceive(who, **body.model_dump())
 
     @api.post("/perceive/media", response_model=Answer)
@@ -581,9 +590,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         collection: Annotated[str | None, Form(min_length=1, max_length=80)] = None,
         limit: Annotated[int, Form(ge=1, le=6)] = 4,
         evidence_id: Annotated[str | None, Form(include_in_schema=False)] = None,
+        evidence_ids: Annotated[str | None, Form(include_in_schema=False)] = None,
+        choices: Annotated[str | None, Form(include_in_schema=False)] = None,
     ):
         """Find similar sources using an upload and answer from those indexed sources."""
-        if evidence_id is not None:
+        if evidence_id is not None or evidence_ids is not None or choices is not None:
             raise HTTPException(422, "To select evidence by ID, send JSON to /api/perceive")
         with _stage(file, max_bytes) as (path, _label):
             return kb.perceive(who, query, collection=collection, limit=limit, media=path)

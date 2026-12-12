@@ -81,7 +81,12 @@ to one audio or video revision. At most two intervening windows and a gap of
 `max_gap` seconds (default 3) are allowed per step. Inspect `segments` for
 evidence IDs and play each time range. The outer interval includes the gaps.
 Search can return a similar moment even if the requested event never happened.
-See the [video evaluation](moment.md) for measured false positives.
+For a library with labeled near misses, [calibrate a threshold](moment-calibration.md).
+Set `min_query_score` in JSON or add `--min-query-score` to the CLI. Values
+range from 0 to 1. A full description with no dense match reaching the
+threshold yields an empty list. The gate leaves the original ranking intact
+when it passes. Omit the field to avoid the extra full-description search on
+multi-event queries. See the [video evaluation](moment.md) for false positives.
 
 ## Ordered audio and video events
 
@@ -116,7 +121,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
 | `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed. Optional `group_by` is `evidence` (default) or `document` |
-| `POST /search/moments` | Free-text `query`, optional `collection`, `limit`, `max_gap` (default 3 seconds) and `as_of`. Returns a time range with one to four contributing `segments` |
+| `POST /search/moments` | Free-text `query`, optional `collection`, `limit`, `max_gap` (default 3 seconds), `min_query_score` and `as_of`. Returns a time range with one to four contributing `segments` |
 | `POST /search/sequence` | Two text events `first` and `then`, optional `collection`, `as_of`, `limit` and `max_gap` seconds. One ordered pair of evidence windows per source revision. |
 | `POST /search/media` | Multipart `file` and optional `query`. Supports the same filters, with comma-separated modalities |
 | `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
@@ -124,7 +129,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /evidence/{id}/related` | Direct attachments first, then neighboring segments and shared entities. Optional `?limit=` |
 | `PUT /bindings/{text_id}/{media_id}` | [Bind a text range](bindings.md) to a media segment. Write permission required. Body contains Unicode code-point offsets `start` and `end` |
 | `DELETE /bindings/{text_id}/{media_id}` | Remove the binding. Write permission required. Returns `removed` |
-| `POST /perceive` | [Model review](perception.md) of selected original media. Required `query`, optional `evidence_id`, `collection` and `limit` (1–6) |
+| `POST /perceive` | [Model review](perception.md) of selected original media. Required `query`. For one pin send `evidence_id`. To compare 2–6 exact records send `evidence_ids` instead, with optional [response labels](perception.md#return-a-label-for-a-business-workflow) in `choices`. Optional `collection` filters all inputs. The optional `limit` (1–6) controls search only |
 | `POST /perceive/media` | Multipart `query`, `file`, optional `collection` and `limit` (1–6). Answer from similar indexed media. |
 | `POST /answer` | Text `query`, optional `collection` and `limit`. Returns `answer`, `grounded`, `citations` and [source ranges](answers.md) in `supports` |
 

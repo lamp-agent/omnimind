@@ -102,21 +102,39 @@ def align(lists, limit, max_gap):
     return found
 
 
-def search(kb, who, query, collection, limit, max_gap, as_of):
+def search(kb, who, query, collection, limit, max_gap, as_of, min_query_score=None):
     query = query.strip()
     if not 1 <= len(query) <= 4096 or not 1 <= limit <= 100 or not 0 <= max_gap <= 21600:
         raise ValueError("Expected 1..4096 characters, limit 1..100 and max_gap 0..21600 seconds")
-    events = split_events(query)
-    hits = [
-        kb.search(
+    if min_query_score is not None and (
+        isinstance(min_query_score, bool)
+        or not isinstance(min_query_score, (float, int))
+        or not 0 <= min_query_score <= 1
+    ):
+        raise ValueError("min_query_score must be a number from 0 to 1")
+
+    def retrieve(text, count):
+        return kb.search(
             who,
             text,
             collection=collection,
             modalities=["audio", "video"],
             mode="dense",
-            limit=100 if len(events) > 1 else limit,
+            limit=count,
             as_of=as_of,
         )
-        for text in events
-    ]
+
+    events = split_events(query)
+    # The calibrated quantity is the best full-query match. Querying the
+    # individual events alone can hide an unsupported part of the description.
+    if len(events) == 1:
+        hits = [retrieve(query, limit)]
+        if min_query_score and (not hits[0] or hits[0][0]["score"] < min_query_score):
+            return []
+    else:
+        if min_query_score:
+            whole = retrieve(query, 1)
+            if not whole or whole[0]["score"] < min_query_score:
+                return []
+        hits = [retrieve(text, 100) for text in events]
     return align(hits, limit, max_gap)

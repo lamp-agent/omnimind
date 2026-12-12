@@ -209,6 +209,15 @@
       </header>
 
       <section class="stage" id="stage">
+        <div id="reviewTray" hidden>
+          <span id="reviewCount" role="status"></span>
+          <button class="button quiet" id="clearReview" type="button">
+            <span data-en="Clear">清空</span>
+          </button>
+          <button class="button primary" id="openReview" type="button" data-icon="review">
+            <span data-en="Review together">联合核对</span>
+          </button>
+        </div>
         <div id="searchView">
           <div class="intro">
             <div class="signal"><img src="/static/logo.svg" width="60" height="60" alt="" /></div>
@@ -305,12 +314,34 @@
                 data-en-title="Submit (Enter)"
               ></button>
             </div>
-            <p id="momentNotice" role="note" hidden>
+            <div id="momentNotice" hidden>
               <span
+                id="momentAdvice"
+                role="note"
                 data-en="These are similar moments. Check the original recording to verify each match."
                 >检索返回相似时段，请回看原片核实。</span
               >
-            </p>
+              <label>
+                <span data-en="Minimum query similarity">整句最低相似度</span>
+                <input
+                  id="momentScore"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  max="1"
+                  step="any"
+                  placeholder="0–1"
+                  autocomplete="off"
+                  aria-describedby="momentHint"
+                  disabled
+                />
+              </label>
+              <span
+                id="momentHint"
+                data-en="Leave blank to disable. Calibrate with your own files. If the best score for the full query falls below this value, no moments are returned."
+                >留空不限。请用自己的资料校准。整句最高相似度低于此值时，本次检索不返回任何时段。</span
+              >
+            </div>
             <p id="mediaNotice" role="note" hidden>
               <span
                 data-en="Submitting may send your question and original evidence (pages, images, video frames or audio clips) to the configured model."

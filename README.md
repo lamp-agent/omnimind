@@ -42,9 +42,10 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 
 ## Working with evidence
 
-- For one description spanning cuts, try `omnimind moments "first red, then blue, then green"`. Each [candidate interval](docs/server.md) links to its contributing segments. Replay the clip to confirm the event.
+- For one description spanning cuts, try `omnimind moments "first red, then blue, then green"`. Each [candidate interval](docs/server.md) links to its contributing segments. Replay the clip to confirm the event. If near misses are costly, [calibrate a minimum full-query score](docs/moment-calibration.md).
 - For a broader set of sources, run `omnimind search "Tide" --group-by document`. This limits each source to one passage. The default keeps individual passages.
 - [Link a sentence to an original image, recording or video segment](docs/bindings.md) from the workspace. The reader can follow that connection in either direction and highlight exact quotations.
+- [Compare two to six originals](docs/perception.md#compare-specific-originals) with an explicitly configured reviewer. The response must cite every selected item. Only send media that the model service is authorized to receive.
 - Connect Codex, Claude and OpenClaw to one backend via [eight read-only MCP tools](docs/mcp.md). Business agents can call [four LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
 
 ## Modes and boundaries
@@ -71,9 +72,10 @@ This is a single-node research system. Raw originals and derived data live on di
 | [Sound order](docs/audio-sequence.md), 100 bilingual searches with reversed distractors | CLAP with translation ranked the right file first 99 times. **88/100** also covered at least half of each intended event with its corresponding evidence window. | Controlled compositions of ESC-50 sounds with 11 seconds of silence between them. |
 | [Flickr8k](docs/vision.md), 1,000 test photos and 5,000 captions | Gemma R@1 **81.76%** text to image, **89.90%** image to text | CLIP ViT-B/32 scored 55.24% and 71.40%. Both models passed database replay on all 6,000 top-10 lists with the same per-model batch vectors. |
 | [PE-Video](docs/video.md), 32 human-reviewed captions | Gemma found **31/32** videos first and all 32 within five results | Small fixed prefix of silent clips, without timing labels. |
-| [MomentBench subset](docs/moment.md), 16 videos with sound | Ordered retrieval raised first-place localization hits from 49 to **72/133** and top-five hits from 85 to **108/133** | Temporal IoU ≥ 0.5. All 24 no-answer queries also returned candidates. The public portion informed development. |
+| [Comparing two selected images](docs/compare-images.md), synthetic size probes | A local model using explicit choices cited both images 24/24 times and picked the correct label **12/24** times | Only 3/12 pairs were correct in both orders. Checks comparison and formatting on supplied evidence. |
+| [MomentBench subset](docs/moment.md), 16 videos with sound | Ordered retrieval raised first-place localization hits from 49 to **72/133** and top-five hits from 85 to **108/133** | Temporal IoU ≥ 0.5. All 24 no-answer queries also returned candidates by default. The public portion informed development. |
 | [Document grouping](docs/mosaic-coverage.md), MOSAIC text | Of 760 answerable questions, the first five results contained all required sessions for **723** with grouping and 619 without it | Broader session coverage can cost detail. The number of caption queries with a literal match in the first five snippets fell from 287 to 191. |
-| [Original attachments](docs/mosaic-links.md), 28 pilot questions | Explicit links exposed **43/53** required files at fixed budget, up from zero | Measures access to evidence. All four unanswerable questions also returned attachments. |
+| [Original attachments](docs/mosaic-links.md), 895 MOSAIC questions | Explicit links exposed **1,294/1,539** required files (84.08%) at fixed budget, up from zero without links. All required files surfaced for 542 of 760 answerable questions. | Measures access to evidence. Attachments surfaced for 132 of 135 unanswerable questions. |
 | [Short answers with exact locations](docs/grounded-qa.md), 350 separate Natural Questions items | Two readers agreed on the correct answer and location in **16/175** positives and refused **161/175** nulls | Overall 50.57% with a 95% interval of 47.71–53.43%. Always refusing scores 50% here. [Quote mode](docs/quote-reader.md) remains experimental. |
 | [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
 

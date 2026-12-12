@@ -112,6 +112,8 @@ class Remote:
         # Older bridges reject unknown fields, even an explicit default.
         if name == "kb_search" and arguments.get("group_by") == "evidence":
             del arguments["group_by"]
+        if name == "kb_search_moments" and arguments.get("min_query_score") is None:
+            arguments.pop("min_query_score", None)
         payload = {
             "tenant": who.tenant,
             "collections": sorted(who.collections),

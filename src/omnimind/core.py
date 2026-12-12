@@ -249,12 +249,13 @@ class KnowledgeBase(Catalog):
         collection: str | None = None,
         limit: int = 5,
         max_gap: float = 3,
+        min_query_score: float | None = None,
         as_of: str | None = None,
     ) -> list[dict]:
         """Locate a single event or short sequence, retaining each contributing segment."""
         from .moments import search
 
-        return search(self, who, query, collection, limit, max_gap, as_of)
+        return search(self, who, query, collection, limit, max_gap, as_of, min_query_score)
 
     def sequence(
         self,
@@ -279,6 +280,8 @@ class KnowledgeBase(Catalog):
         limit: int = 4,
         media: Path | None = None,
         evidence_id: str | None = None,
+        evidence_ids: list[str] | None = None,
+        choices: list[str] | None = None,
     ) -> dict:
         """Re-open authorized media before answering with a configured multimodal model."""
         from .perception import perceive
@@ -291,6 +294,8 @@ class KnowledgeBase(Catalog):
             limit=limit,
             media=media,
             evidence_id=evidence_id,
+            evidence_ids=evidence_ids,
+            choices=choices,
         )
 
     def answer(

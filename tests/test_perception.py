@@ -402,3 +402,260 @@ async def test_api_verifies_grant_before_media_review(kb, tmp_path, peer, monkey
         grant("other")
         assert (await web.post("/api/perceive", json=query)).status_code == 404
         assert len(peer.requests) == 2
+
+
+def test_selected_media_cover_every_source_in_order(kb, tmp_path, peer, monkeypatch):
+    from typer.testing import CliRunner
+
+    from omnimind import cli
+
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_JSON_SCHEMA", "1")
+    blue = _image(kb, tmp_path)
+    red = _image(kb, tmp_path, "red")
+    # Same filename, different revisions. Model claims may cite in reverse order.
+    peer.content = {"claims": [{"text": "Two different colors.", "refs": ["m2", "m1"]}]}
+    result = kb.perceive(WHO, "Compare.", evidence_ids=[blue, red])
+    assert result["grounded"] and result["answer"] == "Two different colors. [1][2]"
+    assert [c["id"] for c in result["citations"]] == [red, blue]
+    parts = _parts(peer)
+    assert [p[0]["group"] for p in parts] == [1, 2]
+    assert _jpeg(parts[0][1]).getpixel((0, 0))[2] > 240
+    assert _jpeg(parts[1][1]).getpixel((0, 0))[0] > 240
+    payload = peer.requests[0][2]
+    assert payload["response_format"]["json_schema"]["strict"]
+    assert all(
+        key not in json.dumps(payload)
+        for key in [blue, red, "sensitive-filename", "private caption"]
+    )
+    peer.requests.clear()
+    monkeypatch.setattr(cli, "_kb", lambda: kb)
+    monkeypatch.setattr(cli, "_who", lambda: WHO)
+    response = CliRunner().invoke(
+        cli.app, ["perceive", "Compare.", "--compare", blue, "--compare", red]
+    )
+    assert response.exit_code == 0, response.output
+    assert json.loads(response.output) == result
+    assert len(_parts(peer)) == 2
+    # Only one reference, even if repeated, is insufficient for a comparison.
+    peer.content = {"claims": [{"text": "Only one.", "refs": ["m1", "m1"]}]}
+    rejected = kb.perceive(WHO, "Compare.", evidence_ids=[blue, red])
+    assert not rejected["grounded"] and not rejected["citations"]
+
+
+def test_incomplete_comparison_never_posts(kb, tmp_path, peer, monkeypatch):
+    blue = _image(kb, tmp_path)
+    hidden = _image(kb, tmp_path, "red", Principal("another", WHO.collections, True))
+    with pytest.raises(KeyError):
+        kb.perceive(WHO, "Compare", evidence_ids=[blue, hidden])
+    both = Principal("demo", frozenset({"events", "else"}), True)
+    elsewhere = _image(kb, tmp_path, "green", both, "else")
+    with pytest.raises(KeyError):
+        kb.perceive(both, "Compare", evidence_ids=[blue, elsewhere], collection="events")
+    text = tmp_path / "note.txt"
+    text.write_text("Private", encoding="utf8")
+    doc = kb.ingest(WHO, text, "events")
+    note = kb.segments(WHO, doc["id"])[0]["id"]
+    assert not kb.perceive(WHO, "Compare", evidence_ids=[blue, note])["grounded"]
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_INPUTS", "audio")
+    assert not kb.perceive(both, "Compare", evidence_ids=[blue, elsewhere])["grounded"]
+    for ids in [
+        "abc",
+        [],
+        [blue],
+        [blue, blue],
+        [blue, " "],
+        [blue, []],
+        [blue, "x" * 129],
+        list("abcdefg"),
+    ]:
+        with pytest.raises(ValueError):
+            kb.perceive(WHO, "Compare", evidence_ids=ids)
+    for other in ({"evidence_id": blue}, {"media": text}):
+        with pytest.raises(ValueError):
+            kb.perceive(WHO, "Compare", evidence_ids=[blue, note], **other)
+    assert not peer.requests
+
+
+@pytest.mark.asyncio
+async def test_comparison_http_all_or_nothing(kb, tmp_path, peer, monkeypatch):
+    import httpx
+
+    from omnimind.server import create_app
+
+    monkeypatch.setenv("OMNIMIND_TENANT", WHO.tenant)
+    blue = _image(kb, tmp_path)
+    green = _image(kb, tmp_path, "green")
+    body = {"query": "Compare both.", "evidence_ids": [blue, green]}
+    peer.content = {
+        "claims": [{"text": "First.", "refs": ["m1"]}, {"text": "Second.", "refs": ["m2"]}]
+    }
+    transport = httpx.ASGITransport(app=create_app(kb), client=("127.0.0.1", 5021))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8765/api/") as api:
+        r = await api.post("perceive", json=body)
+        assert r.status_code == 200 and r.json()["answer"] == "First. [1]\nSecond. [2]"
+        assert [c["id"] for c in r.json()["citations"]] == [blue, green]
+        assert "response_format" not in peer.requests[0][2]
+        peer.content = {
+            "status": "observed",
+            "label": "不同",
+            "observations": [
+                {"ref": "m1", "value": "blue"},
+                {"ref": "m2", "value": "green"},
+            ],
+        }
+        constrained = await api.post("perceive", json=body | {"choices": ["相同", "不同"]})
+        assert constrained.status_code == 200
+        assert constrained.json()["answer"] == "不同 [1][2]"
+        for changes in (
+            {"evidence_ids": [blue]},
+            {"evidence_id": green},
+            {"evidence_ids": [green, green]},
+        ):
+            assert (await api.post("perceive", json=body | changes)).status_code == 422
+        assert (
+            await api.post("perceive", json=body | {"evidence_ids": [blue, "not-here"]})
+        ).status_code == 404
+        assert (
+            await api.post(
+                "perceive/media",
+                data={"query": "Test", "evidence_ids": blue},
+                files={"file": ("example.png", b"unused", "image/png")},
+            )
+        ).status_code == 422
+    assert len(peer.requests) == 2
+
+
+def test_six_selected_image_pages_recording_and_timed_av(kb, tmp_path, peer, monkeypatch):
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_FRAMES", "1")
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_SECONDS", "1")
+    figure = _image(kb, tmp_path)
+    pages = tmp_path / "pages.pdf"
+    canvas = Canvas(str(pages), pagesize=(160, 100))
+    for color in [(0, 1, 0), (0, 0, 1)]:
+        canvas.setFillColorRGB(*color)
+        canvas.rect(0, 0, 160, 100, fill=1, stroke=0)
+        canvas.showPage()
+    canvas.save()
+    wav = tmp_path / "beep.wav"
+    with wave.open(str(wav), "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+        stream.writeframes(_tone(440, 1).tobytes())
+    movie = tmp_path / "movie.mkv"
+    _movie(movie)
+    ids = [figure]
+    for media in (pages, wav, movie):
+        doc = kb.ingest(WHO, media, "events")
+        ids.extend(s["id"] for s in kb.segments(WHO, doc["id"]))
+    assert len(ids) == 6
+    peer.content = {
+        "claims": [{"text": "Compare all six.", "refs": [f"m{i}" for i in range(1, 9)]}]
+    }
+    answer = kb.perceive(WHO, "Compare.", limit=1, evidence_ids=ids)
+    assert answer["grounded"] and [h["id"] for h in answer["citations"]] == ids
+    parts = _parts(peer)
+    assert [(label["group"], label["kind"]) for label, data in parts] == [
+        (1, "image"),
+        (2, "pdf"),
+        (3, "pdf"),
+        (4, "audio"),
+        (5, "frame"),
+        (5, "audio"),
+        (6, "frame"),
+        (6, "audio"),
+    ]
+    assert [parts[i][0]["page"] for i in (1, 2)] == [1, 2]
+    assert [parts[i][0]["start"] for i in (5, 7)] == [0, 2]
+    for idx, hz in [(3, 440), (5, 220), (7, 660)]:
+        assert np.argmax(np.abs(np.fft.rfft(_pcm(parts[idx][1])))) == hz
+    assert _jpeg(parts[4][1]).getpixel((50, 50))[0] > 240
+    assert _jpeg(parts[6][1]).getpixel((50, 50))[2] > 240
+
+
+def test_distinct_text_segments_of_one_pdf_page_cannot_fake_a_pair(kb, tmp_path, peer):
+    path = tmp_path / "one-page.pdf"
+    canvas = Canvas(str(path), pagesize=(680, 900))
+    for row in range(46):
+        canvas.drawString(
+            12,
+            850 - row * 16,
+            f"Entry {row} with distinct text but the same visible page and visual evidence.",
+        )
+    canvas.save()
+    doc = kb.ingest(WHO, path, "events")
+    parts = kb.segments(WHO, doc["id"])
+    assert len(parts) >= 2 and parts[0]["page"] == parts[1]["page"] == 1
+    with pytest.raises(ValueError, match="each PDF page"):
+        kb.perceive(WHO, "Compare", evidence_ids=[p["id"] for p in parts[:2]])
+    assert not peer.requests
+
+
+def test_comparison_label_is_local_and_complete(kb, tmp_path, peer, monkeypatch):
+    from typer.testing import CliRunner
+
+    from omnimind import cli
+
+    ids = [_image(kb, tmp_path, c) for c in ("red", "blue")]
+    choices = ["more", "less", "equal"]
+    observed = [{"ref": "m1", "value": "seen A"}, {"ref": "m2", "value": "seen B"}]
+    report = {"status": "observed", "observations": observed, "label": "equal"}
+    peer.content = report
+    monkeypatch.setattr(cli, "_kb", lambda: kb)
+    monkeypatch.setattr(cli, "_who", lambda: WHO)
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "perceive",
+            "Compare",
+            "--compare",
+            ids[0],
+            "--compare",
+            ids[1],
+            "--choice",
+            "more",
+            "--choice",
+            "less",
+            "--choice",
+            "equal",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    answer = json.loads(result.output)
+    assert answer["answer"] == "equal [1][2]"
+    assert [h["id"] for h in answer["citations"]] == ids
+    assert "seen A" not in result.output
+    _, _, payload = peer.requests[0]
+    schema = payload["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["label"]["enum"] == ["", *choices]
+    assert json.loads(payload["messages"][1]["content"][0]["text"])["choices"] == choices
+
+    for change in (
+        {"status": "unavailable"},
+        {"label": "more [1]"},
+        {"label": "unknown"},
+        {"label": ""},
+        {"observations": observed[:1]},
+        {"observations": [*observed, {"ref": "m9", "value": "extra"}]},
+        {"observations": [observed[0], {"ref": "m2", "value": "   "}]},
+        {"unknown": True},
+    ):
+        peer.content = report | change
+        rejected = kb.perceive(WHO, "Compare", evidence_ids=ids, choices=choices)
+        assert not rejected["grounded"] and not rejected["citations"]
+
+    peer.requests.clear()
+    for invalid in (
+        ["ok"],
+        ["same", "SAME"],
+        list("abcdefghijklmnopq"),
+        ["a", "b\nmore"],
+        ["foo", "[1]"],
+        ["x", " "],
+        ["ok", 1],
+        "abc",
+        ["x", "a" * 65],
+    ):
+        with pytest.raises(ValueError):
+            kb.perceive(WHO, "Compare", evidence_ids=ids, choices=invalid)
+    with pytest.raises(ValueError):
+        kb.perceive(WHO, "Compare", evidence_id=ids[0], choices=choices)
+    assert not peer.requests

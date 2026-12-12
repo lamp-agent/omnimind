@@ -172,13 +172,22 @@ def moments(
     query: str,
     collection: Library = None,
     max_gap: float = 3,
+    min_query_score: Annotated[float | None, typer.Option(min=0, max=1)] = None,
     limit: Count = 5,
     as_of: str | None = None,
 ):
     """Search audio and video for a short sequence described in one sentence."""
     who = _who()
     output(
-        _kb().moments(who, query, collection=collection, max_gap=max_gap, limit=limit, as_of=as_of)
+        _kb().moments(
+            who,
+            query,
+            collection=collection,
+            max_gap=max_gap,
+            min_query_score=min_query_score,
+            limit=limit,
+            as_of=as_of,
+        )
     )
 
 
@@ -213,13 +222,27 @@ def perceive(
     collection: Library = None,
     media: Path | None = None,
     evidence_id: str | None = None,
+    choice: Annotated[
+        list[str] | None, typer.Option("--choice", help="Repeat for each allowed comparison label.")
+    ] = None,
+    compare: Annotated[
+        list[str] | None,
+        typer.Option("--compare", help="Repeat for 2 to 6 exact media evidence IDs."),
+    ] = None,
     limit: int = 4,
 ):
     """Ask a configured multimodal model about authorized original evidence."""
     who = _who()
     output(
         _kb().perceive(
-            who, query, collection=collection, media=media, evidence_id=evidence_id, limit=limit
+            who,
+            query,
+            collection=collection,
+            media=media,
+            evidence_id=evidence_id,
+            evidence_ids=compare or None,
+            choices=choice or None,
+            limit=limit,
         )
     )
 

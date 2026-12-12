@@ -18,6 +18,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from PIL import Image
+from pydantic import ValidationError
 
 from omnimind.config import Access
 from omnimind.mcp_remote import Remote, _endpoint
@@ -135,6 +136,10 @@ def test_search_grouping_preserves_legacy_arguments(monkeypatch, options):
     _invoke(kb, scope, args)
     kb.search.assert_called_once_with(scope, "red", **expected)
 
+    assert _bridge_arguments(monkeypatch, scope, "kb_search", args) == {"query": "red", **expected}
+
+
+def _bridge_arguments(monkeypatch, scope, name, args):
     monkeypatch.setenv("OMNIMIND_MCP_TOKEN", "test-only")
     remote = Remote("https://kb.example")
     try:
@@ -142,11 +147,46 @@ def test_search_grouping_preserves_legacy_arguments(monkeypatch, options):
             response = stream.return_value.__enter__.return_value
             response.status_code = 200
             response.headers = {}
-            response.iter_raw.return_value = [b'{"result":{"hits":[]},"blocks":[]}']
-            remote.invoke(scope, "kb_search", args)
-            assert stream.call_args.kwargs["json"]["arguments"] == {"query": "red", **expected}
+            response.iter_raw.return_value = [b'{"result":{},"blocks":[]}']
+            remote.invoke(scope, name, args)
+            return stream.call_args.kwargs["json"]["arguments"]
     finally:
         remote.close()
+
+
+@pytest.mark.parametrize(
+    "value", [float("nan"), float("inf"), -float("inf"), True, False, "0.5", -0.01, 1.01]
+)
+def test_moment_threshold_requires_finite_number(value):
+    with pytest.raises(ValidationError):
+        _Moments(query="blue", min_query_score=value)
+
+
+@pytest.mark.parametrize(
+    "options", [{}, {"min_query_score": None}, {"min_query_score": 0}, {"min_query_score": 1.0}]
+)
+def test_moment_threshold_preserves_legacy_arguments(monkeypatch, options):
+    args = _Moments(query="red then blue", **options)
+    scope = Principal("team", frozenset({"manuals"}))
+    expected = {"collection": None, "limit": 3, "max_gap": 3}
+    if options.get("min_query_score") is not None:
+        expected.update(options)
+    kb = Mock()
+    # Only the core has the complete query score. The adapter must retain this low-scoring path.
+    kb.moments.return_value = [
+        {
+            "document_id": "film",
+            "start": 0,
+            "end": 1,
+            "score": 0.1,
+            "segments": [{"id": "a", "title": "Film"}],
+        }
+    ]
+    _, result = _invoke(kb, scope, args)
+    kb.moments.assert_called_once_with(scope, args.query, **expected)
+    assert result["moments"][0]["score"] == 0.1
+    payload = _bridge_arguments(monkeypatch, scope, "kb_search_moments", args)
+    assert payload == {"query": args.query, **expected}
 
 
 def test_moments_bounds_and_projection():
@@ -407,7 +447,14 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
         assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
         assert schemas["kb_search"]["group_by"]["default"] == "evidence"
-        assert set(schemas["kb_search_moments"]) == {"query", "collection", "limit", "max_gap"}
+        assert set(schemas["kb_search_moments"]) == {
+            "query",
+            "collection",
+            "limit",
+            "max_gap",
+            "min_query_score",
+        }
+        assert schemas["kb_search_moments"]["min_query_score"]["default"] is None
 
         async def request(name, **kwargs):
             result = await client.call_tool(name, kwargs)
@@ -543,7 +590,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert scoped.structuredContent == sequence.structuredContent
         reversed_events = await request("kb_search_sequence", first="blue", then="red")
         assert reversed_events.structuredContent == {"pairs": []}
-        await _check_moments(client, request, pair)
+        await _check_moments(client, request, pair, home)
         for invalid in (
             {"collection": "private"},
             {"tenant": "elsewhere"},
@@ -580,15 +627,28 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert "北站" not in denied.content[0].text
 
 
-async def _check_moments(client, request, pair):
+async def _check_moments(client, request, pair, home):
+    from omnimind.core import KnowledgeBase
+
     # The same two shots exist in another collection and another tenant.
-    result = await request("kb_search_moments", query="red, then blue")
+    query = "red, then blue"
+    result = await request("kb_search_moments", query=query)
     assert "internal-path" not in result.content[0].text
     (moment,) = result.structuredContent["moments"]
     assert moment["document_id"] == pair["first"]["document_id"]
     assert (moment["start"], moment["end"]) == (pair["first"]["start"], pair["then"]["end"])
     assert moment["score"] > 0
     assert moment["segments"] == [pair["first"], pair["then"]]
+    # An exact threshold admits the original result, even for a multi-step query.
+    scope = Principal("team", frozenset({"manuals"}))
+    top = KnowledgeBase(home).search(
+        scope, query, modalities=["audio", "video"], mode="dense", limit=1
+    )[0]["score"]
+    assert 0 < top < 1
+    accepted = await request("kb_search_moments", query=query, min_query_score=top)
+    assert accepted.structuredContent == result.structuredContent
+    rejected = await request("kb_search_moments", query=query, min_query_score=top + 1e-5)
+    assert rejected.structuredContent == {"moments": []}
     for segment in moment["segments"]:
         evidence = await request("kb_evidence", evidence_id=segment["id"])
         assert evidence.structuredContent["document_id"] == moment["document_id"]
@@ -608,6 +668,10 @@ async def _check_moments(client, request, pair):
         {"as_of": "2001-01-01T00:00:00Z"},
         {"query": ""},
         {"query": "x" * 2049},
+        {"min_query_score": True},
+        {"min_query_score": "0.4"},
+        {"min_query_score": -0.1},
+        {"min_query_score": 1.1},
         {"limit": 0},
         {"limit": 6},
         {"max_gap": -1},

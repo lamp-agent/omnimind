@@ -239,6 +239,18 @@ the search to one permitted `collection`. The default `limit` is 3 (1–5).
 `max_gap` sets the allowed gap between successive matches in seconds,
 from 0 to 21,600 with a default of 3.
 
+**Optional retrieval threshold.** Leave `min_query_score` unset to keep
+the usual search behavior. Omission and `null` both leave the field out of
+requests to older bridges. To enable the threshold on a supporting server,
+pass a finite number from 0 to 1 inclusive. The knowledge base compares it
+with the highest dense similarity for the **complete query** across authorized
+audio and video in the selected scope. A lower score returns
+`{"moments":[]}` for the whole request. Equality passes. Normal ranking then
+applies to all candidates, including moments whose own scores fall below
+the threshold. For a sequence, this check can require an extra search.
+Choose a value using examples from your own library and encoder. A retrieval
+score cannot tell you the probability that an event happened.
+
 Each result in `moments` contains `document_id`, `start`, `end`, `score` and
 `segments`. The interval spans the first matching window through the last
 and may include gaps. Each segment has its own evidence `id`, original
@@ -325,6 +337,12 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 每组 `moments` 结果都包含文档编号、起止时间、相似度评分和 `segments`。
 每个片段附独立证据编号和最多 256 字的摘录。请按片段的 `id` 逐一查看原文或预览。
 相似度只用于筛选候选，不能据此断言事件确实发生。
+
+可选的 `min_query_score` 接受 0 至 1 之间的有限数值，默认不设门限。省略或传入
+`null` 时，客户端不会向旧服务发送此字段。设置后，系统比较完整查询在授权音视频中的
+最高向量相似度与门限。若最高分低于门限，整次返回 `{"moments":[]}`。等于或高于
+门限时，保留原有候选排序，不再用此门限逐条过滤片段。建议用当前编码器和资料库的
+实际样例选取门限。分值不能解释为事件发生的概率。
 
 **按先后顺序找片段。** 用 `kb_search_sequence` 传入
 `{"first":"红灯亮起","then":"蓝灯亮起","max_gap":5}`。工具只配对同一录音或视频

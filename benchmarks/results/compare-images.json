@@ -1,0 +1,117 @@
+{
+  "model": "Qwen3.5-2B-Q4_K_M",
+  "vision_projection": "mmproj-F16.gguf",
+  "synthetic": true,
+  "backend": "llama.cpp b13171",
+  "temperature": 0,
+  "reports": [
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 1,
+          "both_cited": 10,
+          "other_output": 7,
+          "pairs_correct_in_both_orders": 0,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 0,
+          "both_cited": 10,
+          "other_output": 10,
+          "pairs_correct_in_both_orders": 0,
+          "unobservable": 2,
+          "refused_unobservable": 1
+        }
+      },
+      "calls": 28,
+      "median_ms": 425.2,
+      "choice_constraint": false,
+      "probe": "count"
+    },
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 8,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 2,
+          "unobservable": 2,
+          "refused_unobservable": 1
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 9,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 3,
+          "unobservable": 2,
+          "refused_unobservable": 1
+        }
+      },
+      "calls": 28,
+      "median_ms": 768.4,
+      "choice_constraint": true,
+      "probe": "count"
+    },
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 0,
+          "both_cited": 7,
+          "other_output": 7,
+          "pairs_correct_in_both_orders": 0,
+          "unobservable": 2,
+          "refused_unobservable": 1
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 0,
+          "both_cited": 12,
+          "other_output": 12,
+          "pairs_correct_in_both_orders": 0,
+          "unobservable": 2,
+          "refused_unobservable": 1
+        }
+      },
+      "calls": 28,
+      "median_ms": 389.1,
+      "choice_constraint": false,
+      "probe": "size"
+    },
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 4,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 0,
+          "unobservable": 2,
+          "refused_unobservable": 0
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 8,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 3,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        }
+      },
+      "calls": 28,
+      "median_ms": 688.0,
+      "choice_constraint": true,
+      "probe": "size"
+    }
+  ]
+}

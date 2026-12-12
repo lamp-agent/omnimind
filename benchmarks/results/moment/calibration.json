@@ -1,0 +1,247 @@
+{
+  "method": "full-query dense peak rounded to seven decimal places",
+  "validation_scope": "raw dense only on rolling",
+  "moments_sha256": "ba6331f337892d288be04dde047ed9daaf52ff70c84e76649b7da0c9cb9ca153",
+  "primary_budget": 0.05,
+  "public": {
+    "protocol": "momentbench-0.2.5-nasa16-v1",
+    "revision": "8f84c4659ec0c7e1e78c8b40cfff4651972c395e",
+    "omnimind": "0.2.0",
+    "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+    "documents": 16,
+    "windows": 899,
+    "split": "public",
+    "results": {
+      "positive": 105,
+      "positive_sources": 12,
+      "negative": 22,
+      "negative_source_present": 12,
+      "auroc": 0.793074,
+      "auroc_source_present": 0.711111,
+      "baseline": {
+        "dense": {
+          "positive_returned": 105,
+          "hit1": 40,
+          "hit5": 72,
+          "false_positives": 22,
+          "false_positives_source_present": 12
+        },
+        "ordered": {
+          "positive_returned": 105,
+          "hit1": 60,
+          "hit5": 91,
+          "false_positives": 22,
+          "false_positives_source_present": 12
+        }
+      },
+      "calibration": [
+        {
+          "budget": 0.05,
+          "min_query_score": 0.726305,
+          "metrics": {
+            "dense": {
+              "positive_returned": 101,
+              "hit1": 39,
+              "hit5": 69,
+              "false_positives": 17,
+              "false_positives_source_present": 10
+            },
+            "ordered": {
+              "positive_returned": 101,
+              "hit1": 59,
+              "hit5": 87,
+              "false_positives": 17,
+              "false_positives_source_present": 10
+            }
+          },
+          "leave_one_source_out": {
+            "dense": {
+              "positive_returned": 101,
+              "hit1": 39,
+              "hit5": 69,
+              "false_positives": 16,
+              "false_positives_source_present": 9
+            },
+            "ordered": {
+              "positive_returned": 101,
+              "hit1": 59,
+              "hit5": 87,
+              "false_positives": 16,
+              "false_positives_source_present": 9
+            }
+          }
+        },
+        {
+          "budget": 0.1,
+          "min_query_score": 0.7507319,
+          "metrics": {
+            "dense": {
+              "positive_returned": 96,
+              "hit1": 38,
+              "hit5": 66,
+              "false_positives": 9,
+              "false_positives_source_present": 6
+            },
+            "ordered": {
+              "positive_returned": 96,
+              "hit1": 58,
+              "hit5": 84,
+              "false_positives": 9,
+              "false_positives_source_present": 6
+            }
+          },
+          "leave_one_source_out": {
+            "dense": {
+              "positive_returned": 96,
+              "hit1": 38,
+              "hit5": 66,
+              "false_positives": 9,
+              "false_positives_source_present": 6
+            },
+            "ordered": {
+              "positive_returned": 96,
+              "hit1": 58,
+              "hit5": 84,
+              "false_positives": 9,
+              "false_positives_source_present": 6
+            }
+          }
+        },
+        {
+          "budget": 0.2,
+          "min_query_score": 0.7602522,
+          "metrics": {
+            "dense": {
+              "positive_returned": 85,
+              "hit1": 36,
+              "hit5": 62,
+              "false_positives": 7,
+              "false_positives_source_present": 5
+            },
+            "ordered": {
+              "positive_returned": 85,
+              "hit1": 51,
+              "hit5": 75,
+              "false_positives": 7,
+              "false_positives_source_present": 5
+            }
+          },
+          "leave_one_source_out": {
+            "dense": {
+              "positive_returned": 85,
+              "hit1": 36,
+              "hit5": 62,
+              "false_positives": 7,
+              "false_positives_source_present": 5
+            },
+            "ordered": {
+              "positive_returned": 85,
+              "hit1": 51,
+              "hit5": 75,
+              "false_positives": 7,
+              "false_positives_source_present": 5
+            }
+          }
+        }
+      ],
+      "fixed": [
+        {
+          "min_query_score": 0.75,
+          "metrics": {
+            "dense": {
+              "positive_returned": 96,
+              "hit1": 38,
+              "hit5": 66,
+              "false_positives": 9,
+              "false_positives_source_present": 6
+            },
+            "ordered": {
+              "positive_returned": 96,
+              "hit1": 58,
+              "hit5": 84,
+              "false_positives": 9,
+              "false_positives_source_present": 6
+            }
+          }
+        }
+      ]
+    }
+  },
+  "rolling": {
+    "protocol": "momentbench-0.2.5-nasa16-v1",
+    "revision": "8f84c4659ec0c7e1e78c8b40cfff4651972c395e",
+    "omnimind": "0.2.0",
+    "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+    "documents": 16,
+    "windows": 899,
+    "split": "rolling",
+    "results": {
+      "positive": 28,
+      "positive_sources": 3,
+      "negative": 2,
+      "negative_source_present": 2,
+      "auroc": 0.75,
+      "auroc_source_present": 0.75,
+      "baseline": {
+        "dense": {
+          "positive_returned": 28,
+          "hit1": 9,
+          "hit5": 13,
+          "false_positives": 2,
+          "false_positives_source_present": 2
+        }
+      },
+      "calibration": [],
+      "fixed": [
+        {
+          "min_query_score": 0.726305,
+          "metrics": {
+            "dense": {
+              "positive_returned": 28,
+              "hit1": 9,
+              "hit5": 13,
+              "false_positives": 2,
+              "false_positives_source_present": 2
+            }
+          }
+        },
+        {
+          "min_query_score": 0.7507319,
+          "metrics": {
+            "dense": {
+              "positive_returned": 27,
+              "hit1": 9,
+              "hit5": 13,
+              "false_positives": 1,
+              "false_positives_source_present": 1
+            }
+          }
+        },
+        {
+          "min_query_score": 0.7602522,
+          "metrics": {
+            "dense": {
+              "positive_returned": 24,
+              "hit1": 8,
+              "hit5": 12,
+              "false_positives": 1,
+              "false_positives_source_present": 1
+            }
+          }
+        },
+        {
+          "min_query_score": 0.75,
+          "metrics": {
+            "dense": {
+              "positive_returned": 27,
+              "hit1": 9,
+              "hit5": 13,
+              "false_positives": 1,
+              "false_positives_source_present": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}

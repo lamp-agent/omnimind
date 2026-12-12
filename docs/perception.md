@@ -65,6 +65,66 @@ receives retrieved library evidence, never the probe as a citation. A
 [remote embedding service](embeddings.md) can separately receive query inputs
 during retrieval. Do not combine `media` with `evidence_id`.
 
+## Compare specific originals
+
+In the workspace, choose **Select for review** on a result, timed segment
+or evidence detail. Check the selected items, enter a question, then choose
+**Send for review**. Changing the service, credentials or collection clears
+the selection. These controls require a configured reviewer.
+
+Provide two to six different evidence IDs to the JSON route. The order of the
+IDs determines group order, so the question can refer to the first and second
+items. Use IDs from the catalog and inspect the selected excerpts before
+allowing the configured reviewer to see them. Older revisions can be selected
+explicitly. Two different time windows of one recording are valid.
+
+~~~json
+{"query":"How does the sign change between the two images?","evidence_ids":["first-id","second-id"]}
+~~~
+
+The command line accepts one `--compare` per ID.
+
+~~~sh
+omnimind perceive "How does the sign change?" --compare "$BEFORE" --compare "$AFTER"
+~~~
+
+- Select specific records without a probe upload or the single-record
+  `evidence_id` field. The list fixes the selection. The search `limit`
+  does not trim that list. No related media are followed automatically.
+- Every record must be accessible to the caller. Supplying a collection
+  restricts every selection to that collection. Select each PDF page once.
+  The configured channel and size limits still apply. If an item yields no
+  eligible observations, no request is sent to the reviewer.
+- A complete response must cite at least one real observation from **every**
+  selected segment. Unknown references or missing groups produce an empty
+  citation list and an abstention. Citation numbers follow the order in
+  which claims first cite each record. The model can still describe a
+  comparison incorrectly even with full citation coverage.
+- For compatible providers, setting `OMNIMIND_PERCEPTION_JSON_SCHEMA=1`
+  requests strict structured output using the same schema that the local
+  response validator checks. This setting defaults to off. A provider
+  error is reported to the caller without an automatic unconstrained retry.
+
+## Return a label for a business workflow
+
+The JSON comparison route can limit the result to one of 2–16 distinct
+plain-text labels (1–64 characters each). The CLI accepts repeated
+`--choice` options. Leave this out for ordinary answers. This option requires
+a provider with structured JSON decoding and always requests a strict schema.
+
+~~~json
+{"query":"Is the new poster brighter than the old one?","evidence_ids":["old-id","new-id"],"choices":["brighter","darker","unchanged"]}
+~~~
+
+The reviewer is asked whether the requested property is observable in every
+group, then to supply a reference and a short observed value per group. The
+server checks the availability flag, label membership, nonempty values and
+source coverage. It discards generated descriptions and returns the label
+with numbered citations, or abstains. It cannot check whether an observed
+value is true or whether the comparison follows from the values. Do not
+automate consequential decisions solely from a returned label. The
+[paired image probes](compare-images.md) include mistakes and false positives.
+
 ## What reaches the model
 
 * Photos and scanned pages are decoded from the archived source and rendered
@@ -165,6 +225,11 @@ Pass each image segment's `id` as `evidence_id` and stop the test server when do
 在检索结果中选择一条证据，把其 ID 传给 `evidence_id`，即可只核对该段原件。
 上传图片、音频或视频进行检索时，上传文件仅用于找出相似证据。复核模型看到的是
 命中的资料片段。若单独启用了远端向量服务，检索阶段仍可能传送查询内容。
+
+在工作台中可以点击“加入核对”，确认清单和问题后再点“发送并核对”。
+通过接口比较多份原件时，向 `/api/perceive` 传入 `evidence_ids` 数组，或在命令行重复使用
+`--compare`。一次选择 2 至 6 个不同片段。可以选同一视频的不同时段，PDF 同一页只选一次。
+系统只把已选且有权限的原件送给配置的复核模型。缺少任一片段的有效引用时会拒答。
 
 引用中的 `meta.reviewed` 记录被引用的页码、帧时间或音频区间。程序会校验模型引用
 是否确实对应已发送的证据。抽样可能遗漏快速动作，模型也可能误判声音或图像内容。
