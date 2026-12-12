@@ -29,6 +29,8 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
     failures = Counter()
     examples = []
     revisions = chunks = 0
+    sound_rows = audible = 0
+    sound_dimensions = {}
     dimension = None
 
     def issue(code: str, record: str):
@@ -41,6 +43,40 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
             db.execute("BEGIN")
             if db.execute("PRAGMA user_version").fetchone()[0] != 1:
                 raise ValueError("Unsupported catalog version")
+            # Older base libraries need no migration for read-only verification.
+            has_sound = db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='audio_vectors' AND type='table'"
+            ).fetchone()
+            if has_sound:
+                for doc, modality, model, audio in db.execute(
+                    f"""SELECT c.doc,c.modality,a.encoder,a.vec FROM documents d
+                    JOIN chunks c ON c.doc=d.id JOIN audio_vectors a ON a.seq=c.seq
+                    WHERE {where}""",
+                    params,
+                ):
+                    sound_rows += 1
+                    if (
+                        modality not in ("video", "audio")
+                        or not isinstance(model, str)
+                        or not model
+                    ):
+                        issue("invalid_audio_reference", doc)
+                        continue
+                    if audio is None:
+                        continue
+                    audible += 1
+                    if not isinstance(audio, bytes) or not audio or len(audio) % 4:
+                        issue("invalid_audio_vector", doc)
+                        continue
+                    vector = np.frombuffer(audio, dtype="<f4")
+                    dimension_tag = re.match(r"^clap-htsat-unfused:(\d{1,6}):", model)
+                    expected_size = int(dimension_tag[1]) if dimension_tag else vector.size
+                    size = sound_dimensions.setdefault(model, expected_size)
+                    if size != vector.size:
+                        issue("audio_dimension", doc)
+                    if not quick and not np.isclose(np.linalg.norm(vector), 1, atol=1e-4):
+                        issue("audio_vector_norm", doc)
+
             docs = db.execute(
                 f"""SELECT d.id,d.digest,d.suffix,d.size,d.segments
                     FROM documents d WHERE {where} ORDER BY d.id""",
@@ -96,6 +132,8 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
         "revisions": revisions,
         "segments": chunks,
         "dimension": dimension,
+        "audio_indexed": sound_rows,
+        "audio_audible": audible,
         "issues": dict(failures),
         "examples": examples,
     }

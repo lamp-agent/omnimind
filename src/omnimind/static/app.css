@@ -496,6 +496,34 @@ main {
   padding: 1px 6px 6px;
   outline: none;
 }
+#events {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr 130px;
+  align-items: end;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+  border: none;
+  padding: 10px 3px 8px;
+}
+#events legend,
+#events label {
+  color: var(--soft);
+  font-size: 13px;
+}
+#events label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+#events input {
+  color: var(--ink);
+  font-size: 15px;
+  width: 100%;
+}
+#swapEvents {
+  margin-bottom: 5px;
+}
 #attachment {
   width: fit-content;
   max-width: 100%;
@@ -867,6 +895,90 @@ html:lang(en) .file-count {
 .result-body {
   min-width: 0;
   flex: 1;
+}
+.event-pair {
+  padding: 15px 0 21px;
+  border-bottom: 1px solid var(--line);
+}
+.event-path,
+.event-link,
+.gap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.event-path {
+  margin-top: 12px;
+}
+.event-link {
+  flex: 1;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 12px;
+}
+.event-link:hover {
+  background: #f2faf7;
+  border-color: #83b9ac;
+}
+.event-link > svg {
+  color: var(--muted);
+  width: 15px;
+}
+.event-link .muted {
+  flex: none;
+}
+.event-link .thumb {
+  width: 82px;
+  height: 54px;
+}
+.event-link .where {
+  margin-top: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gap {
+  flex-direction: column;
+  gap: 2px;
+  color: var(--soft);
+  font-size: 12px;
+}
+@media (max-width: 700px), (min-width: 821px) and (max-width: 965px) {
+  #events {
+    grid-template-columns: 1fr auto;
+  }
+  #swapEvents {
+    grid-area: 1 / 2 / 3;
+    align-self: center;
+    margin: 0;
+    transform: rotate(90deg);
+  }
+  #events label:last-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    grid-column: 1 / -1;
+  }
+  #eventGap {
+    max-width: 115px;
+  }
+  #events input {
+    font-size: 16px;
+  }
+  .event-path {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .event-link {
+    width: 100%;
+  }
+  .gap {
+    flex-direction: row;
+    gap: 5px;
+  }
+  .gap svg {
+    transform: rotate(90deg);
+  }
 }
 .result .badge {
   width: 28px;
@@ -1317,6 +1429,11 @@ dt {
   }
   .thumb {
     display: none;
+  }
+  .event-link .thumb {
+    display: block;
+    width: 62px;
+    height: 48px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

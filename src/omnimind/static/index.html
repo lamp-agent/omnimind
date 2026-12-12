@@ -38,6 +38,9 @@
       <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9 12 16 19 9" /></symbol>
       <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4 M5 11 12 4 19 11" /></symbol>
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12H20 M13 5 20 12 13 19" /></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24">
+        <path d="M3 8H21L16 3 M21 16H3L8 21" />
+      </symbol>
       <symbol id="i-key" viewBox="0 0 24 24">
         <path d="M14 4A5.7 5.7 0 1 1 11 14L8 17H6V20H2V16L10 9A6 6 0 0 1 14 4Z M17 8H17.1" />
       </symbol>
@@ -215,6 +218,40 @@
               maxlength="4096"
               placeholder="输入关键词，或拖入一张图片、一段音频或视频…"
             ></textarea>
+            <fieldset id="events" hidden disabled>
+              <legend data-en="Find two segments in order in the same audio or video file.">
+                在同一音频或视频中，按先后顺序查找两个片段。
+              </legend>
+              <label>
+                <span data-en="First">先出现</span>
+                <input id="firstEvent" maxlength="4096" required />
+              </label>
+              <button
+                class="icon"
+                type="button"
+                id="swapEvents"
+                data-icon="swap"
+                title="交换顺序"
+                aria-label="交换顺序"
+                data-en-label="Swap events"
+              ></button>
+              <label>
+                <span data-en="Then">后出现</span>
+                <input id="thenEvent" maxlength="4096" required />
+              </label>
+              <label>
+                <span data-en="Max gap (seconds)">最大间隔（秒）</span>
+                <input
+                  id="eventGap"
+                  type="number"
+                  min="0"
+                  max="21600"
+                  step="any"
+                  value="60"
+                  required
+                />
+              </label>
+            </fieldset>
             <div class="toolbar">
               <div class="switch">
                 <button type="button" id="find" data-icon="search" aria-pressed="true">
@@ -243,6 +280,7 @@
                   <option value="hybrid" data-en="Hybrid">混合检索</option>
                   <option value="lexical" data-en="Keyword">关键词检索</option>
                   <option value="dense" data-en="Vector">向量检索</option>
+                  <option id="sequence" value="sequence" data-en="Sequence">先后顺序</option>
                 </select>
                 <span data-icon="down"></span>
               </div>

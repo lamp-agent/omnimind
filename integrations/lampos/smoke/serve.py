@@ -15,7 +15,8 @@ from PIL import Image
 
 # Run with Python -I and test the source tree next to this manifest.
 BRIDGE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
+if __name__ == "__main__":
+    sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
 
 
 def configure(home: Path, port: int) -> None:
@@ -34,6 +35,26 @@ def configure(home: Path, port: int) -> None:
     )
 
 
+def add_movie(kb, who, home: Path) -> None:
+    """Create two adjacent visual events without an external codec tool."""
+    import av
+
+    path = home / "events.avi"
+    with av.open(str(path), "w", format="avi") as output:
+        video = output.add_stream("mpeg4", rate=8)
+        video.codec_context.width = 192
+        video.codec_context.height = 144
+        video.codec_context.pix_fmt = "yuv420p"
+        for i in range(48):
+            color = "red" if i < 24 else "blue"
+            frame = av.VideoFrame.from_image(Image.new("RGB", (192, 144), color))
+            frame.pts = i
+            output.mux(video.encode(frame))
+        output.mux(video.encode(None))
+    for group in ("internal", "published-manuals"):
+        kb.ingest(who, path, group)
+
+
 def fixture_app(home: Path):
     from omnimind.core import KnowledgeBase
     from omnimind.server import create_app
@@ -50,6 +71,7 @@ def fixture_app(home: Path):
         path = home / (name + ".png")
         Image.new("RGB", (80, 80), color).save(path)
         kb.ingest(who, path, "published-manuals", title=path.name)
+    add_movie(kb, who, home)
     return create_app(kb)
 
 

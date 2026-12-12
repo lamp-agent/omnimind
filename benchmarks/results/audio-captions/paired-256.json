@@ -1,0 +1,116 @@
+{
+  "clap-minus-gemma": {
+    "bootstrap_samples": 10000,
+    "candidate_minus_reference": {
+      "hit@1": {
+        "delta": 0.34375,
+        "high": 0.410156,
+        "low": 0.277344
+      },
+      "mrr@k": {
+        "delta": 0.447755,
+        "high": 0.500907,
+        "low": 0.394727
+      },
+      "ndcg@k": {
+        "delta": 0.480619,
+        "high": 0.529739,
+        "low": 0.430578
+      },
+      "recall@k": {
+        "delta": 0.574219,
+        "high": 0.636719,
+        "low": 0.511719
+      }
+    },
+    "candidate_mode": "clap",
+    "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+    "first_rank_disagreement": {
+      "candidate_only": 96,
+      "reference_only": 8,
+      "ties": 152,
+      "two_sided_exact_p": 2.765282829763092e-20
+    },
+    "k": 10,
+    "n": 256,
+    "reference_mode": "off",
+    "seed": 42,
+    "suite": "fsd50k-descriptions"
+  },
+  "hybrid-minus-clap": {
+    "bootstrap_samples": 10000,
+    "candidate_minus_reference": {
+      "hit@1": {
+        "delta": 0.019531,
+        "high": 0.039062,
+        "low": 0.003906
+      },
+      "mrr@k": {
+        "delta": 0.016133,
+        "high": 0.027055,
+        "low": 0.007008
+      },
+      "ndcg@k": {
+        "delta": 0.012328,
+        "high": 0.020586,
+        "low": 0.005393
+      },
+      "recall@k": {
+        "delta": 0.0,
+        "high": 0.0,
+        "low": 0.0
+      }
+    },
+    "candidate_mode": "hybrid",
+    "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+    "first_rank_disagreement": {
+      "candidate_only": 5,
+      "reference_only": 0,
+      "ties": 251,
+      "two_sided_exact_p": 0.0625
+    },
+    "k": 10,
+    "n": 256,
+    "reference_mode": "clap",
+    "seed": 42,
+    "suite": "fsd50k-descriptions"
+  },
+  "hybrid-minus-gemma": {
+    "bootstrap_samples": 10000,
+    "candidate_minus_reference": {
+      "hit@1": {
+        "delta": 0.363281,
+        "high": 0.429688,
+        "low": 0.296875
+      },
+      "mrr@k": {
+        "delta": 0.463889,
+        "high": 0.516769,
+        "low": 0.411474
+      },
+      "ndcg@k": {
+        "delta": 0.492948,
+        "high": 0.541217,
+        "low": 0.443534
+      },
+      "recall@k": {
+        "delta": 0.574219,
+        "high": 0.636719,
+        "low": 0.511719
+      }
+    },
+    "candidate_mode": "hybrid",
+    "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+    "first_rank_disagreement": {
+      "candidate_only": 101,
+      "reference_only": 8,
+      "ties": 147,
+      "two_sided_exact_p": 1.2691208131800615e-21
+    },
+    "k": 10,
+    "n": 256,
+    "reference_mode": "off",
+    "seed": 42,
+    "suite": "fsd50k-descriptions"
+  }
+}

@@ -192,7 +192,17 @@ class Search(Question):
         return self
 
 
+class SoundStatus(BaseModel):
+    mode: Literal["clap", "hybrid"]
+    translation: bool
+    total: int
+    indexed: int
+    audible: int
+    pending: int
+
+
 class Status(BaseModel):
+    sound_index: SoundStatus | None
     version: str
     perception: bool
     allowed_collections: list[str] | None
@@ -346,6 +356,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         return {
             "version": __version__,
             "perception": is_configured(),
+            "sound_index": kb.sound.status(kb, who) if hasattr(kb, "sound") else None,
             "allowed_collections": None if "*" in who.collections else sorted(who.collections),
             "encoder": kb.encoder.name,
             "tenant": who.tenant,

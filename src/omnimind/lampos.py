@@ -73,6 +73,14 @@ class _Search(_Strict):
     limit: int = Field(5, ge=1, le=10)
 
 
+class _Sequence(_Strict):
+    first: str = Field(min_length=1, max_length=2048)
+    then: str = Field(min_length=1, max_length=2048)
+    collection: str | None = Field(None, min_length=1, max_length=80)
+    limit: int = Field(3, ge=1, le=5)
+    max_gap: float = Field(60.0, ge=0, le=21600, allow_inf_nan=False)
+
+
 class _Evidence(_Strict):
     evidence_id: str = Field(min_length=1, max_length=256)
     offset: int = Field(0, ge=0, le=2**31 - 1)
@@ -313,5 +321,29 @@ def router(kb: KnowledgeBase) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(422, "Invalid evidence ID") from exc
         return {"evidence": _project(hit, 6000, q.offset)}
+
+    @api.post("/sequence")
+    async def sequence(request: Request) -> dict:
+        who, raw = await policy.authorize(request, "sequence")
+        try:
+            q = _Sequence.model_validate_json(raw)
+            if q.collection and q.collection not in who.collections:
+                raise HTTPException(403, "Collection unavailable")
+            pairs = await run_in_threadpool(kb.sequence, who, **q.model_dump())
+        except (KeyError, PermissionError) as exc:
+            raise HTTPException(422, "Evidence unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid sequence arguments") from exc
+        return {
+            "pairs": [
+                {
+                    "first": _project(pair["first"], 450),
+                    "then": _project(pair["then"], 450),
+                    "gap": pair["gap"],
+                    "score": pair["score"],
+                }
+                for pair in pairs
+            ]
+        }
 
     return api

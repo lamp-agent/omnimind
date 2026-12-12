@@ -213,8 +213,18 @@ class Retriever:
         pool = min(400, max(60, limit * 5))
         sparse = {}
         dense = {}
+        sound = {}
+        audio = self.kb.sound
+        expert = (
+            audio.mode != "off"
+            and mode != "lexical"
+            and not file
+            and not evidence_id
+            and (not modalities or bool({"audio", "video"}.intersection(modalities)))
+        )
+        only_audio = expert and audio.mode == "clap"
         with self.kb.connection() as db:
-            if words and mode != "dense":
+            if words and mode != "dense" and not only_audio:
                 expression = " OR ".join('"' + v + '"' for v in words)
                 sparse = dict(
                     db.execute(
@@ -225,9 +235,30 @@ class Retriever:
                         [expression, *params, pool],
                     )
                 )
-            if mode != "lexical":
+            queries = None
+            if mode != "lexical" and not only_audio:
                 queries = self._queries(db, who, query, file, evidence_id, as_of)
-                dense = self._dense(db, where, params, queries, pool)
+                # The expert scores all audible windows separately. Keep text, images,
+                # and silent video eligible in the native stream, even for small k.
+                native_where = where
+                if expert:
+                    # Digital silence in an audio-only window has no visual fallback.
+                    # Its filename and any text remain eligible in the sparse channel.
+                    native_where += """ AND c.modality <> 'audio' AND NOT EXISTS (
+                         SELECT 1 FROM audio_vectors a WHERE a.seq=c.seq AND a.vec IS NOT NULL)"""
+                dense = self._dense(db, native_where, params, queries, pool)
+            if expert:
+                merged, sound = audio.score(
+                    db,
+                    where,
+                    params,
+                    query,
+                    pool,
+                    queries,
+                    getattr(self.kb.encoder, "similarities", None),
+                )
+                dense.update(merged)
+                dense = dict(sorted(dense.items(), key=lambda p: (-p[1], p[0]))[:pool])
             candidates = sorted(dense.keys() | sparse.keys())
             if not candidates:
                 return []
@@ -247,6 +278,7 @@ class Retriever:
                 mode,
                 bool(file or evidence_id),
                 self.kb.encoder.name.startswith("local-"),
+                sound,
             )
 
 
@@ -258,7 +290,9 @@ def _neural_sparse_weight(query: str) -> float:
     return 0.62 if literal or identifier else 0.15
 
 
-def _rank(evidence, query, words, dense, sparse, limit, mode, by_media, handcrafted=False):
+def _rank(
+    evidence, query, words, dense, sparse, limit, mode, by_media, handcrafted=False, sound=None
+):
     dr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(dense)}
     sr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(sparse)}
     maximum = max(sparse.values(), default=1)
@@ -296,9 +330,10 @@ def _rank(evidence, query, words, dense, sparse, limit, mode, by_media, handcraf
             else:
                 weight = 0.62 if handcrafted else neural_weight
             score = weight * sparse_component + (1 - weight) * dense_component
-        ranked.append(
-            hit_view(row, score, dense=cosine, lexical=bm25, coverage=coverage, phrase=phrase)
-        )
+        hit = hit_view(row, score, dense=cosine, lexical=bm25, coverage=coverage, phrase=phrase)
+        if sound and seq in sound:
+            hit["scores"]["audio"] = sound[seq]
+        ranked.append(hit)
     ranked.sort(key=lambda h: -h["score"])
     if mode != "hybrid":
         return ranked[:limit]

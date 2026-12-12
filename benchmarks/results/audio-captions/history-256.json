@@ -1,0 +1,141 @@
+{
+  "all_windows": 534,
+  "all_zero_windows": 1,
+  "audio_encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+  "audio_mode": "hybrid",
+  "candidate_union": {
+    "against_gemma": {
+      "bootstrap_samples": 10000,
+      "candidate_minus_reference": {
+        "hit@1": {
+          "delta": 0.351562,
+          "high": 0.417969,
+          "low": 0.285156
+        },
+        "mrr@k": {
+          "delta": 0.455458,
+          "high": 0.508197,
+          "low": 0.402468
+        },
+        "ndcg@k": {
+          "delta": 0.486539,
+          "high": 0.534767,
+          "low": 0.436798
+        },
+        "recall@k": {
+          "delta": 0.574219,
+          "high": 0.636719,
+          "low": 0.511719
+        }
+      },
+      "candidate_mode": "hybrid",
+      "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+      "k": 10,
+      "n": 256,
+      "reference_mode": "off",
+      "seed": 42,
+      "suite": "fsd50k-descriptions"
+    },
+    "retrieval": {
+      "counts": {
+        "hit@1": 115,
+        "nonempty": 256,
+        "recall@5": 216,
+        "recall@k": 233
+      },
+      "n": 256,
+      "overall": {
+        "all@k": 0.910156,
+        "hit@1": 0.449219,
+        "mrr@k": 0.613407,
+        "ndcg@k": 0.686222,
+        "nonempty": 1.0,
+        "precision@k": 0.091016,
+        "recall@5": 0.84375,
+        "recall@k": 0.910156
+      }
+    }
+  },
+  "candidates": 100,
+  "documents": 256,
+  "entirely_silent_documents": 0,
+  "exact_before_silence_fix": {
+    "against_gemma": {
+      "bootstrap_samples": 10000,
+      "candidate_minus_reference": {
+        "hit@1": {
+          "delta": 0.261719,
+          "high": 0.328125,
+          "low": 0.199219
+        },
+        "mrr@k": {
+          "delta": 0.392938,
+          "high": 0.444581,
+          "low": 0.342374
+        },
+        "ndcg@k": {
+          "delta": 0.438968,
+          "high": 0.487371,
+          "low": 0.389717
+        },
+        "recall@k": {
+          "delta": 0.574219,
+          "high": 0.636719,
+          "low": 0.511719
+        }
+      },
+      "candidate_mode": "hybrid",
+      "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+      "k": 10,
+      "n": 256,
+      "reference_mode": "off",
+      "seed": 42,
+      "suite": "fsd50k-descriptions"
+    },
+    "retrieval": {
+      "counts": {
+        "hit@1": 92,
+        "nonempty": 256,
+        "recall@5": 211,
+        "recall@k": 233
+      },
+      "n": 256,
+      "overall": {
+        "all@k": 0.910156,
+        "hit@1": 0.359375,
+        "mrr@k": 0.550887,
+        "ndcg@k": 0.638651,
+        "nonempty": 1.0,
+        "precision@k": 0.091016,
+        "recall@5": 0.824219,
+        "recall@k": 0.910156
+      }
+    }
+  },
+  "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+  "k": 10,
+  "mirror": "Fhrozen/FSD50k",
+  "mode": "dense",
+  "native_encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+  "omnimind": "0.1.0",
+  "packages": {
+    "av": "19.1.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "torch": "2.12.1+cu130",
+    "transformers": "5.27.1"
+  },
+  "protocol": "fsd50k-eval-cc0-descriptions-v1",
+  "python": "3.13.12",
+  "queries": 256,
+  "rank_unit": "document",
+  "revision": "ccf1acaff12f3f4a4c10052dddafbb6d22152c9b",
+  "sha256": {
+    "audio": "4a957613911ba43277e36c956d2349761272eaa2017ef604f2585d61f9364130",
+    "metadata": "ced921d00c4f7ace86b92c259689a1a40a8452808e93235021165ad2d8b77e6c",
+    "selection": "bf47a286ec7743c50618d5d27e4f5520996fb196861b5daeec515bc26a39c655"
+  },
+  "source": "10.5281/zenodo.4060432",
+  "suite": "fsd50k-descriptions",
+  "version_note": "Pre-release development build. The 0.1.0 release lacks this optional sound index."
+}

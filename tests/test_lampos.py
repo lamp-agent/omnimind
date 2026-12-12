@@ -1,4 +1,4 @@
-"""Contract tests for the two signed LampOS tools using an ephemeral test runtime."""
+"""Contract tests for the three signed LampOS tools using an ephemeral test runtime."""
 
 import base64
 import contextlib
@@ -136,6 +136,18 @@ class _Catalog:
         }
         return [self.record]
 
+    def sequence(self, who, **kwargs):
+        assert who == self.expected
+        assert kwargs == {
+            "first": "red",
+            "then": "blue",
+            "collection": None,
+            "limit": 3,
+            "max_gap": 60,
+        }
+        second = {**self.record, "id": "clip02", "start": 17.5, "end": 22.0}
+        return [{"first": self.record, "then": second, "gap": 1.5, "score": 0.82}]
+
     def evidence(self, who, evidence_id):
         assert who == self.expected
         if evidence_id != self.record["id"]:
@@ -197,6 +209,7 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
         update(json.dumps(removed).encode())
         assert (await call("search", lookup)).status_code == 403
         assert (await call("evidence", read)).status_code == 403
+        assert (await call("sequence", {"first": "red", "then": "blue"})).status_code == 403
         update(initial)
         assert (await call("evidence", read)).status_code == 200
         update(b"{}")
@@ -211,7 +224,7 @@ def test_runtime_example_matches_manifest():
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
-    assert len(_TOOLS) == len(destinations) == 2
+    assert len(_TOOLS) == len(destinations) == 3
     for tool in _TOOLS:
         dest = destinations[tool["endpoint_url"]]
         assert dest["side_effect_class"] == tool["side_effect_class"] == "READ_ONLY"
@@ -266,3 +279,53 @@ async def test_historical_reference_is_labelled(bridge, tmp_path):
         historical = response.json()["evidence"]
         assert historical["version"] == 1 and "10:00" in historical["text"]
         assert historical["is_current"] is False and historical["retired_at"]
+
+
+@pytest.mark.asyncio
+async def test_signed_sequence_projection_and_limits(bridge):
+    query = {"first": "red", "then": "blue"}
+    async with bridge(_Catalog()) as call:
+        response = await call("sequence", query)
+        assert response.status_code == 200, response.text
+        (pair,) = response.json()["pairs"]
+        assert pair["gap"] == 1.5 and pair["score"] == 0.82
+        for event in ("first", "then"):
+            clip = pair[event]
+            assert clip["truncated"] and clip["next_offset"] == len(clip["text"]) == 450
+            assert clip["is_current"] and "source" not in clip and "meta" not in clip
+        assert pair["first"]["end_seconds"] == 16 and pair["then"]["start_seconds"] == 17.5
+        assert (await call("sequence", query, scopes=["tool:omnimind_search"])).status_code == 401
+        assert (await call("sequence", {**query, "collection": "internal"})).status_code == 403
+        for args in (
+            {"limit": 6},
+            {"max_gap": -1},
+            {"max_gap": 21601},
+            {"then": ""},
+            {"tenant": "internal"},
+        ):
+            assert (await call("sequence", {**query, **args})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_sequence_expands_both_authorized_windows(bridge, tmp_path):
+    from runpy import run_path
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    run_path(str(_EXAMPLES / "smoke" / "serve.py"))["add_movie"](kb, owner, tmp_path)
+    async with bridge(kb) as call:
+        response = await call("sequence", {"first": "red", "then": "blue", "max_gap": 0.5})
+        assert response.status_code == 200, response.text
+        (pair,) = response.json()["pairs"]
+        assert pair["gap"] == 0
+        assert pair["first"]["end_seconds"] == pair["then"]["start_seconds"] == 3
+        assert pair["first"]["evidence_id"] != pair["then"]["evidence_id"]
+        for clip in (pair["first"], pair["then"]):
+            assert clip["collection"] == "published-manuals"
+            read = await call("evidence", {"evidence_id": clip["evidence_id"]})
+            assert read.json()["evidence"] == clip
+        reverse = await call("sequence", {"first": "blue", "then": "red"})
+        assert reverse.json()["pairs"] == []
+        assert (await call("sequence", {"first": "red", "then": " Red "})).status_code == 422

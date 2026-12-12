@@ -38,7 +38,7 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 2. Encode each segment and commit a version, evidence coordinates, links and the sparse and dense indexes together. Duplicate ingestion of an unchanged source is idempotent.
 3. Search by text, file or evidence ID. The hybrid ranker combines FTS5, embedding similarity and query coverage. To find two events in order, use [sequence search](docs/server.md). A hit can link to neighboring passages and other sources mentioning the same explicit identifier.
 4. [Answer](docs/answers.md) with local extracts or optional model synthesis. Enable [original media review](docs/perception.md) to send selected frames, pixels or audio to a configured model. Evidence locators come from the catalog. The workspace can seek to a timestamp and show previous revisions.
-5. Connect multiple clients to one model process using the authenticated MCP bridge. Share selected collections through the [read-only MCP tools](docs/mcp.md) or [LampOS runtime extension](integrations/lampos/README.md). Both use the same engine.
+5. Connect multiple clients to one model process using the authenticated MCP bridge. Share selected collections through the [read-only MCP tools](docs/mcp.md) or [LampOS runtime extension](integrations/lampos/README.md). Both use the same engine. MCP's `kb_search_sequence` and LampOS's `omnimind_sequence` return two independently verifiable evidence IDs and their time gap.
 
 ## Modes and boundaries
 
@@ -46,6 +46,7 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 | --- | --- |
 | Offline smoke test | The default `local` backend needs no downloads after installation. It has no general language or vision understanding. |
 | Neural search on one machine | Install `.[gemma]`, provide a local snapshot and choose `OMNIMIND_ENCODER=gemma`. |
+| Find sounds by description | Add a [CLAP sound index](docs/clap.md) and optional [Chinese query translation](docs/translation.md). On Windows, prepare both snapshots and double-click [Start-OmniMind-Audio.cmd](Start-OmniMind-Audio.cmd). |
 | Separately hosted inference | Set `OMNIMIND_ENCODER=wemm` and configure the [Transformers HTTP adapter](docs/embeddings.md). |
 | Evidence-backed answers | Local extraction uses available text. Enable OCR, ASR or captions when the relevant information lives only in pixels or sound. |
 | Multiple users | Configure `OMNIMIND_ACCESS_FILE` and named grants **before** making a network bind. Start with [the deployment notes](docs/server.md). |
@@ -58,11 +59,14 @@ This is a single-node research system. Raw originals and derived data live on di
 | --- | --- | --- |
 | [SciFact](docs/evaluation.md), 300 test questions, 5,183 documents | nDCG@10 of 0.640 for our BM25 baseline, 0.679 for local hybrid, 0.712 with [ONNX reranking](docs/rerank.md), 0.824 with Gemma dense and **0.833** with revised Gemma hybrid | We tuned on this test set. The revised hybrid nDCG gain over Gemma dense was inconclusive. See [paired intervals](benchmarks/results/scifact-gemma-v2-paired.json). |
 | [ESC-50](docs/evaluation.md), 400 sounds against 1,600 | First result in the right class for **67%** with Gemma and 30% with local features | Fold 1 queries. This is audio retrieval, with 32 relevant sounds per query. |
+| [ESC-50 descriptions](docs/audio-evaluation.md), 50 English and 50 Chinese scenes | Gemma 33/100, CLAP with translation 93/100, fusion **94/100** (49 English and 45 Chinese). Fusion nDCG@10 was 0.9210. | New prompts on the same gallery. Original English class prompts improved from 17/50 to 46/50. The one extra scene hit over translated CLAP is inconclusive. |
+| [FSD50K uploader descriptions](docs/audio-captions.md), 256 queries for 256 individual recordings | Gemma 25, CLAP 113 and fusion **118** first-place hits. CLAP and fusion both found 233 targets in the first ten. | We corrected a silent-window ranking error after seeing these data. CLAP training includes this dataset family. This is a derived retrieval task. |
+| [Sound order](docs/audio-sequence.md), 100 bilingual searches with reversed distractors | CLAP with translation ranked the right file first 99 times. **88/100** also covered at least half of each intended event with its corresponding evidence window. | Controlled compositions of ESC-50 sounds with 11 seconds of silence between them. |
 | [Flickr8k](docs/vision.md), 1,000 test photos and 5,000 captions | Gemma R@1 **81.76%** text to image, **89.90%** image to text | CLIP ViT-B/32 scored 55.24% and 71.40%. Both models passed database replay on all 6,000 top-10 lists with the same per-model batch vectors. |
 | [PE-Video](docs/video.md), 32 human-reviewed captions | Gemma found **31/32** videos first and all 32 within five results | Small fixed prefix of silent clips, without timing labels. |
 | [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
 
-[Cross-session diagnostics](docs/mosaic.md) check retrieval, evidence citations and refusals on selected MOSAIC items. Coverage of the right sessions does not guarantee a correct answer. We have not completed the full official end-to-end evaluation.
+[Cross-session diagnostics](docs/mosaic.md) held back 895 MOSAIC questions. On text, retrieval reached 92.92% session recall@5 while the default reader reached 35.00% citation F1. An experimental context reader lowered citation F1 across all three textual inputs, so the default stays unchanged. The official end-to-end evaluation with original media and its judge remains open.
 
 ## Reproduce the evaluation
 

@@ -13,6 +13,8 @@ from pathlib import Path
 from statistics import mean
 from tempfile import TemporaryDirectory
 
+import numpy as np
+
 from omnimind.core import KnowledgeBase
 from omnimind.embeddings import Encoder
 from omnimind.enrich import Enricher
@@ -22,6 +24,10 @@ from omnimind.types import Principal
 REVISION = "c4567178d7430d87484db1ab207f5c8aaa26199a"
 # Our digest uses sorted IDs joined with LF, without a trailing LF.
 CANONICAL_IDS = "df2b590185fc145276db0f83d4b82b28e531b4756355fc66fefab93d94e29a98"
+PILOT_PERSONAS = {"0083bb89", "02a3a6f5"}
+# SHA-256 over sorted filename, question ID and answerability triples from the pinned manifest.
+UNSEEN_INVENTORY = "77dae50118b865eb9db837aaa9c18b86cbdb50700b2979d0b03fe70148b48842"
+_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
 REPRESENTATIONS = ("text", "caption", "omni", "native")
 WHO = Principal("benchmark", frozenset({"memory"}), write=True)
 
@@ -34,13 +40,30 @@ def _items(path: Path) -> dict[str, dict]:
     return by_id
 
 
-def questions(dataset: Path, representation: str) -> Iterator[tuple[dict, dict | None]]:
+def _unseen(paths: list[Path]) -> list[Path]:
+    selected = [p for p in paths if p.stem.removeprefix("stage2_with_media_") not in PILOT_PERSONAS]
+    inventory = sorted(
+        f"{path.name}\t{qid}\t{q['answerability']}"
+        for path in selected
+        for qid, q in _items(path).items()
+    )
+    digest = hashlib.sha256("\n".join(inventory).encode()).hexdigest()
+    if digest != UNSEEN_INVENTORY:
+        raise ValueError("Expected all 895 frozen questions with the original personas and labels")
+    return selected
+
+
+def questions(
+    dataset: Path, representation: str, *, unseen=False
+) -> Iterator[tuple[dict, dict | None]]:
     """Always start with the filtered inventory. Textualized files can have extra items."""
     if representation not in REPRESENTATIONS:
         raise ValueError("Invalid representation")
     paths = sorted((dataset / "stage2_human_filtered").glob("stage2_with_media_*.json"))
     if not paths:
         raise FileNotFoundError("Expected dataset/stage2_human_filtered/stage2_with_media_*.json")
+    if unseen:
+        paths = _unseen(paths)
     seen = set()
     for path in paths:
         raw = _items(path)
@@ -103,7 +126,9 @@ def history(item: dict, overlay: dict | None) -> Iterator[tuple[str, str, list]]
                 or media.get("media_path") != match_media.get("media_path")
             ):
                 raise ValueError("Mismatched textualized message")
-            lines.append(f"{m['role']}: {m['content']}")
+            # Seven questions contain C0 controls rejected by the text file reader.
+            content = _CONTROLS.sub(" ", m["content"])
+            lines.append(f"{m['role']}: {content}")
             if media:
                 attachments.append((j, media))
                 if extras:
@@ -173,12 +198,102 @@ def score(item, prediction):
         "session_recall_at_k": len(gold & retrieved) / len(gold),
         "all_sessions_at_k": gold <= retrieved,
         "citation_session_recall": len(gold & cited) / len(gold),
+        "citation_session_precision": len(gold & cited) / len(cited) if cited else None,
+        "citation_session_f1": 2 * len(gold & cited) / (len(gold) + len(cited)),
+        "cited_chunks": len(prediction["citations"]),
+        "cited_sessions": len(cited),
+        "response_chars": len(prediction["answer"]) if not prediction["abstained"] else 0,
         "alias_with_gold_citation": bool(matched and gold <= cited),
         "false_abstention": prediction["abstained"],
     }
 
 
-def evaluate(root: Path, *, representation="text", k=5, trace: Path | None = None) -> dict:
+def summarize(items: list[dict]) -> dict:
+    """Average per question. Precision is conditional on a nonempty set of citations."""
+    report = {"count": len(items)}
+    if items:
+        for key in items[0]:
+            values = [float(x[key]) for x in items if x[key] is not None]
+            report[key] = mean(values) if values else None
+            if key == "citation_session_precision":
+                report["precision_support"] = len(values)
+    return report
+
+
+def paired_intervals(reference: dict, candidate: dict) -> dict:
+    """Resample whole personas, then recompute question-weighted metrics within each draw."""
+    people = sorted(reference)
+    if not people or reference.keys() != candidate.keys():
+        raise ValueError("Expected identical nonempty persona sets")
+    for person in people:
+        before, after = reference[person], candidate[person]
+        if before.keys() != after.keys() or any(before[q][0] != after[q][0] for q in before):
+            raise ValueError("Unpaired questions or labels")
+    seed, n = 0x81421CE, 10_000
+    draws = np.random.default_rng(seed).integers(len(people), size=(n, len(people)))
+
+    def estimates(pool, label, key):
+        values = [
+            [row[key] for group, row in pool[p].values() if group == label and row[key] is not None]
+            for p in people
+        ]
+        counts = np.array([len(v) for v in values])
+        totals = np.array([sum(v) for v in values], dtype=float)
+        denominators = counts[draws].sum(axis=1)
+        if not denominators.all():
+            return None
+        return totals.sum() / counts.sum(), totals[draws].sum(axis=1) / denominators
+
+    deltas = {}
+    metrics = {(label, key) for p in people for label, row in reference[p].values() for key in row}
+    for label, key in sorted(metrics):
+        base = estimates(reference, label, key)
+        test = estimates(candidate, label, key)
+        if base is None or test is None:
+            deltas[key] = None
+            continue
+        left, baseline = base
+        right, trial = test
+        low, high = np.quantile(trial - baseline, [0.025, 0.975])
+        deltas[key] = {"delta": right - left, "low95": low, "high95": high}
+    return {
+        "bootstrap": {"unit": "persona", "seed": seed, "draws": n, "personas": len(people)},
+        "candidate_minus_reference": deltas,
+    }
+
+
+def compare_traces(root: Path, reference: Path, candidate: Path) -> dict:
+    """Read two private JSONL traces for the frozen split. Return aggregate changes only."""
+    paths = list((root / "dataset/stage2_human_filtered").glob("stage2_with_media_*.json"))
+    inventory = _unseen(paths)
+
+    def load(trace):
+        predictions = {}
+        with trace.open(encoding="utf-8") as handle:
+            for line in handle:
+                result = json.loads(line)
+                qid = result["question_id"]
+                if qid in predictions:
+                    raise ValueError("Duplicate prediction")
+                predictions[qid] = result
+        grouped = {}
+        for path in inventory:
+            grouped[path.name] = {}
+            for qid, item in _items(path).items():
+                if qid not in predictions:
+                    raise ValueError("Missing prediction")
+                metrics = score(item, predictions.pop(qid))
+                grouped[path.name][qid] = (item["answerability"], metrics)
+        if predictions:
+            raise ValueError("Predictions outside the frozen split")
+        return grouped
+
+    return paired_intervals(load(reference), load(candidate))
+
+
+def evaluate(
+    root: Path, *, representation="text", k=5, trace: Path | None = None, unseen=False
+) -> dict:
     """Use local encoders and the built-in extractive answerer. Never invoke remote models."""
     if not 1 <= k <= 100:
         raise ValueError("Expected k in 1..100")
@@ -192,7 +307,7 @@ def evaluate(root: Path, *, representation="text", k=5, trace: Path | None = Non
     rows = {"answerable": [], "unanswerable": []}
     predictions = []
     dataset = root / "dataset"
-    for item, overlay in questions(dataset, representation):
+    for item, overlay in questions(dataset, representation, unseen=unseen):
         with TemporaryDirectory(prefix="mosaic-") as tmp:
             kb = KnowledgeBase(Path(tmp), encoder=encoder, enricher=enricher)
             result = _predict(kb, dataset, item, overlay, representation == "native", k)
@@ -207,24 +322,18 @@ def evaluate(root: Path, *, representation="text", k=5, trace: Path | None = Non
                 print(json.dumps(result, ensure_ascii=False), file=handle)
     return {
         "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895" if unseen else "all-local",
         "representation": representation,
         "encoder": encoder.name,
         "enricher": enricher.name,
         "answer_hops": os.getenv("OMNIMIND_ANSWER_HOPS", "1"),
+        "answer_reader": os.getenv("OMNIMIND_ANSWER_READER", "default"),
         "reranker_enabled": bool(os.getenv("OMNIMIND_RERANK_MODEL")),
         "k": k,
         "questions": len(ids),
         "sorted_ids_sha256": digest,
         "canonical_id_set": digest == CANONICAL_IDS,
-        **{
-            label: {
-                "count": len(items),
-                **{key: mean(float(x[key]) for x in items) for key in items[0]},
-            }
-            if items
-            else {"count": 0}
-            for label, items in rows.items()
-        },
+        **{label: summarize(items) for label, items in rows.items()},
     }
 
 
@@ -235,6 +344,11 @@ def main():
     )
     parser.add_argument("--representation", choices=REPRESENTATIONS, default="text")
     parser.add_argument("--k", type=int, default=5)
+    parser.add_argument(
+        "--unseen",
+        action="store_true",
+        help="Verify the 895 non-pilot questions and exclude both pilot personas",
+    )
     parser.add_argument(
         "--trace", type=Path, help="New private JSONL file with answers and evidence locators"
     )

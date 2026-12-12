@@ -46,6 +46,8 @@ curl --fail http://127.0.0.1:8765/api/search/media \
 
 ## Ordered audio and video events
 
+In the web app, choose **Sequence** from the **Hybrid** menu under Search. Describe the two events and set the maximum gap in seconds. Open either match to play the file from that segment. **Swap events** reverses the order and reruns an active search.
+
 ```sh
 omnimind sequence "red" "blue" --max-gap 5
 curl --fail http://127.0.0.1:8765/api/search/sequence \
@@ -60,6 +62,8 @@ This checks **segment order**. It cannot order events inside one segment. Search
 ## Data routes
 
 Paths in this table are relative to `/api`. Use JSON unless multipart is specified.
+
+`GET /api/status` returns `sound_index: null` when the sound index is off. Otherwise it reports `mode` (`clap` or `hybrid`), the Chinese query `translation` flag and coverage for the caller’s authorized current audio and video segments. Of `total` segments, `indexed` have been processed, `audible` have sound vectors, and `pending` still need processing. Run `omnimind audio-index` to backfill an existing library.
 
 | Method and path | Input and result |
 | --- | --- |
@@ -123,4 +127,6 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 - 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。
 - 搜索返回的 `id` 对应证据，`document_id` 对应原件。使用带时区的 `as_of` 查询历史版本。音视频时间使用秒，文档页码从 1 开始。
 - 图片、音频或视频可直接作为一次性查询上传。也可用已有结果的 `evidence_id` 继续查相似内容。
+- 在网页「检索」下展开「混合检索」，选择「先后顺序」。分别描述两个事件，设置前一片段结束到后一片段开始的最大间隔（秒）。点击任一结果片段可定位播放，点击「交换顺序」可反向检索。
+- `GET /api/status` 的 `sound_index` 为 `null` 表示声音索引关闭。开启后，连接设置中可查看授权范围内当前音视频片段的索引进度。若 `pending` 大于零，管理员可运行 `omnimind audio-index` 补建索引。
 - 多用户部署需要配置 `OMNIMIND_ACCESS_FILE`，每个调用方绑定所属租户、可用知识库和读写权限。授权表只存令牌摘要。业务方只读使用时应设置 `write: false`。

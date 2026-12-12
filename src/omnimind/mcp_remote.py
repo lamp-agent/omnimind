@@ -4,6 +4,7 @@ This module deliberately evaluates the FastAPI dependency annotation at route cr
 """
 
 import ipaddress
+import json
 import os
 import re
 from urllib.parse import urlsplit
@@ -30,7 +31,7 @@ def bridge_router(kb, who_type) -> APIRouter:
 
     @router.post("/mcp/tools")
     def call(body: _Call, who: who_type):
-        """Run one read tool using a matching, restricted read-only bearer grant."""
+        """Dispatch the same read-only tools and citation limits as the embedded client."""
         from .mcp_server import _TOOLS, _check_grant, _invoke
 
         if (
@@ -128,8 +129,6 @@ class Remote:
                 raw.extend(block)
                 if len(raw) > 2 * 1024**2:
                     raise RuntimeError("Oversized response")
-        import json
-
         body = json.loads(raw)
         result, blocks = body["result"], body["blocks"]
         if not isinstance(result, dict) or not isinstance(blocks, list) or len(blocks) > 1:

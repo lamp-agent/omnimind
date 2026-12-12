@@ -1,0 +1,62 @@
+{
+  "all_four_grounded_pairs": 17,
+  "audible_windows": 126,
+  "bootstrap": {
+    "samples": 10000,
+    "seed": 42,
+    "unit": "event_pair"
+  },
+  "documents": 50,
+  "encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+  "events_s": [
+    [
+      0,
+      5
+    ],
+    [
+      16,
+      21
+    ]
+  ],
+  "fingerprint": "34c23bb40ea471d50eafef412169b8ed992c70baf7eb7c27307bc81a34d134a7",
+  "max_gap_s": 20,
+  "mixed_windows": 0,
+  "pairs": 25,
+  "panels": {
+    "en": {
+      "both_directions_grounded": 20,
+      "both_directions_hit": 24,
+      "counts": {
+        "empty": 0,
+        "grounded@1": 45,
+        "hit@1": 49,
+        "hit@5": 50,
+        "other@1": 1,
+        "reversed@1": 0
+      },
+      "n": 50
+    },
+    "zh": {
+      "both_directions_grounded": 18,
+      "both_directions_hit": 25,
+      "counts": {
+        "empty": 0,
+        "grounded@1": 43,
+        "hit@1": 50,
+        "hit@5": 50,
+        "other@1": 0,
+        "reversed@1": 0
+      },
+      "n": 50
+    }
+  },
+  "primary_grounded@1": {
+    "high": 0.95,
+    "low": 0.8,
+    "mean": 0.88
+  },
+  "scene_fingerprint": "aa8b319d8c94a4cdf28291343d9560caca3151ec89c1a42959078239dc100346",
+  "source_fold": 1,
+  "translation": true,
+  "windows": 168
+}

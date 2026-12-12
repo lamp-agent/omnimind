@@ -39,7 +39,7 @@ def hit(key, text, title="", collection="notes", **extra):
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    for name in ("URL", "MODEL", "API_KEY", "HOPS"):
+    for name in ("URL", "MODEL", "API_KEY", "HOPS", "READER"):
         monkeypatch.delenv(f"OMNIMIND_ANSWER_{name}", raising=False)
 
 
@@ -386,3 +386,159 @@ def test_speculative_or_unrelated_update_does_not_complete_comparison(line):
     other = hit("b", line, document_id="second")
     question = "In the later note, what did I switch my garden pump from and to?"
     assert not answer(Store(old, other), USER, question)["grounded"]
+
+
+class ContextStore(Store):
+    def __init__(self, *hits, extra=(), neighbors=()):
+        super().__init__(*hits)
+        self.extra = extra
+        self.neighbors = neighbors
+        self.probes = []
+
+    def search(self, who, query, *, collection, limit, mode="hybrid"):
+        if mode == "lexical":
+            assert who is USER and limit == 4
+            self.probes.append((query, collection))
+            return self.extra
+        return super().search(who, query, collection=collection, limit=limit)
+
+    def segments(self, who, document_id, *, offset, limit):
+        assert who is USER and limit == 3
+        return self.neighbors
+
+
+@pytest.fixture
+def context(monkeypatch):
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", "context")
+
+
+def test_unknown_reader_fails_before_search(monkeypatch):
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", "remote")
+    with pytest.raises(RuntimeError, match="ANSWER_READER"):
+        answer(Store(), USER, "anything")
+
+
+def test_context_adjacent_value_scoped_to_the_same_revision(context):
+    first = hit(
+        "a", "The autumn train platform code is on the station board.", document_id="r", pos=2
+    )
+    wrong = [
+        hit("w1", 'The train platform code is "Lili".', document_id="old", pos=3),
+        hit("w2", 'The train platform code is "Luna".', document_id="r", pos=8),
+        hit(
+            "w3", 'The train platform code is "Mila".', document_id="r", pos=3, collection="photos"
+        ),
+    ]
+    other = hit("b", 'The platform code reads "Rene".', document_id="r", pos=3)
+    kb = ContextStore(first, neighbors=[*wrong, other])
+    reply = answer(kb, USER, "What is the autumn train platform code?", collection="notes")
+    assert reply["citations"] == [first, other]
+    assert reply["answer"].endswith('The platform code reads "Rene". [2]')
+    assert all(word not in reply["answer"] for word in ("Lili", "Luna", "Mila"))
+    limited = answer(
+        kb, USER, "What is the autumn train platform code?", collection="notes", limit=1
+    )
+    assert limited["citations"] == [first]
+
+
+def test_context_resolves_subquestions_with_separate_coordinates(context):
+    code = hit("a", "The station access code is H7.", document_id="a", pos=1)
+    route = hit("b", "The station transfer route is northbound.", document_id="b", pos=2)
+    private = hit("x", "The station transfer route is eastbound.", collection="photos")
+    kb = ContextStore(code, extra=[route, private])
+    query = "Which station access code? Which station transfer route?"
+    reply = answer(kb, USER, query, collection="notes")
+    assert len(kb.probes) == 2 and all(c == "notes" for _, c in kb.probes)
+    assert reply["citations"] == [code, route]
+    assert "H7" in reply["answer"] and "northbound" in reply["answer"]
+    assert "eastbound" not in reply["answer"]
+
+
+def test_context_does_not_use_a_follow_up_question_as_evidence(context):
+    h = hit("a", "Do you happen to know the station platform code?")
+    assert not answer(ContextStore(h), USER, "What is the station platform code?")["grounded"]
+
+
+def test_context_cross_document_shared_witness(context):
+    red = hit("a", "The red train crossed near [[Amber]] at noon.", document_id="r")
+    blue = hit("b", "The blue route runs near the train depot.", document_id="b")
+    link = hit("c", "The red train crossed into [[Amber]] before sunrise.", document_id="c")
+    unrelated = hit("d", "The red train crossed into [[Willow]] at midnight.", document_id="d")
+    query = "Where has the red train crossed and what is the blue route?"
+    kb = ContextStore(red, blue, unrelated, link)
+    reply = answer(kb, USER, query)
+    assert reply["citations"] == [red, blue, link]
+    assert "Willow" not in reply["answer"]
+
+
+def test_context_duplicate_source_windows_share_one_marker(context, server):
+    top = "The winter observatory schedule shows its project title."
+    second = 'The project title is "Equinox".'
+    paragraph = top + "\n" + "Filler sentence. " * 46 + "\n" + second
+    h = hit("a", paragraph, document_id="same", pos=1)
+    server.content = json.dumps(
+        {
+            "claims": [
+                {
+                    "text": second,
+                    "evidence": [
+                        {"index": 1, "quote": top},
+                        {"index": 2, "quote": second},
+                    ],
+                }
+            ]
+        }
+    )
+    reply = answer(ContextStore(h), USER, "winter observatory schedule project title")
+    assert reply["grounded"] and reply["citations"] == [h]
+    assert reply["answer"] == second + " [1]"
+    excerpts = json.loads(server.calls[0][2]["messages"][1]["content"])["excerpts"]
+    assert len(excerpts) == 2
+    assert all(excerpt["text"] in paragraph for excerpt in excerpts)
+
+
+def test_context_multilingual_scoped_lexical_expansion(context):
+    opening = hit("a", "果园开门时间为八点。", document_id="a", pos=1)
+    route = hit("b", "果園公車路線是三號線。", document_id="b", pos=1)
+    kb = ContextStore(opening, extra=[route])
+    reply = answer(kb, USER, "果园开门时间？果园公车路线？", collection="notes")
+    assert len(kb.probes) == 2
+    assert {h["id"] for h in reply["citations"]} == {"a", "b"}
+    assert "八点" in reply["answer"] and "三號線" in reply["answer"]
+
+
+def test_context_detail_in_same_segment_shares_coordinate(context):
+    top = "The northern railway office displays its station code."
+    detail = 'The station code is "MIL".'
+    paragraph = top + "\n" + "A quiet carriage passed by. " * 20 + "\n" + detail
+    h = hit("a", paragraph, document_id="revision", pos=4)
+    reply = answer(ContextStore(h), USER, "northern railway office station code")
+    assert reply["citations"] == [h]
+    assert reply["answer"].endswith(detail + " [1]")
+    assert reply["answer"].count("[1]") == 2
+
+
+def test_context_real_catalog_does_not_cross_tenant_boundary(tmp_path, context, monkeypatch):
+    from omnimind.core import KnowledgeBase
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    for suffix in ("OCR", "ASR_MODEL", "VLM_MODEL", "VLM_URL", "RERANK_MODEL"):
+        monkeypatch.delenv("OMNIMIND_" + suffix, raising=False)
+    kb = KnowledgeBase(tmp_path / "scoped")
+    for tenant, collection, label in (
+        ("demo", "notes", "North Gate"),
+        ("demo", "private", "Secret Gate"),
+        ("other", "notes", "Remote Gate"),
+    ):
+        path = tmp_path / "route.txt"
+        path.write_text(
+            f'The autumn train station access point is "{label}".',
+            encoding="utf-8",
+        )
+        kb.ingest(Principal(tenant, frozenset({"*"}), True), path, collection)
+    result = kb.answer(USER, "What is the autumn train station access point?")
+    assert result["grounded"] and "North Gate" in result["answer"]
+    assert "Secret Gate" not in str(result) and "Remote Gate" not in str(result)
+    for h in result["citations"]:
+        assert h["collection"] == "notes"
+        assert kb.evidence(USER, h["id"])["document_id"] == h["document_id"]

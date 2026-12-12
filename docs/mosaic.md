@@ -33,7 +33,7 @@ Use a clean environment to repeat the baseline. The runner rejects API-backed en
 
 ## What is measured
 
-The runner starts a fresh index for each question. Only the corresponding `haystack_sessions` become searchable. Templates, answer labels, generation prompts, persona fields, fact annotations and upstream filenames stay out of the index. Session timestamps are included. The query is the released `question` without additional instructions or date fields. The filtered files determine question membership. For example, the caption and omni files for `0083bb89` each have 14 items, while the filtered file has 13. Overlay alignment uses question ID, session ID, message order, role, content and media path. Mismatches fail the run.
+The runner starts a fresh index for each question. Only the corresponding `haystack_sessions` become searchable. Session timestamps are included. The adapter skips fields for templates, labels, generation prompts, persona facts and upstream filenames. An upstream textualization can itself contain a prompt, as recorded below. The query is the released `question` without additional instructions or date fields. The filtered files determine question membership. For example, the caption and omni files for `0083bb89` each have 14 items, while the filtered file has 13. Overlay alignment uses question ID, session ID, message order, role, content and media path. Mismatches fail the run.
 
 - **Session recall@k** averages the fraction of each answerable question’s `answer_session_ids` found in the top *k* search chunks. Repeated chunks from one session consume slots. **All sessions@k** is the fraction of answerable questions retrieving every required session.
 - **Citation session recall** uses the sessions cited by `KnowledgeBase.answer` instead. The reader has its own candidate pool and ranking. The same *k* sets its maximum answer evidence budget. Citing the right session does not establish that the quoted passage supports a claim.
@@ -65,6 +65,71 @@ The reader revision increased citation recall by 13.64 percentage points on the 
 
 **Input quality warning.** In the development sample one of 137 attachment occurrences in the upstream `omni` representation had a `textualized` string equal to its source `generation_prompt` after trimming whitespace. We kept the supplied representation unchanged and report it separately. This potential leakage makes it particularly unsuitable for inferring image comprehension. A literal string check cannot exclude other leakage. The pilot did not run original MOSAIC media. The test suite exercises native ingestion using a generated fixture.
 
-### Official evaluation still required
+## Frozen reader comparison on 895 questions
+
+The reader developers had access to both earlier pilot personas. The second comparison excludes **both** personas before scoring, including the earlier 15-question holdout. It keeps every question from the remaining 68 personas. This leaves 760 answerable and 135 unanswerable questions. All three representations use the same questions, each in its own index. We fixed text as the primary input and report the caption and omni inputs separately. Native MOSAIC media were outside this comparison.
+
+Use `--unseen` on the release layout above. It checks the SHA-256 digest of the sorted, tab-separated source filename, question ID and answerability triples against the pinned manifest before searching. The rows are joined with LF without a trailing newline. The expected digest is `77dae50118b865eb9db837aaa9c18b86cbdb50700b2979d0b03fe70148b48842`. Missing or reassigned items abort the run. The question ID digest alone is `e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87`.
+
+```sh
+python -m benchmarks.mosaic --root work/mosaic-full --unseen --representation text --k 5
+python -m benchmarks.mosaic --root work/mosaic-full --unseen --representation caption --k 5
+python -m benchmarks.mosaic --root work/mosaic-full --unseen --representation omni --k 5
+```
+
+All 204 files for the new personas were verified against their release sizes and Git blob IDs. The gzip and Brotli responses transferred 123.9 MB in about 111 seconds on the test machine, and the private gzip cache occupied 121.9 MB. The three complete annotation directories for 70 personas occupy 447.9 MB uncompressed. The runner reads a local release, and transfer speed is independent of reader performance.
+
+The benchmark replaces each unsupported C0 control character in message content with a single space. This affected 57 characters across 7 questions. No questions were dropped. Each textualized corpus had 80 extra questions outside the filtered inventory. The filtered sample referenced 5,736 audio, 4,179 image and 536 video attachments, counting repeated occurrences. Nine omni strings exactly matched the recorded generation prompt after trimming, compared with zero in caption. This check cannot detect paraphrased prompts or other shortcuts.
+
+### Reading the measurements
+
+For each answerable question, let *G* be the set of gold sessions and *C* the set of cited sessions. Citation F1 is twice the size of their intersection divided by the sum of the two set sizes, including a zero for abstentions. Citation precision averages the fraction of cited sessions in *G* **only when the answer includes citations**. The report gives that denominator as `precision_support`. Mean citation counts and response length are per answerable question, with zero for abstentions. A long response can incidentally contain an alias, so compare these costs as well as coverage.
+
+### Results
+
+The [aggregate reader comparison](../benchmarks/results/mosaic-unseen-895.json) covers 895 distinct questions. Arrows go from v0.1.0 to the frozen context reader. A single value applies to both readers. F1 changes and their paired 95% intervals use percentage points calculated before rounding.
+
+| Input | Retrieval recall@5 | Citation F1 | F1 change [95% interval] | Alias + full citation | False abstentions | Correct abstentions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| text | 92.92% | 35.00% → 31.13% | -3.86 [-5.26, -2.52] | 11/760 | 416/760 → 456/760 | 102/135 → 106/135 |
+| caption | 90.34% | 38.69% → 34.21% | -4.48 [-5.90, -3.14] | 10/760 → 13/760 | 392/760 → 435/760 | 94/135 → 98/135 |
+| omni | 88.78% | 39.96% → 35.95% | -4.02 [-5.51, -2.57] | 11/760 → 12/760 | 383/760 → 422/760 | 89/135 → 95/135 |
+
+**Citation F1 fell on all three inputs.** On text, the context reader correctly declined four more unanswerable questions and declined 40 more questions with available answers. Across the text questions, it returned citations on 304 of 760 answerable items, down from 344. Conditional citation precision was 84.38%, compared with 85.11% at baseline. The primary retrieval step still found every gold session in 619 of 760 cases. These results favor retaining the default local reader for this workload. The alias check measures a narrow form of answer coverage and cannot establish official QA accuracy.
+
+### Reproducing the reader-only comparison
+
+Both runs use the same source tree from [OmniMind v0.1.0](https://github.com/lamp-agent/omnimind/tree/81421ced64cd1a6381d72f923d60861b520a126c), with local-v2, exact search, one hop, no reranker and no enrichment. The candidate replaces only `answer.py` and `context_reader.py` in a private copy and sets `OMNIMIND_ANSWER_READER=context`. The report records hashes of both reader files. The probes used by the context reader have their own search budget. The standalone top-five retrieval metric is measured independently of those probes. Every question's top-five session recall and all-sessions indicator were checked for equality across the paired runs.
+
+The comparison used the release predictor with the additional diagnostics above. The current adapter applies the same control-character rule while assembling the transcript. To run it against the old package, start a clean PowerShell session at the repository root. Use fresh output paths. Omit both `--trace` arguments unless you need private traces for the paired interval calculation.
+
+```powershell
+git archive --format=zip --output=work/mosaic-v010.zip 81421ced64cd1a6381d72f923d60861b520a126c src/omnimind
+python -m zipfile -e work/mosaic-v010.zip work/mosaic-v010
+$run = "import sys, runpy; sys.path.insert(0, 'work/mosaic-v010/src'); runpy.run_module('benchmarks.mosaic', run_name='__main__')"
+python -c $run --root work/mosaic-full --unseen --representation text --k 5 --trace work/text-reference.jsonl
+Copy-Item src/omnimind/answer.py, src/omnimind/context_reader.py -Destination work/mosaic-v010/src/omnimind
+$env:OMNIMIND_ANSWER_READER = "context"
+python -c $run --root work/mosaic-full --unseen --representation text --k 5 --trace work/text-candidate.jsonl
+Remove-Item Env:OMNIMIND_ANSWER_READER
+```
+
+Repeat with `caption` and `omni` using new trace names and fresh extraction directories or run all three inputs before replacing files. Verify LF-normalized SHA-256 hashes against the report if replaying a later checkout.
+
+To reproduce the paired intervals, use two private traces for **the same representation**. The function checks question coverage and uniqueness. It resamples whole personas with replacement, reuses each draw for both readers and recomputes per-question averages within each draw. It uses 10,000 draws from NumPy's default generator seeded with `0x81421CE` and percentile bounds at 2.5% and 97.5%. Metrics with an empty denominator in any draw have no interval. These descriptive intervals do not adjust for multiple comparisons.
+
+```python
+from pathlib import Path
+from benchmarks.mosaic import compare_traces
+
+changes = compare_traces(
+    Path("work/mosaic-full"),
+    Path("work/text-reference.jsonl"),
+    Path("work/text-candidate.jsonl"),
+)
+print(changes["candidate_minus_reference"]["citation_session_f1"])
+```
+
+## Official evaluation still required
 
 The [upstream submission procedure](https://github.com/HKUST-KnowComp/MOSAIC/tree/9d3efe84290b0b7869cac653cdb5bc35e10b7d78#readme) specifies full predictions, a resolved credential-free configuration, aggregate results and raw outputs of the [official judge](https://github.com/HKUST-KnowComp/MOSAIC/blob/9d3efe84290b0b7869cac653cdb5bc35e10b7d78/evaluation/judge/eval_judge.py) using `qwen/qwen3.7-plus` at temperature zero with thinking disabled. It also uses its own refusal protocol. Neither the local alias check nor the grounded flag can replace those scores. The local traces use an independent schema. No predictions were submitted to a judge or public leaderboard.

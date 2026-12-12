@@ -33,6 +33,8 @@ type result struct {
 	Collection string
 	Text       string
 	Title      string
+	Start      float64 `json:"start_seconds"`
+	End        float64 `json:"end_seconds"`
 }
 
 func check(err error) {
@@ -114,8 +116,8 @@ func main() {
 		scopes = append(scopes, "tool:"+tool.Name)
 		specs[tool.Name] = tool.RemoteToolSpec
 	}
-	if len(specs) != 2 {
-		panic("expected the two example tools")
+	if len(specs) != 3 {
+		panic("expected the three example tools")
 	}
 	bridge, err := remote.New(remote.Config{AllowedEndpoints: endpoints, ResolveSecret: func(dest, ref string) (string, bool) {
 		return mac, ref == "OMNIMIND"
@@ -194,4 +196,27 @@ func main() {
 		panic("wrong image neighbor")
 	}
 	fmt.Println("PASS similar-image search ranked the second red image above blue")
+
+	var ordered struct {
+		Pairs []struct {
+			First, Then result
+			Gap         float64
+		}
+	}
+	check(json.Unmarshal(call("sequence", map[string]any{"first": "red", "then": "blue", "max_gap": 0.5}), &ordered))
+	if len(ordered.Pairs) != 1 {
+		panic("expected a single authorized sequence")
+	}
+	pair := ordered.Pairs[0]
+	if pair.First.End > pair.Then.Start || pair.Then.Start != 3 || pair.Gap != 0 || pair.First.EvidenceID == pair.Then.EvidenceID {
+		panic("wrong time order")
+	}
+	for _, clip := range []result{pair.First, pair.Then} {
+		var read struct{ Evidence result }
+		check(json.Unmarshal(call("evidence", map[string]any{"evidence_id": clip.EvidenceID}), &read))
+		if read.Evidence != clip || clip.Collection != "published-manuals" || clip.Title != "events.avi" || clip.End <= clip.Start {
+			panic("unexpected sequence evidence")
+		}
+	}
+	fmt.Println("PASS ordered video events and both original time ranges verified")
 }

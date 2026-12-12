@@ -1,0 +1,60 @@
+{
+  "audio_encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+  "audio_mode": "clap",
+  "candidates": 100,
+  "collection_license": "CC BY 4.0",
+  "documents": 256,
+  "fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+  "index": {
+    "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+    "previously_indexed": 256,
+    "segments": 534
+  },
+  "k": 10,
+  "min_tiou": null,
+  "mirror": "Fhrozen/FSD50k",
+  "mode": "dense",
+  "omnimind": "0.2.0",
+  "packages": {
+    "av": "19.1.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "torch": "2.12.1+cu130",
+    "transformers": "5.27.1"
+  },
+  "protocol": "fsd50k-eval-cc0-descriptions-v1",
+  "python": "3.13.12",
+  "queries": 256,
+  "rank_unit": "document",
+  "recording_license": "CC0 1.0",
+  "retrieval": {
+    "clap": {
+      "counts": {
+        "hit@1": 113,
+        "nonempty": 256,
+        "recall@5": 215,
+        "recall@k": 233
+      },
+      "n": 256,
+      "overall": {
+        "all@k": 0.910156,
+        "hit@1": 0.441406,
+        "mrr@k": 0.605704,
+        "ndcg@k": 0.680302,
+        "nonempty": 1.0,
+        "precision@k": 0.091016,
+        "recall@5": 0.839844,
+        "recall@k": 0.910156
+      }
+    }
+  },
+  "revision": "ccf1acaff12f3f4a4c10052dddafbb6d22152c9b",
+  "selection": "CC0, distinct uploaders, unique descriptions",
+  "sha256": {
+    "audio": "4a957613911ba43277e36c956d2349761272eaa2017ef604f2585d61f9364130",
+    "metadata": "ced921d00c4f7ace86b92c259689a1a40a8452808e93235021165ad2d8b77e6c",
+    "selection": "bf47a286ec7743c50618d5d27e4f5520996fb196861b5daeec515bc26a39c655"
+  },
+  "source": "10.5281/zenodo.4060432",
+  "suite": "fsd50k-descriptions"
+}

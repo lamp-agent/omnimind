@@ -14,6 +14,80 @@ After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.
 
 仓库根目录的 `Start-OmniMind.cmd` 会打开本地浏览器。神经模式需要 `.venv-neural` 环境，安装 `.[gemma,ocr,asr]` 并准备完整的本地模型目录。启动后首次推理会加载权重。查看终端输出可确认当前模式与资料目录。按 Ctrl+C 停止服务，资料会保留。脚本不自动下载模型。
 
+## 可选中文搜声音 · Optional sound search
+
+比如要用“海浪拍打礁石”检索录音或视频原声，可以在原有 Gemma 库上开启 CLAP 混合检索。
+OPUS-MT 在本机将中文查询译成英文供 CLAP 使用，常规检索仍使用原文。
+这项功能与 Whisper 转录相互独立。双击启动维持原配置，新增模型目录不会自动启用 CLAP 或中文翻译。
+建议用文字描述声音，选择混合检索并将范围设为音频或视频。纯关键词检索不会调用 CLAP。
+
+1. 在 `.venv-neural` 中额外安装 `.[clap,translation]`，将完整的
+   [CLAP 快照](https://huggingface.co/laion/clap-htsat-unfused/tree/8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a)
+   放入 `models\clap-htsat-unfused`。按[翻译模型指南](translation.md)将五个文件放入
+   `models\opus-mt-zh-en`，保留 `onnx` 子目录。
+2. 执行 `.\Start-OmniMind.cmd --audio --check`。检查输出中的数据目录、租户和模型标识。
+   `--check` 可放在 `--audio` 前后，始终只预检。预检会读取文件计算指纹，不加载权重推理。
+3. 确认资料库和租户无误、预检通过后，运行 `.\Start-OmniMind.cmd --audio`。
+   也可双击 [Start-OmniMind-Audio.cmd](../Start-OmniMind-Audio.cmd) 启动同一配置。该命令沿用 `.omnimind-gemma-signal`。缺少模型或运行环境时会退出，不会改用轻量库。
+   新导入的音视频会同时建立声音索引。以后启动时仍需传入 `--audio` 才会启用这项功能。
+
+### 旧库补齐声音索引
+
+当前租户的可读范围内如有缺失或版本不匹配的声音向量，预检或普通声音模式启动会停止，
+并提示使用 `omnimind audio-index`。原有资料仍可按原方式打开。需要补齐时先停止服务，
+核对下列参数与自己的库一致，再显式运行带 `-IndexAudio` 的命令。
+
+```powershell
+$profileArgs = @{
+    Environment = '.venv-neural'
+    GemmaPath = 'models\embeddinggemma-2'
+    ClapPath = 'models\clap-htsat-unfused'
+    TranslationPath = 'models\opus-mt-zh-en'
+    Ocr = $true
+}
+if (Test-Path -LiteralPath 'models\whisper-tiny\model.bin') {
+    $profileArgs.WhisperPath = 'models\whisper-tiny'
+}
+.\scripts\start-local.ps1 @profileArgs -IndexAudio -OpenBrowser
+```
+
+`-IndexAudio` 需要已有资料库。它只处理有写权限的当前版本音视频，跳过匹配的声音向量，补齐缺失项，
+替换旧版 CLAP 向量。它保留原文件、文档版本和通用索引。中途停止可再次执行。
+单独启用或关闭中文翻译无需重算。若曾关闭 CLAP 导入新音视频，下次开启时可能需要再次补齐。
+若只想检查，追加 `-CheckOnly`，该选项优先于 `-IndexAudio`。
+
+本地无授权文件时，租户由 `OMNIMIND_TENANT` 决定，默认为 `local`。
+启用 `OMNIMIND_ACCESS_FILE` 时，用受保护的环境变量 `OMNIMIND_TOKEN` 指定待检查的授权。
+检索范围按令牌中的租户和集合确定。只读令牌可以预检，补索引必须使用写令牌。
+未提供令牌时，启动器仅检查模型与通用编码器，提示声音覆盖情况未经核验。
+多租户需分别检查各授权范围。服务端的每次 HTTP 调用仍使用请求者自己的令牌。
+
+### Using the same library from the CLI
+
+`--audio` opts the neural shortcut into CPU CLAP hybrid retrieval and local
+Chinese query translation. For a lightweight library use the PowerShell
+launcher with `-ClapPath` and omit `-GemmaPath`. Use `-DataDirectory` for a
+custom library. The sound flags never select a different data directory.
+
+To fill an existing catalog without starting the server, run the following
+from the checkout in a separate PowerShell session. Replace the data path and
+tenant with the ones printed during preflight. On a protected library, keep
+the same access file and provide a write grant via `OMNIMIND_TOKEN`. Its
+tenant and collections determine the allowed scope. Use `--collection NAME`
+to limit a run or `--history` to include previous versions.
+
+```powershell
+$env:OMNIMIND_HOME = (Resolve-Path '.omnimind-gemma-signal').Path
+$env:OMNIMIND_TENANT = 'local'
+$env:OMNIMIND_CLAP_PATH = (Resolve-Path 'models\clap-htsat-unfused').Path
+.\.venv-neural\Scripts\omnimind.exe audio-index
+```
+
+The CLI only needs the CLAP snapshot for this step. Check the same scope
+again with `.\Start-OmniMind.cmd --check --audio`. If the launcher's output
+says coverage was skipped, provide a grant to verify that tenant and its
+collections before serving queries. The launcher never enumerates other tenants.
+
 ## Verify one local process end to end
 
 Install the `dev`, `gemma`, `ocr` and `asr` extras in the same environment. Set `OMNIMIND_GEMMA_TEST_PATH` to a local snapshot and the `OMNIMIND_TEST_OCR_*` and `OMNIMIND_TEST_ASR_*` test variables from [the enrichment guide](enrich.md). Use a short recording and a clear image with a known phrase. Then run the optional CPU test.
@@ -21,6 +95,8 @@ Install the `dev`, `gemma`, `ocr` and `asr` extras in the same environment. Set 
 ```powershell
 .\.venv-neural\Scripts\python.exe -m pytest -q tests/test_neural_integration.py -rs
 ```
+
+To exercise sound indexing in the same test, install the `clap` and `translation` extras. Set `OMNIMIND_CLAP_TEST_PATH` and `OMNIMIND_TEST_TRANSLATION_PATH` to the corresponding model directories. This adds coverage and bilingual audio-score checks. Leave both unset for the base neural profile.
 
 It creates an isolated temporary catalog and drives the HTTP application directly. It imports and searches a Chinese note, the two supplied samples, a generated video with audio and a PDF. It verifies evidence IDs, recognized words, the video time range and one cited answer. Modality filters deliberately limit the candidate set. Use [the evaluation suites](evaluation.md) to measure ranking quality.
 
@@ -80,6 +156,9 @@ Paths with spaces are supported. For example:
 | `-GemmaPath` | Local EmbeddingGemma 2 snapshot containing `model.safetensors`, processor, tokenizer and configuration files. |
 | `-Device` | Gemma device. Defaults to `cpu`. Use `cuda` or `cuda:N` with compatible hardware and PyTorch. |
 | `-WhisperPath` | Local faster-whisper model directory with `model.bin`, `tokenizer.json` and `config.json`. CPU int8 transcription. |
+| `-ClapPath` | Local CLAP snapshot. Sets `OMNIMIND_AUDIO_MODE=hybrid` and `OMNIMIND_CLAP_PATH`. Works with either base encoder. |
+| `-TranslationPath` | Local OPUS-MT directory. Sets `OMNIMIND_TRANSLATION_PATH` for Chinese sound queries. Requires `-ClapPath`. |
+| `-IndexAudio` | Explicitly fill missing or outdated current sound vectors in the authorized scope before serving. Requires `-ClapPath` and write permission. `-CheckOnly` always prevents writes. |
 | `-Ocr` | Read visible text in images, PDF pages and representative video frames. |
 | `-OcrFrames` | Enable OCR and also inspect additional sampled video frames. This costs more time. |
 | `-DataDirectory` | Explicit catalog and object-store location. Defaults to separate `.omnimind-local` and `.omnimind-gemma-signal` directories under the checkout. |
@@ -112,7 +191,9 @@ the same `OMNIMIND_GEMMA_PATH` and `OMNIMIND_GEMMA_DEVICE`. Each process
 performing model inference can require a separate copy of the weights.
 
 The launcher preserves `OMNIMIND_ACCESS_FILE`, `OMNIMIND_TENANT` and
-`OMNIMIND_MAX_UPLOAD_MB` if configured. Other inherited `OMNIMIND_*` settings,
+`OMNIMIND_MAX_UPLOAD_MB` if configured. It uses `OMNIMIND_TOKEN` only for
+sound coverage checks and indexing and removes it from the child environment.
+Other inherited `OMNIMIND_*` settings,
 including external API endpoints and LampOS integrations, are cleared in the
 child. For a custom deployment, use `omnimind serve` with explicit settings
 instead. The default loopback workspace grants local access to the selected

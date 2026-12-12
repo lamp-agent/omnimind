@@ -2,6 +2,14 @@
 
 These are system tests and local measurements. A high score on a generated fixture does not establish a general state-of-the-art result. The public text and audio sets measure different tasks and should never be averaged together.
 
+## Additional public data evaluations
+
+- [Text descriptions of sounds](audio-evaluation.md) compare a general encoder, a dedicated sound encoder, local translation and fusion on 1,600 ESC-50 recordings.
+- [FSD50K uploader descriptions](audio-captions.md) measure retrieval of individual recordings and include the effect of a silent-window correction.
+- [Sound order](audio-sequence.md) checks both returned windows against known event intervals in recordings assembled from pairs of real sounds.
+- [Flickr8k](vision.md) covers image-to-text and text-to-image retrieval. [PE-Video](video.md) checks silent clip retrieval.
+- [MOSAIC](mosaic.md) separates session recall, support for citations and refusal behavior on multi-session questions.
+
 ## Run locally
 
 From the repository root in a Python 3.11+ environment, install the project's development dependencies. A clean environment selects the offline encoder and extractive answerer.

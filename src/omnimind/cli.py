@@ -47,8 +47,32 @@ def status():
             tenant=who.tenant,
             encoder=kb.encoder.name,
             enrichment=kb.enricher.name,
+            sound_index=kb.sound.status(kb, who),
             totals=kb.stats(who),
             collections=kb.collections(who),
+        )
+    )
+
+
+@app.command("audio-index")
+def audio_index(collection: Library = None, history: bool = False):
+    """Populate the optional sound index in an existing library. Safe to resume."""
+    from .audio_index import SoundIndex
+    from .storage import Catalog
+
+    who = _who()
+    if not who.write:
+        raise PermissionError("A write grant is required to index audio")
+    if not (home() / "catalog.sqlite3").is_file():
+        raise ValueError("Library not found")
+
+    def progress(n):
+        if n and n % 160 == 0:
+            typer.echo(f"Indexed {n} sound windows", err=True)
+
+    output(
+        SoundIndex(mode="clap").fill(
+            Catalog(home()), who, collection, history=history, progress=progress
         )
     )
 

@@ -10,6 +10,7 @@ import threading
 import time
 import wave
 from pathlib import Path
+from unittest.mock import Mock
 
 import av
 import numpy as np
@@ -20,7 +21,14 @@ from PIL import Image
 
 from omnimind.config import Access
 from omnimind.mcp_remote import Remote, _endpoint
-from omnimind.mcp_server import _citation, _current_grant, configured_principal, create_server
+from omnimind.mcp_server import (
+    _citation,
+    _current_grant,
+    _invoke,
+    _Sequence,
+    configured_principal,
+    create_server,
+)
 from omnimind.types import Principal
 
 
@@ -83,6 +91,32 @@ def test_bounded_citations():
     assert page["text"] == "乙" and page["next_offset"] is None
 
 
+def test_sequence_bounds_and_timing():
+    kb = Mock()
+    scope = Principal("team", frozenset({"manuals"}))
+    args = _Sequence(first="applause", then="music")
+    hit = {"title": "concert", "text": "a" * 5000, "source": "internal-path"}
+    kb.sequence.return_value = [
+        {
+            "first": dict(hit, id="a", start=0.3125, end=2.5),
+            "then": dict(hit, id="b", start=4.125, end=8.0),
+            "gap": 1.625,
+            "score": 0.9,
+        }
+    ] * 10
+    blocks, result = _invoke(kb, scope, args)
+    kb.sequence.assert_called_once_with(
+        scope, first="applause", then="music", max_gap=60, limit=3, collection=None
+    )
+    assert not blocks and len(result["pairs"]) == 3
+    pair = result["pairs"][0]
+    assert pair["gap"] == 1.625 and pair["first"]["start"] == 0.3125
+    assert pair["then"]["start"] == 4.125
+    for side in ("first", "then"):
+        assert len(pair[side]["text"]) == pair[side]["next_offset"] == 256
+    assert "internal-path" not in json.dumps(result)
+
+
 def _movie(path):
     with av.open(str(path), mode="w") as stream:
         video = stream.add_stream("mpeg4", rate=4)
@@ -103,6 +137,32 @@ def _movie(path):
         audio.pts = 0
         stream.mux(sound.encode(audio))
         stream.mux(sound.encode())
+
+
+def _sequence_corpus(home, tmp_path):
+    """Put the same event sequence in three scopes so an unfiltered query would leak."""
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(home)
+    path = tmp_path / "lights.avi"
+    with av.open(str(path), "w") as mux:
+        video = mux.add_stream("mpeg4", rate=8)
+        video.codec_context.width = 192
+        video.codec_context.height = 144
+        video.codec_context.pix_fmt = "yuv420p"
+        for n in range(48):
+            color = "red" if n < 24 else "blue"
+            frame = av.VideoFrame.from_image(Image.new("RGB", (192, 144), color))
+            frame.pts = n
+            mux.mux(video.encode(frame))
+        mux.mux(video.encode())
+
+    for tenant, collection in [("team", "private"), ("elsewhere", "manuals"), ("team", "manuals")]:
+        owner = Principal(tenant, frozenset({collection}), True)
+        kb.ingest(owner, path, collection, source="internal-path", title="Lights")
+    pairs = kb.sequence(owner, "red", "blue", max_gap=0.5)
+    assert len(pairs) == 1
+    return pairs[0]
 
 
 def _fixture_corpus(home: Path, tmp_path: Path):
@@ -241,6 +301,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             "kb_collections",
             "kb_search",
             "kb_search_media",
+            "kb_search_sequence",
             "kb_evidence",
             "kb_preview",
             "kb_related",
@@ -326,6 +387,37 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             assert "Private revision." not in message
             assert str(tmp_path) not in message and audio[:80] not in message
         assert collections == (await request("kb_collections")).structuredContent["collections"]
+
+        # Compare both transports with the core over the same live catalog.
+        expected = _sequence_corpus(home, tmp_path)
+        prompts = {"first": "red", "then": "blue", "max_gap": 0.5}
+        sequence = await request("kb_search_sequence", **prompts)
+        assert "internal-path" not in sequence.content[0].text
+        (pair,) = sequence.structuredContent["pairs"]
+        assert pair["gap"] == expected["gap"] and pair["score"] == pytest.approx(expected["score"])
+        assert pair["first"]["id"] != pair["then"]["id"]
+        for side in ("first", "then"):
+            assert pair[side] == _citation(expected[side], 256)
+            evidence = await request("kb_evidence", evidence_id=pair[side]["id"])
+            assert evidence.structuredContent["start"] == pair[side]["start"]
+            assert evidence.structuredContent["end"] == pair[side]["end"]
+        scoped = await request("kb_search_sequence", **prompts, collection="manuals", limit=1)
+        assert scoped.structuredContent == sequence.structuredContent
+        reversed_events = await request("kb_search_sequence", first="blue", then="red")
+        assert reversed_events.structuredContent == {"pairs": []}
+        for invalid in (
+            {"collection": "private"},
+            {"tenant": "elsewhere"},
+            {"as_of": "2001-01-01T00:00:00Z"},
+            {"first": " Blue "},
+            {"max_gap": -1},
+            {"max_gap": 21601},
+            {"limit": 6},
+            {"then": "x" * 2049},
+        ):
+            denied = await client.call_tool("kb_search_sequence", {**prompts, **invalid})
+            assert denied.isError
+            assert pair["first"]["id"] not in denied.content[0].text
         if remote:
             assert not (tmp_path / "unused").exists()
             for change in (
@@ -340,6 +432,8 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
                 denied = await client.call_tool("kb_collections", {})
                 assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
+        revoked = await client.call_tool("kb_search_sequence", prompts)
+        assert revoked.isError
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text

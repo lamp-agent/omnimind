@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lamp-omnimind"
-version = "0.1.0"
+version = "0.2.0"
 description = "Evidence-first multimodal retrieval for documents, images, audio and video"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,8 @@ Documentation = "https://github.com/lamp-agent/omnimind/blob/main/README.md"
 Issues = "https://github.com/lamp-agent/omnimind/issues"
 
 [project.optional-dependencies]
+clap = ["torch>=2.9,<3","transformers>=5.18,<6","safetensors>=0.5","librosa>=0.11"]
+translation = ["onnxruntime>=1.20,<2","sentencepiece>=0.2.0,<1"]
 rerank = ["onnxruntime>=1.20,<2", "tokenizers>=0.21,<1"]
 ann = ["usearch>=2.26.6,<3"]
 ocr = ["rapidocr-onnxruntime>=1.4.4,<2"]

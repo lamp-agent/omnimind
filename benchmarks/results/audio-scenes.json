@@ -1,0 +1,395 @@
+{
+  "clap": {
+    "candidates": 50,
+    "classes": 50,
+    "details": {
+      "audio_mode": "clap",
+      "fingerprints": {
+        "en": "1cc2804ce8b4d66d424832d3b23a6acca3994b1dfbac6a1d0df988d6cd8508b3",
+        "full": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+        "index": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+        "queries": "aa8b319d8c94a4cdf28291343d9560caca3151ec89c1a42959078239dc100346",
+        "text_to_audio": "129cc028be70dc9daaaeed86780e53bcd73b633e655935a9fa8f62c53764520d",
+        "zh": "737b7cd30e6cfe5181f87d35d94482187de53f4b02f606ff1dafbc19985bbd1e"
+      },
+      "fold": 1,
+      "task": "text_to_audio_v2",
+      "translation_configured": false
+    },
+    "documents": 1600,
+    "fingerprint": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+    "index": {
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "omnimind_seconds": 13.103,
+      "previously_indexed": 1600,
+      "segments": 1846,
+      "sound_encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+      "sound_vectors": 1846
+    },
+    "k": 10,
+    "primary": "natural/ndcg@k",
+    "queries": 150,
+    "rank_unit": "document",
+    "scores": {
+      "en": {
+        "hit@1": 0.96,
+        "mrr@k": 0.98,
+        "ndcg@k": 0.959571,
+        "precision@k": 0.958,
+        "recall@k": 0.299375
+      },
+      "natural": {
+        "hit@1": 0.5,
+        "mrr@k": 0.516111,
+        "ndcg@k": 0.494357,
+        "precision@k": 0.493,
+        "recall@k": 0.154062
+      },
+      "text_to_audio": {
+        "hit@1": 0.9,
+        "mrr@k": 0.922333,
+        "ndcg@k": 0.887338,
+        "precision@k": 0.886,
+        "recall@k": 0.276875
+      },
+      "zh": {
+        "hit@1": 0.04,
+        "mrr@k": 0.052222,
+        "ndcg@k": 0.029143,
+        "precision@k": 0.028,
+        "recall@k": 0.00875
+      }
+    },
+    "seed": 42,
+    "system": {
+      "asr_configured": false,
+      "chat_configured": false,
+      "ocr_requested": false,
+      "omnimind": "0.1.0",
+      "os": "Windows",
+      "packages": {
+        "Pillow": "13.0.0",
+        "av": "19.1.0",
+        "numpy": "2.5.5",
+        "pypdfium2": "5.15.2"
+      },
+      "python": "3.12.10",
+      "reranker_configured": false,
+      "vlm_configured": false
+    }
+  },
+  "clap-mt": {
+    "candidates": 50,
+    "classes": 50,
+    "details": {
+      "audio_mode": "clap",
+      "fingerprints": {
+        "en": "1cc2804ce8b4d66d424832d3b23a6acca3994b1dfbac6a1d0df988d6cd8508b3",
+        "full": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+        "index": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+        "queries": "aa8b319d8c94a4cdf28291343d9560caca3151ec89c1a42959078239dc100346",
+        "text_to_audio": "129cc028be70dc9daaaeed86780e53bcd73b633e655935a9fa8f62c53764520d",
+        "zh": "737b7cd30e6cfe5181f87d35d94482187de53f4b02f606ff1dafbc19985bbd1e"
+      },
+      "fold": 1,
+      "task": "text_to_audio_v2",
+      "translation_configured": true
+    },
+    "documents": 1600,
+    "fingerprint": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+    "index": {
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "omnimind_seconds": 6.859,
+      "previously_indexed": 1600,
+      "segments": 1846,
+      "sound_encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+      "sound_vectors": 1846
+    },
+    "k": 10,
+    "primary": "natural/ndcg@k",
+    "queries": 150,
+    "rank_unit": "document",
+    "scores": {
+      "en": {
+        "hit@1": 0.96,
+        "mrr@k": 0.98,
+        "ndcg@k": 0.959571,
+        "precision@k": 0.958,
+        "recall@k": 0.299375
+      },
+      "natural": {
+        "hit@1": 0.93,
+        "mrr@k": 0.956667,
+        "ndcg@k": 0.912958,
+        "precision@k": 0.91,
+        "recall@k": 0.284375
+      },
+      "text_to_audio": {
+        "hit@1": 0.9,
+        "mrr@k": 0.922333,
+        "ndcg@k": 0.887338,
+        "precision@k": 0.886,
+        "recall@k": 0.276875
+      },
+      "zh": {
+        "hit@1": 0.9,
+        "mrr@k": 0.933333,
+        "ndcg@k": 0.866345,
+        "precision@k": 0.862,
+        "recall@k": 0.269375
+      }
+    },
+    "seed": 42,
+    "system": {
+      "asr_configured": false,
+      "chat_configured": false,
+      "ocr_requested": false,
+      "omnimind": "0.1.0",
+      "os": "Windows",
+      "packages": {
+        "Pillow": "13.0.0",
+        "av": "19.1.0",
+        "numpy": "2.5.5",
+        "pypdfium2": "5.15.2"
+      },
+      "python": "3.12.10",
+      "reranker_configured": false,
+      "vlm_configured": false
+    }
+  },
+  "gemma": {
+    "candidates": 50,
+    "classes": 50,
+    "details": {
+      "audio_mode": "off",
+      "fingerprints": {
+        "en": "1cc2804ce8b4d66d424832d3b23a6acca3994b1dfbac6a1d0df988d6cd8508b3",
+        "full": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+        "index": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+        "queries": "aa8b319d8c94a4cdf28291343d9560caca3151ec89c1a42959078239dc100346",
+        "text_to_audio": "129cc028be70dc9daaaeed86780e53bcd73b633e655935a9fa8f62c53764520d",
+        "zh": "737b7cd30e6cfe5181f87d35d94482187de53f4b02f606ff1dafbc19985bbd1e"
+      },
+      "fold": 1,
+      "task": "text_to_audio_v2",
+      "translation_configured": false
+    },
+    "documents": 1600,
+    "fingerprint": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+    "index": {
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "omnimind_seconds": 1.991,
+      "previously_indexed": 1600,
+      "segments": 1846
+    },
+    "k": 10,
+    "primary": "natural/ndcg@k",
+    "queries": 150,
+    "rank_unit": "document",
+    "scores": {
+      "en": {
+        "hit@1": 0.4,
+        "mrr@k": 0.50927,
+        "ndcg@k": 0.335585,
+        "precision@k": 0.322,
+        "recall@k": 0.100625
+      },
+      "natural": {
+        "hit@1": 0.33,
+        "mrr@k": 0.456825,
+        "ndcg@k": 0.312706,
+        "precision@k": 0.306,
+        "recall@k": 0.095625
+      },
+      "text_to_audio": {
+        "hit@1": 0.34,
+        "mrr@k": 0.439857,
+        "ndcg@k": 0.272749,
+        "precision@k": 0.258,
+        "recall@k": 0.080625
+      },
+      "zh": {
+        "hit@1": 0.26,
+        "mrr@k": 0.404381,
+        "ndcg@k": 0.289828,
+        "precision@k": 0.29,
+        "recall@k": 0.090625
+      }
+    },
+    "seed": 42,
+    "system": {
+      "asr_configured": false,
+      "chat_configured": false,
+      "ocr_requested": false,
+      "omnimind": "0.1.0",
+      "os": "Windows",
+      "packages": {
+        "Pillow": "13.0.0",
+        "av": "19.1.0",
+        "numpy": "2.5.5",
+        "pypdfium2": "5.15.2"
+      },
+      "python": "3.12.10",
+      "reranker_configured": false,
+      "vlm_configured": false
+    }
+  },
+  "joint-exact": {
+    "candidates": 50,
+    "classes": 50,
+    "details": {
+      "audio_mode": "hybrid",
+      "fingerprints": {
+        "en": "1cc2804ce8b4d66d424832d3b23a6acca3994b1dfbac6a1d0df988d6cd8508b3",
+        "full": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+        "index": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+        "queries": "aa8b319d8c94a4cdf28291343d9560caca3151ec89c1a42959078239dc100346",
+        "text_to_audio": "129cc028be70dc9daaaeed86780e53bcd73b633e655935a9fa8f62c53764520d",
+        "zh": "737b7cd30e6cfe5181f87d35d94482187de53f4b02f606ff1dafbc19985bbd1e"
+      },
+      "fold": 1,
+      "task": "text_to_audio_v2",
+      "translation_configured": true
+    },
+    "documents": 1600,
+    "fingerprint": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+    "index": {
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "omnimind_seconds": 4.822,
+      "previously_indexed": 1600,
+      "segments": 1846,
+      "sound_encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+      "sound_vectors": 1846
+    },
+    "k": 10,
+    "primary": "natural/ndcg@k",
+    "queries": 150,
+    "rank_unit": "document",
+    "scores": {
+      "en": {
+        "hit@1": 0.98,
+        "mrr@k": 0.99,
+        "ndcg@k": 0.960967,
+        "precision@k": 0.958,
+        "recall@k": 0.299375
+      },
+      "natural": {
+        "hit@1": 0.94,
+        "mrr@k": 0.965,
+        "ndcg@k": 0.921034,
+        "precision@k": 0.918,
+        "recall@k": 0.286875
+      },
+      "text_to_audio": {
+        "hit@1": 0.92,
+        "mrr@k": 0.944,
+        "ndcg@k": 0.898532,
+        "precision@k": 0.894,
+        "recall@k": 0.279375
+      },
+      "zh": {
+        "hit@1": 0.9,
+        "mrr@k": 0.94,
+        "ndcg@k": 0.881102,
+        "precision@k": 0.878,
+        "recall@k": 0.274375
+      }
+    },
+    "seed": 42,
+    "system": {
+      "asr_configured": false,
+      "chat_configured": false,
+      "ocr_requested": false,
+      "omnimind": "0.1.0",
+      "os": "Windows",
+      "packages": {
+        "Pillow": "13.0.0",
+        "av": "19.1.0",
+        "numpy": "2.5.5",
+        "pypdfium2": "5.15.2"
+      },
+      "python": "3.12.10",
+      "reranker_configured": false,
+      "vlm_configured": false
+    }
+  },
+  "joint-mt": {
+    "candidates": 50,
+    "classes": 50,
+    "details": {
+      "audio_mode": "hybrid",
+      "fingerprints": {
+        "en": "1cc2804ce8b4d66d424832d3b23a6acca3994b1dfbac6a1d0df988d6cd8508b3",
+        "full": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+        "index": "9e104ba4b2f53be8c7318290d8f96f047d737a7a65e4e70e9c3dec84de8ef5d1",
+        "queries": "aa8b319d8c94a4cdf28291343d9560caca3151ec89c1a42959078239dc100346",
+        "text_to_audio": "129cc028be70dc9daaaeed86780e53bcd73b633e655935a9fa8f62c53764520d",
+        "zh": "737b7cd30e6cfe5181f87d35d94482187de53f4b02f606ff1dafbc19985bbd1e"
+      },
+      "fold": 1,
+      "task": "text_to_audio_v2",
+      "translation_configured": true
+    },
+    "documents": 1600,
+    "fingerprint": "f664a7306658b55964992f7ba41d91e73251c37dbe4eaa8ead8eda41fa83d1e0",
+    "index": {
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "omnimind_seconds": 4.485,
+      "previously_indexed": 1600,
+      "segments": 1846,
+      "sound_encoder": "clap-htsat-unfused:512:v1:float32:90f80deac51668327e7fc500",
+      "sound_vectors": 1846
+    },
+    "k": 10,
+    "primary": "natural/ndcg@k",
+    "queries": 150,
+    "rank_unit": "document",
+    "scores": {
+      "en": {
+        "hit@1": 0.98,
+        "mrr@k": 0.99,
+        "ndcg@k": 0.960967,
+        "precision@k": 0.958,
+        "recall@k": 0.299375
+      },
+      "natural": {
+        "hit@1": 0.94,
+        "mrr@k": 0.965,
+        "ndcg@k": 0.921034,
+        "precision@k": 0.918,
+        "recall@k": 0.286875
+      },
+      "text_to_audio": {
+        "hit@1": 0.92,
+        "mrr@k": 0.944,
+        "ndcg@k": 0.898532,
+        "precision@k": 0.894,
+        "recall@k": 0.279375
+      },
+      "zh": {
+        "hit@1": 0.9,
+        "mrr@k": 0.94,
+        "ndcg@k": 0.881102,
+        "precision@k": 0.878,
+        "recall@k": 0.274375
+      }
+    },
+    "seed": 42,
+    "system": {
+      "asr_configured": false,
+      "chat_configured": false,
+      "ocr_requested": false,
+      "omnimind": "0.1.0",
+      "os": "Windows",
+      "packages": {
+        "Pillow": "13.0.0",
+        "av": "19.1.0",
+        "numpy": "2.5.5",
+        "pypdfium2": "5.15.2"
+      },
+      "python": "3.12.10",
+      "reranker_configured": false,
+      "vlm_configured": false
+    }
+  }
+}

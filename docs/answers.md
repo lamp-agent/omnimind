@@ -70,6 +70,46 @@ To compare modes with your own data, record the question, expected evidence
 IDs and expected refusal for missing information. Compare both recall and
 citation precision. Adding more context can introduce unrelated documents.
 
+## Experimental reading of related passages
+
+The [895-question comparison](mosaic.md) found lower citation F1 with this option across all three textual inputs. Use the default reader unless a separate evaluation on your own material supports changing it.
+
+A caption, transcript or meeting record can mention an object early and give
+the value of its label several lines later. For collections with that pattern,
+set `OMNIMIND_ANSWER_READER=context` on the process doing the answering. The
+standard mode remains `default`. Both modes use the same API and catalog.
+No model service is required for either extractive mode.
+
+```sh
+export OMNIMIND_ANSWER_READER=context
+omnimind ask "Which station access code? Which station transfer route?" -c events
+```
+
+* For longer questions the reader can search two parts of the question
+  separately in the lexical index. It splits on punctuation or a content-word
+  boundary. Each search can contribute up to four candidates.
+* It inspects adjacent segments for up to four distinct documents, with the
+  same principal, collection and revision. It favors candidate passages that
+  cover previously unseen question terms. Repeated passages from one source
+  receive lower priority.
+* With extractive answers it checks whether the leading excerpt ends in a
+  question. It can reconsider an unsupported result using the expanded
+  candidates. The new answer must include a literal value or cover all original
+  query terms. A single-source excerpt can gain one related value from the same
+  segment or its immediate neighbor when at least two matching terms connect
+  them. For an answer spanning two documents, one further record can contribute
+  if it shares an extra name or identifier and relevant terms with the answer.
+* Multiple quotations from the same segment reuse one citation number. An
+  adjacent segment has its own marker, ID and source coordinates. If chat
+  synthesis is configured, its provider can see the additional excerpts
+  within the same overall window limit. Exact quote validation still applies.
+
+The extra searches and local passage scoring increase latency. Related names
+can refer to different people, and an earlier quotation may have been corrected
+in another conversation. Review the cited dates and source text for conflicts.
+The reader cannot recover facts omitted from a caption or infer a missing
+measurement. Evaluate it on your own questions before enabling it broadly.
+
 ## Optional chat synthesis
 
 Set these environment variables for the **process serving the questions**.
@@ -82,6 +122,7 @@ data off the machine. Leave the URL unset for extractive mode.
 | `OMNIMIND_ANSWER_URL` | Full OpenAI-compatible chat completions endpoint, for example `http://127.0.0.1:8000/v1/chat/completions`. Non-loopback services require HTTPS. |
 | `OMNIMIND_ANSWER_MODEL` | Model name registered at that endpoint. Required when the URL is set. |
 | `OMNIMIND_ANSWER_API_KEY` | Optional bearer key supplied through your local secret manager. |
+| `OMNIMIND_ANSWER_READER` | `default` for standard selection or `context` for related passages. |
 | `OMNIMIND_ANSWER_HOPS` | `1` for direct search or `2` for graph expansion. |
 
 The endpoint must accept `response_format={"type":"json_object"}` and return
@@ -127,3 +168,8 @@ and graph tests, cross-collection checks and examples of invalid citations.
 音视频问答依赖可用的转写、OCR 或画面描述。没有可读文本时仍可通过媒体检索找到
 原件。可选的聊天模型会接收问题和经过筛选的文字证据，启用前请核实模型服务的数据
 使用权限。程序会验证引用与原文是否一致，语义、数值含义和事实仍需结合原件核实。
+
+[895 道留出题的对照](mosaic.md)中，实验阅读器的引用 F1 在三类输入上均有下降，建议优先使用默认模式。若记录中前后几段分别出现主题和具体数值，可在提供问答的进程中设置
+`OMNIMIND_ANSWER_READER=context`。该模式按问句拆分检索，并检查同一版本的相邻
+片段。不同片段分别标注来源，同一片段的多处摘录共用一个编号。默认模式仍为
+`default`。额外检索会增加延迟，重名、旧记录和缺失的图像描述仍可能影响结论。

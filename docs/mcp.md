@@ -1,7 +1,7 @@
 # Read-only MCP for OmniMind
 
 An MCP host starts `omnimind-mcp` as a child process. It speaks JSON-RPC over
-stdin/stdout and exposes the same six read-only tools in either mode. Choose
+stdin/stdout and exposes the same seven read-only tools in either mode. Choose
 embedded mode for an index on this machine or the HTTP bridge for one central
 OmniMind instance shared by several clients. Each process has a fixed tenant and
 an explicit set of collections.
@@ -78,7 +78,7 @@ the client's protected environment. Keep tokens out of checked-in files.
 Every tool call rechecks the current token against the same tenant and
 intersects the allowed collections with the process grant. Removing the token
 from the grant file stops subsequent calls. A writable bearer still gets only
-the six read tools. A process launched without these settings trusts its local
+the seven read tools. A process launched without these settings trusts its local
 operator and uses only the explicit tenant and collections.
 
 ## Client examples for embedded mode
@@ -160,6 +160,7 @@ title and version. Say which details you could not verify.”
 | `kb_evidence` | `{"evidence_id":"<hit.id>"}` | Up to 4,000 more characters. Pass back `next_offset` as `offset` while present |
 | `kb_preview` | `{"evidence_id":"<hit.id>","kind":"audio"}` | A short WAV clip or a JPEG image plus a citation |
 | `kb_search_media` | `{"evidence_id":"<hit.id>","kind":"image","collection":"training"}` | Similar evidence using the preview as a query |
+| `kb_search_sequence` | `{"first":"red light","then":"blue light","max_gap":5,"collection":"training"}` | Pairs of ordered audio or video windows with separate citations and a gap in seconds |
 | `kb_related` | `{"evidence_id":"<hit.id>","limit":4}` | Adjacent passages and cross-document neighbors with shared terms. Verify every claim in the returned evidence. |
 
 All tools return JSON text and MCP `structuredContent`. Each citation carries an
@@ -168,7 +169,7 @@ or time range where applicable. Time values are in seconds. To read a citation,
 use its evidence `id` with `kb_evidence`. The server omits raw source paths and
 free-form metadata. `score` measures ranking relevance.
 
-Both search tools accept `collection`, `modalities` and `limit` (1–10, default 5).
+`kb_search` and `kb_search_media` accept `collection`, `modalities` and `limit` (1–10, default 5).
 Possible modalities are `text`, `pdf`, `image`, `video` and `audio`.
 The optional `query` field of `kb_search_media` refines a media query.
 For a new file, a local client can pass `mime_type` plus `data_base64` instead
@@ -185,6 +186,21 @@ resized to fit 768 × 768 pixels. Sounds start at the evidence boundary and run
 for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
+
+### Finding two events in order
+
+Use `kb_search_sequence` with two different descriptions, `first` and `then`,
+up to 2,048 characters each. Optionally narrow the search to one authorized
+`collection`. The tool returns `pairs` from current revisions, at most one pair
+per recording. The default `limit` is 3 and the allowed range is 1–5.
+Set `max_gap` to the allowed delay in seconds (0–21,600, default 60).
+
+Each pair includes `score`, `gap` and two citations. Use `first.id` and `then.id`
+separately with `kb_preview` or `kb_evidence`. Each citation includes the original
+`start` and `end` in seconds and up to 256 characters of text. The gap runs from
+`first.end` to `then.start`. These times describe indexed windows. Verify both
+windows before reporting event timing. Events within a single window cannot
+form a pair. An empty `pairs` list means no qualifying match was found.
 
 ## Operational boundaries
 
@@ -228,3 +244,9 @@ text and location metadata.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**按先后顺序找片段。** 用 `kb_search_sequence` 传入
+`{"first":"红灯亮起","then":"蓝灯亮起","max_gap":5}`。工具只配对同一录音或视频
+当前版本中互不重叠的两个片段，默认返回 3 组，最多 5 组。对每组 `pairs` 结果，
+分别用 `first.id` 和 `then.id` 调用 `kb_preview` 核实内容。两段各自保留原始起止时间。
+`gap` 表示前段结束至后段开始的秒数。片段边界只能帮助定位，精确时刻需核对原始素材。

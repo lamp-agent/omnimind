@@ -435,7 +435,8 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
         return _abstain(query)
 
     lines: list[str] = []
-    cited: list[int] = []
+    cited: dict[str, int] = {}
+    windows: set[int] = set()
     for claim in claims:
         text = claim.text.strip()
         if not text or re.search(r"[\[\]<>\r\n]|https?://", text, re.I):
@@ -448,9 +449,10 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
             if idx >= len(passages) or quote not in passages[idx].quote or not _terms(quote):
                 return _abstain(query)
             quotes.append(quote)
-            if idx not in cited:
-                cited.append(idx)
-            marker = f"[{cited.index(idx) + 1}]"
+            key = passages[idx].hit["id"]
+            windows.add(idx)
+            cited.setdefault(key, idx)
+            marker = f"[{list(cited).index(key) + 1}]"
             if marker not in markers:
                 markers.append(marker)
         supporting = _normal("\n".join(quotes))
@@ -468,7 +470,7 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
         if bool(_NEGATIVE.search(_normal(text))) != bool(_NEGATIVE.search(supporting)):
             return _abstain(query)
         lines.append(text + " " + "".join(markers))
-    cited_text = " ".join(passages[i].quote for i in cited)
+    cited_text = " ".join(passages[i].quote for i in windows)
     if not lines or not set(_NUMBERS.findall(_normal(query))) <= set(
         _NUMBERS.findall(_normal(cited_text))
     ):
@@ -476,7 +478,7 @@ def _synthesize(url: str, query: str, passages: list[_Passage]) -> dict:
     return {
         "answer": "\n".join(lines),
         "grounded": True,
-        "citations": [passages[i].hit for i in cited],
+        "citations": [passages[i].hit for i in cited.values()],
     }
 
 
@@ -495,6 +497,9 @@ def answer(
     hops = os.getenv("OMNIMIND_ANSWER_HOPS", "1").strip()
     if hops not in ("1", "2"):
         raise ValueError("OMNIMIND_ANSWER_HOPS must be 1 or 2")
+    reader = os.getenv("OMNIMIND_ANSWER_READER", "default").strip()
+    if reader not in {"default", "context"}:
+        raise RuntimeError("OMNIMIND_ANSWER_READER must be default or context")
     hits = kb.search(who, query, collection=collection, limit=min(36, max(12, limit * 2)))
     terms = _terms(query)
     ranked = [part for i, hit in enumerate(hits) if (part := _rank(hit, terms, i))]
@@ -517,7 +522,12 @@ def answer(
         ranked.sort(key=lambda p: p.quality, reverse=True)
     if not ranked:
         return _abstain(query)
-    if url := os.getenv("OMNIMIND_ANSWER_URL", "").strip():
+    url = os.getenv("OMNIMIND_ANSWER_URL", "").strip()
+    if reader == "context":
+        from .context_reader import read
+
+        return read(kb, who, query, ranked, collection, limit, url)
+    if url:
         usable = [
             p
             for p in ranked

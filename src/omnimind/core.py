@@ -18,6 +18,7 @@ import numpy as np
 
 from . import lexical, media
 from .answer import answer
+from .audio_index import SoundIndex
 from .embeddings import Encoder
 from .enrich import Enricher
 from .storage import Catalog, document_view, scope
@@ -35,6 +36,7 @@ class KnowledgeBase(Catalog):
         self.encoder = encoder if encoder is not None else Encoder()
         self.enricher = enricher if enricher is not None else Enricher()
         self._model = threading.RLock()
+        self.sound = SoundIndex()
         self._extractor = "v1/" + self.enricher.name
         with self.connection(write=True) as db:
             db.execute("INSERT OR IGNORE INTO settings VALUES('epoch','0')")
@@ -57,16 +59,17 @@ class KnowledgeBase(Catalog):
         # Temp tables spill to disk and don't hold the catalog's write lock during inference.
         db.execute("""CREATE TEMP TABLE batch(
           pos INTEGER PRIMARY KEY, id TEXT, modality TEXT, text TEXT, start REAL, end REAL,
-          page INTEGER,meta TEXT,image BLOB,vec BLOB,terms TEXT,links TEXT)""")
+          page INTEGER,meta TEXT,image BLOB,vec BLOB,terms TEXT,links TEXT,sound BLOB)""")
         count = 0
         with closing(media.extract(path)) as source:
             for batch in _batches(source):
                 with self._model:
+                    sounds = self.sound.encode(batch)
                     enhanced = self.enricher.enrich(batch)
                     vectors = self.encode(enhanced)
-                for segment, vector in zip(enhanced, vectors, strict=True):
+                for segment, vector, sound in zip(enhanced, vectors, sounds, strict=True):
                     db.execute(
-                        "INSERT INTO batch VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "INSERT INTO batch VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
                             count,
                             uuid4().hex,
@@ -83,6 +86,7 @@ class KnowledgeBase(Catalog):
                                 lexical.entities(title + "\n" + segment.text, tags),
                                 ensure_ascii=False,
                             ),
+                            sound,
                         ),
                     )
                     count += 1
@@ -187,6 +191,13 @@ class KnowledgeBase(Catalog):
                     )
                     joins = " FROM batch b JOIN chunks c ON c.id=b.id "
                     db.execute("INSERT INTO vectors SELECT c.seq,b.vec" + joins)
+                    if self.sound.mode != "off":
+                        db.execute(
+                            "INSERT INTO audio_vectors SELECT c.seq,?,b.sound"
+                            + joins
+                            + "WHERE c.modality IN ('audio','video')",
+                            (self.sound.encoder.name,),
+                        )
                     db.execute(
                         "INSERT INTO previews SELECT c.seq,b.image"
                         + joins

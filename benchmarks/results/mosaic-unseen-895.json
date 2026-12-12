@@ -1,0 +1,416 @@
+{
+  "baseline_commit": "81421ced64cd1a6381d72f923d60861b520a126c",
+  "bootstrap": {
+    "unit": "persona",
+    "seed": 135537102,
+    "draws": 10000,
+    "method": "paired percentile 95%, question-weighted ratios",
+    "personas": 68
+  },
+  "runs": [
+    {
+      "representation": "text",
+      "v0.1.0": {
+        "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895",
+        "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+        "representation": "text",
+        "k": 5,
+        "questions": 895,
+        "personas": 68,
+        "sorted_ids_sha256": "e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87",
+        "canonical_id_set": false,
+        "encoder": "local-v2",
+        "enricher": "off",
+        "answer_hops": "1",
+        "reranker_enabled": false,
+        "reader_sha256_lf": "f5bdf645eb228cfe6014c35880be2613fcea8bcff0ee10a9574c4b6a16dd813b",
+        "prediction_runner_sha256_lf": "43e7ab07aa2a06d246f2f16f648546fdda80f0a790f58c20da9ab9ca7c2c9ce6",
+        "answerable": {
+          "count": 760,
+          "session_recall_at_k": 0.9291666666666667,
+          "all_sessions_at_k": 0.8144736842105263,
+          "citation_session_recall": 0.34342105263157896,
+          "alias_with_gold_citation": 0.014473684210526316,
+          "false_abstention": 0.5473684210526316,
+          "citation_session_precision": 0.8510658914728683,
+          "precision_support": 344,
+          "citation_session_f1": 0.3499718045112782,
+          "cited_chunks": 1.1394736842105264,
+          "cited_sessions": 0.8868421052631579,
+          "response_chars": 257.1842105263158
+        },
+        "unanswerable": {
+          "count": 135,
+          "correct_abstention": 0.7555555555555555
+        },
+        "answer_reader": "default"
+      },
+      "context": {
+        "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895",
+        "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+        "representation": "text",
+        "k": 5,
+        "questions": 895,
+        "personas": 68,
+        "sorted_ids_sha256": "e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87",
+        "canonical_id_set": false,
+        "encoder": "local-v2",
+        "enricher": "off",
+        "answer_hops": "1",
+        "reranker_enabled": false,
+        "reader_sha256_lf": "5064ab26288de9d547b0d5627d2e271a7a40f184b608e3c732b1c206a444af9c",
+        "prediction_runner_sha256_lf": "43e7ab07aa2a06d246f2f16f648546fdda80f0a790f58c20da9ab9ca7c2c9ce6",
+        "answerable": {
+          "count": 760,
+          "session_recall_at_k": 0.9291666666666667,
+          "all_sessions_at_k": 0.8144736842105263,
+          "citation_session_recall": 0.3076754385964912,
+          "alias_with_gold_citation": 0.014473684210526316,
+          "false_abstention": 0.6,
+          "citation_session_precision": 0.84375,
+          "precision_support": 304,
+          "citation_session_f1": 0.3113377192982456,
+          "cited_chunks": 1.055263157894737,
+          "cited_sessions": 0.8210526315789474,
+          "response_chars": 243.43552631578947
+        },
+        "unanswerable": {
+          "count": 135,
+          "correct_abstention": 0.7851851851851852
+        },
+        "context_reader_sha256_lf": "007f751a52b48562cb259a42fa4a4e0920af62db7597e1ff4ce41d8f0ffa1ad4",
+        "answer_reader": "context"
+      },
+      "context_minus_v010": {
+        "session_recall_at_k": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "all_sessions_at_k": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "citation_session_recall": {
+          "delta": -0.03574561403508775,
+          "low95": -0.04948990048144483,
+          "high95": -0.0222812567788058
+        },
+        "alias_with_gold_citation": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "false_abstention": {
+          "delta": 0.05263157894736836,
+          "low95": 0.03585644617432954,
+          "high95": 0.07001385255128528
+        },
+        "citation_session_precision": {
+          "delta": -0.007315891472868263,
+          "low95": -0.01887619225079605,
+          "high95": 0.004304182941211277
+        },
+        "citation_session_f1": {
+          "delta": -0.038634085213032576,
+          "low95": -0.05262700679977654,
+          "high95": -0.025220254695155583
+        },
+        "cited_chunks": {
+          "delta": -0.08421052631578951,
+          "low95": -0.12936724754584883,
+          "high95": -0.04100529100529115
+        },
+        "cited_sessions": {
+          "delta": -0.06578947368421051,
+          "low95": -0.1006535947712418,
+          "high95": -0.031331592689294974
+        },
+        "response_chars": {
+          "delta": -13.748684210526307,
+          "low95": -24.409833521669228,
+          "high95": -3.2950898565491897
+        },
+        "correct_abstention": {
+          "delta": 0.029629629629629672,
+          "low95": 0.007352941176470562,
+          "high95": 0.059259259259259234
+        }
+      }
+    },
+    {
+      "representation": "caption",
+      "v0.1.0": {
+        "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895",
+        "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+        "representation": "caption",
+        "k": 5,
+        "questions": 895,
+        "personas": 68,
+        "sorted_ids_sha256": "e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87",
+        "canonical_id_set": false,
+        "encoder": "local-v2",
+        "enricher": "off",
+        "answer_hops": "1",
+        "reranker_enabled": false,
+        "reader_sha256_lf": "f5bdf645eb228cfe6014c35880be2613fcea8bcff0ee10a9574c4b6a16dd813b",
+        "prediction_runner_sha256_lf": "43e7ab07aa2a06d246f2f16f648546fdda80f0a790f58c20da9ab9ca7c2c9ce6",
+        "answerable": {
+          "count": 760,
+          "session_recall_at_k": 0.9033991228070175,
+          "all_sessions_at_k": 0.7513157894736842,
+          "citation_session_recall": 0.375,
+          "alias_with_gold_citation": 0.013157894736842105,
+          "false_abstention": 0.5157894736842106,
+          "citation_session_precision": 0.8854166666666666,
+          "precision_support": 368,
+          "citation_session_f1": 0.3869298245614035,
+          "cited_chunks": 1.2513157894736842,
+          "cited_sessions": 0.8802631578947369,
+          "response_chars": 275.62368421052633
+        },
+        "unanswerable": {
+          "count": 135,
+          "correct_abstention": 0.6962962962962963
+        },
+        "answer_reader": "default"
+      },
+      "context": {
+        "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895",
+        "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+        "representation": "caption",
+        "k": 5,
+        "questions": 895,
+        "personas": 68,
+        "sorted_ids_sha256": "e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87",
+        "canonical_id_set": false,
+        "encoder": "local-v2",
+        "enricher": "off",
+        "answer_hops": "1",
+        "reranker_enabled": false,
+        "reader_sha256_lf": "5064ab26288de9d547b0d5627d2e271a7a40f184b608e3c732b1c206a444af9c",
+        "prediction_runner_sha256_lf": "43e7ab07aa2a06d246f2f16f648546fdda80f0a790f58c20da9ab9ca7c2c9ce6",
+        "answerable": {
+          "count": 760,
+          "session_recall_at_k": 0.9033991228070175,
+          "all_sessions_at_k": 0.7513157894736842,
+          "citation_session_recall": 0.3337719298245614,
+          "alias_with_gold_citation": 0.017105263157894738,
+          "false_abstention": 0.5723684210526315,
+          "citation_session_precision": 0.877948717948718,
+          "precision_support": 325,
+          "citation_session_f1": 0.34208646616541355,
+          "cited_chunks": 1.1368421052631579,
+          "cited_sessions": 0.8026315789473685,
+          "response_chars": 253.68026315789473
+        },
+        "unanswerable": {
+          "count": 135,
+          "correct_abstention": 0.725925925925926
+        },
+        "context_reader_sha256_lf": "007f751a52b48562cb259a42fa4a4e0920af62db7597e1ff4ce41d8f0ffa1ad4",
+        "answer_reader": "context"
+      },
+      "context_minus_v010": {
+        "session_recall_at_k": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "all_sessions_at_k": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "citation_session_recall": {
+          "delta": -0.041228070175438614,
+          "low95": -0.0557029324884828,
+          "high95": -0.027524924143909887
+        },
+        "alias_with_gold_citation": {
+          "delta": 0.0039473684210526334,
+          "low95": -0.0039787798408488055,
+          "high95": 0.011673151750972761
+        },
+        "false_abstention": {
+          "delta": 0.05657894736842095,
+          "low95": 0.040268238472936514,
+          "high95": 0.07339541406891144
+        },
+        "citation_session_precision": {
+          "delta": -0.007467948717948647,
+          "low95": -0.017862921920440564,
+          "high95": 0.002041800044759486
+        },
+        "citation_session_f1": {
+          "delta": -0.04484335839598996,
+          "low95": -0.059001559563342215,
+          "high95": -0.03143217026109694
+        },
+        "cited_chunks": {
+          "delta": -0.11447368421052628,
+          "low95": -0.16644474034620504,
+          "high95": -0.06640106241699884
+        },
+        "cited_sessions": {
+          "delta": -0.07763157894736838,
+          "low95": -0.10978874883286657,
+          "high95": -0.047180631703183214
+        },
+        "response_chars": {
+          "delta": -21.943421052631606,
+          "low95": -34.765753012048236,
+          "high95": -9.634936171139767
+        },
+        "correct_abstention": {
+          "delta": 0.029629629629629672,
+          "low95": 0.0,
+          "high95": 0.06666666666666665
+        }
+      }
+    },
+    {
+      "representation": "omni",
+      "v0.1.0": {
+        "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895",
+        "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+        "representation": "omni",
+        "k": 5,
+        "questions": 895,
+        "personas": 68,
+        "sorted_ids_sha256": "e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87",
+        "canonical_id_set": false,
+        "encoder": "local-v2",
+        "enricher": "off",
+        "answer_hops": "1",
+        "reranker_enabled": false,
+        "reader_sha256_lf": "f5bdf645eb228cfe6014c35880be2613fcea8bcff0ee10a9574c4b6a16dd813b",
+        "prediction_runner_sha256_lf": "43e7ab07aa2a06d246f2f16f648546fdda80f0a790f58c20da9ab9ca7c2c9ce6",
+        "answerable": {
+          "count": 760,
+          "session_recall_at_k": 0.887828947368421,
+          "all_sessions_at_k": 0.7118421052631579,
+          "citation_session_recall": 0.38355263157894737,
+          "alias_with_gold_citation": 0.014473684210526316,
+          "false_abstention": 0.5039473684210526,
+          "citation_session_precision": 0.8961096374889478,
+          "precision_support": 377,
+          "citation_session_f1": 0.39961152882205514,
+          "cited_chunks": 1.3078947368421052,
+          "cited_sessions": 0.9052631578947369,
+          "response_chars": 284.59605263157897
+        },
+        "unanswerable": {
+          "count": 135,
+          "correct_abstention": 0.6592592592592592
+        },
+        "answer_reader": "default"
+      },
+      "context": {
+        "benchmark": "MOSAIC offline diagnostics (unofficial)",
+        "split": "unseen-895",
+        "data_revision": "c4567178d7430d87484db1ab207f5c8aaa26199a",
+        "representation": "omni",
+        "k": 5,
+        "questions": 895,
+        "personas": 68,
+        "sorted_ids_sha256": "e27188c6abd5122b8be5e835cafade4e659d9f11baf05e1ab97a39a8e7a65b87",
+        "canonical_id_set": false,
+        "encoder": "local-v2",
+        "enricher": "off",
+        "answer_hops": "1",
+        "reranker_enabled": false,
+        "reader_sha256_lf": "5064ab26288de9d547b0d5627d2e271a7a40f184b608e3c732b1c206a444af9c",
+        "prediction_runner_sha256_lf": "43e7ab07aa2a06d246f2f16f648546fdda80f0a790f58c20da9ab9ca7c2c9ce6",
+        "answerable": {
+          "count": 760,
+          "session_recall_at_k": 0.887828947368421,
+          "all_sessions_at_k": 0.7118421052631579,
+          "citation_session_recall": 0.34736842105263155,
+          "alias_with_gold_citation": 0.015789473684210527,
+          "false_abstention": 0.5552631578947368,
+          "citation_session_precision": 0.8888067061143984,
+          "precision_support": 338,
+          "citation_session_f1": 0.35945488721804514,
+          "cited_chunks": 1.2184210526315788,
+          "cited_sessions": 0.8473684210526315,
+          "response_chars": 270.3671052631579
+        },
+        "unanswerable": {
+          "count": 135,
+          "correct_abstention": 0.7037037037037037
+        },
+        "context_reader_sha256_lf": "007f751a52b48562cb259a42fa4a4e0920af62db7597e1ff4ce41d8f0ffa1ad4",
+        "answer_reader": "context"
+      },
+      "context_minus_v010": {
+        "session_recall_at_k": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "all_sessions_at_k": {
+          "delta": 0.0,
+          "low95": 0.0,
+          "high95": 0.0
+        },
+        "citation_session_recall": {
+          "delta": -0.03618421052631582,
+          "low95": -0.050810607028269485,
+          "high95": -0.022163897561700816
+        },
+        "alias_with_gold_citation": {
+          "delta": 0.0013157894736842111,
+          "low95": 0.0,
+          "high95": 0.00398406374501992
+        },
+        "false_abstention": {
+          "delta": 0.051315789473684204,
+          "low95": 0.03293807641633728,
+          "high95": 0.06976897386401935
+        },
+        "citation_session_precision": {
+          "delta": -0.007302931374549404,
+          "low95": -0.01675337342304529,
+          "high95": 0.0019149732192307474
+        },
+        "citation_session_f1": {
+          "delta": -0.04015664160401,
+          "low95": -0.05514566678878038,
+          "high95": -0.025658944358928796
+        },
+        "cited_chunks": {
+          "delta": -0.08947368421052637,
+          "low95": -0.1436170212765957,
+          "high95": -0.03856382978723416
+        },
+        "cited_sessions": {
+          "delta": -0.05789473684210533,
+          "low95": -0.09399590199367146,
+          "high95": -0.02257486609851983
+        },
+        "response_chars": {
+          "delta": -14.228947368421075,
+          "low95": -27.172371791589864,
+          "high95": -1.9788396281587588
+        },
+        "correct_abstention": {
+          "delta": 0.04444444444444451,
+          "low95": 0.014705882352941235,
+          "high95": 0.08148148148148149
+        }
+      }
+    }
+  ],
+  "inputs": "One index per question. Replace disallowed C0 controls in visible messages with a space.",
+  "primary_input": "text",
+  "native_media_evaluated": false,
+  "official_judge": false,
+  "comparison": "Frozen answer.py and context_reader.py over the v0.1.0 package, all other sources unchanged."
+}

@@ -32,6 +32,8 @@ function localizeControls() {
   languageName.lang = t('en', 'zh-CN');
   languageName.textContent = t('EN', '中文');
   $('filter').placeholder = t('筛选文件名、标签…', 'Filter by file name or tag…');
+  $('firstEvent').placeholder = t('例如，红色画面', 'e.g. red scene');
+  $('thenEvent').placeholder = t('例如，蓝色画面', 'e.g. blue scene');
 }
 
 function el(tag, props = {}, ...children) {
@@ -197,7 +199,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     navOpen(false);
     if (state.view !== 'explore') changeView('explore');
-    $('query').focus();
+    focusQuery();
   }
 });
 
@@ -350,6 +352,8 @@ function connect() {
       state.token = token.value.trim();
       $('modal').close();
       state.scope = state.fileType = $('filter').value = $('query').value = '';
+      $('firstEvent').value = $('thenEvent').value = '';
+      $('eventGap').value = '60';
       state.status = null;
       state.collections = [];
       state.files = [];
@@ -367,6 +371,29 @@ function connect() {
       fields([
         [t('工作空间', 'Workspace'), s.tenant],
         [t('编码器', 'Encoder'), s.encoder],
+        ...(s.sound_index
+          ? [
+              [
+                t('声音索引', 'Sound index'),
+                `CLAP · ${s.sound_index.indexed} / ${s.sound_index.total}`,
+              ],
+              [
+                t('中文声音查询翻译', 'Chinese sound queries'),
+                s.sound_index.translation ? t('本地翻译', 'Local translation') : t('关闭', 'Disabled'),
+              ],
+              ...(s.sound_index.pending
+                ? [
+                    [
+                      t('待索引', 'Pending'),
+                      t(
+                        '请管理员运行 omnimind audio-index',
+                        'Ask an administrator to run omnimind audio-index',
+                      ),
+                    ],
+                  ]
+                : []),
+            ]
+          : []),
         [t('版本', 'Version'), s.version],
         [t('权限', 'Access'), s.write ? t('可读写', 'Editor') : t('只读', 'Reader')],
       ]),
@@ -813,6 +840,10 @@ function resetSearch() {
   $('searchView').classList.remove('active');
   $('submit').disabled = false;
 }
+const isSequence = () => state.action === 'find' && $('mode').value === 'sequence';
+function focusQuery() {
+  $(isSequence() ? 'firstEvent' : 'query').focus();
+}
 // Review is opt-in. Only an explicit submission can send raw evidence to the selected model.
 function setMedia(file, related = null) {
   if (file && state.action === 'ask') state.action = 'find';
@@ -837,10 +868,13 @@ function setMedia(file, related = null) {
     );
   }
   $('media').value = '';
-  $('attach').hidden = state.action === 'ask' || (reviewing && !!related);
   $('modeControl').hidden = state.action !== 'find';
-  $('mode').options[1].disabled = attached;
-  if (attached && $('mode').value === 'lexical') $('mode').value = 'hybrid';
+  $('mode').options[1].disabled = $('sequence').disabled = attached;
+  if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
+  const sequence = isSequence();
+  $('events').disabled = $('events').hidden = !sequence;
+  $('query').hidden = $('search').noValidate = sequence;
+  $('attach').hidden = sequence || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
   if (reviewing) {
     $('query').setAttribute('aria-describedby', 'mediaNotice');
@@ -873,12 +907,28 @@ for (const action of ['find', 'ask', 'perceive']) {
       setMedia(action === 'ask' ? null : state.media);
       if (!restricted()) home();
     }
-    $('query').focus();
+    focusQuery();
   };
 }
+$('mode').onchange = () => {
+  const wasSequence = !$('events').hidden;
+  setMedia(state.media, state.related);
+  if (isSequence() !== wasSequence) {
+    if (!restricted()) home();
+    focusQuery();
+  }
+};
+$('swapEvents').onclick = () => {
+  const first = $('firstEvent');
+  const then = $('thenEvent');
+  [first.value, then.value] = [then.value, first.value];
+  if ($('searchView').classList.contains('active')) submit();
+  else focusQuery();
+};
 $('attach').onclick = () => $('media').click();
 $('media').onchange = () => setMedia($('media').files[0] || null);
 droppable($('search'), (files) => {
+  if (isSequence() && !restricted()) home();
   setMedia(files[0]);
   $('query').focus();
 });
@@ -892,6 +942,22 @@ $('search').onsubmit = (e) => {
   e.preventDefault();
   submit();
 };
+function sequenceQuery() {
+  const first = $('firstEvent').value.trim();
+  const then = $('thenEvent').value.trim();
+  const gap = $('eventGap');
+  if (!first || !then || first.toLowerCase() === then.toLowerCase()) {
+    notify(t('请分别描述两个不同的事件。', 'Describe two different events.'));
+    $(first ? 'thenEvent' : 'firstEvent').focus();
+    return null;
+  }
+  if (!gap.validity.valid) {
+    notify(t('最大间隔应在 0 至 21600 秒之间。', 'Enter a gap between 0 and 21,600 seconds.'));
+    gap.focus();
+    return null;
+  }
+  return { first, then, max_gap: gap.valueAsNumber, limit: 20, ...collArg() };
+}
 async function submit(filter = '') {
   const query = $('query').value.trim();
   const { action, media, related } = state;
@@ -907,7 +973,12 @@ async function submit(filter = '') {
     connect();
     return;
   }
-  if (!query && !media && !related) {
+  const sequence = isSequence() ? sequenceQuery() : null;
+  if (isSequence() && !sequence) {
+    home();
+    return;
+  }
+  if (!sequence && !query && !media && !related) {
     home();
     $('query').focus();
     return;
@@ -936,7 +1007,8 @@ async function submit(filter = '') {
   try {
     let result;
     const req = { method: 'POST', signal: task.signal };
-    if (action === 'ask') result = await api('/api/answer', { ...req, json: args });
+    if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
+    else if (action === 'ask') result = await api('/api/answer', { ...req, json: args });
     else if (media) {
       const fd = new FormData();
       for (const [k, v] of Object.entries(args)) fd.set(k, v);
@@ -958,7 +1030,7 @@ async function submit(filter = '') {
       result = await api(reviewing ? '/api/perceive' : '/api/search', { ...req, json: args });
     }
     if (task.signal.aborted) return;
-    lastResults = { result, ask, filter, reviewing };
+    lastResults = { result, ask, filter, reviewing, sequence };
     renderResults(lastResults, task);
   } catch (err) {
     if (!task.signal.aborted)
@@ -974,7 +1046,45 @@ async function submit(filter = '') {
   }
 }
 
-function renderResults({ result, ask, filter, reviewing }, task) {
+function sequenceResult({ first, then, gap }, query, previews) {
+  const seconds = gap.toLocaleString(locale, { maximumFractionDigits: 3 });
+  function segment(hit, order, prompt) {
+    const title = [order, prompt, hit.title, where(hit)].join(' · ');
+    const button = btn(null, title, null, () => details(hit), 'event-link');
+    if (hit.modality === 'video') {
+      const img = el('img', { class: 'thumb', alt: '' });
+      img.dataset.id = hit.id;
+      button.append(img);
+      previews.observe(img);
+    } else button.append(badge(hit));
+    button.append(
+      div(
+        'result-body',
+        div('row-heading', small(order), el('b', { class: 'truncate' }, prompt)),
+        el('span', { class: 'where' }, where(hit)),
+      ),
+      icon('right'),
+    );
+    return button;
+  }
+  return div(
+    'event-pair',
+    div(
+      'row-heading',
+      badge(first),
+      el('b', { class: 'truncate', title: first.title }, first.title),
+      el('span', { class: 'muted truncate' }, first.collection),
+    ),
+    div(
+      'event-path',
+      segment(first, t('先出现', 'First'), query.first),
+      div('gap', icon('arrow'), t('间隔 ' + seconds + ' 秒', seconds + 's gap')),
+      segment(then, t('后出现', 'Then'), query.then),
+    ),
+  );
+}
+
+function renderResults({ result, ask, filter, reviewing, sequence }, task) {
   const output = $('output');
   const hits = ask ? result.citations : result;
   output.replaceChildren();
@@ -1006,11 +1116,13 @@ function renderResults({ result, ask, filter, reviewing }, task) {
       ),
     );
   }
-  const heading = div(
-    'list-heading',
-    el('h2', {}, (ask ? t('引用来源', 'Sources') : t('检索结果', 'Results')) + ' · ' + hits.length),
-  );
-  if (!ask) {
+  const title = sequence
+    ? t('顺序匹配', 'Matching sequences')
+    : ask
+      ? t('引用来源', 'Sources')
+      : t('检索结果', 'Results');
+  const heading = div('list-heading', el('h2', {}, title + ' · ' + hits.length));
+  if (!ask && !sequence) {
     const type = el(
       'select',
       { 'aria-label': t('结果类型', 'Result type'), onchange: (e) => submit(e.target.value) },
@@ -1030,12 +1142,23 @@ function renderResults({ result, ask, filter, reviewing }, task) {
         div(
           'placeholder',
           icon('search'),
-          el('b', {}, t('没有匹配的片段', 'No matching segments')),
+          el(
+            'b',
+            {},
+            sequence
+              ? t('没有匹配的片段组合', 'No matching sequences')
+              : t('没有匹配的片段', 'No matching segments'),
+          ),
           small(
-            t(
-              '试试其他关键词、文件类型或知识库。',
-              'Try different keywords, a different file type or another collection.',
-            ),
+            sequence
+              ? t(
+                  '试试放宽最大间隔，或调整事件描述。',
+                  'Try a larger gap or describe the events differently.',
+                )
+              : t(
+                  '试试其他关键词、文件类型或知识库。',
+                  'Try different keywords, a different file type or another collection.',
+                ),
           ),
         ),
       );
@@ -1055,6 +1178,10 @@ function renderResults({ result, ask, filter, reviewing }, task) {
   );
   task.signal.addEventListener('abort', () => previews.disconnect());
   hits.forEach((hit, index) => {
+    if (sequence) {
+      output.append(sequenceResult(hit, sequence, previews));
+      return;
+    }
     const b = btn(
       null,
       t('查看证据 ', 'View source ') + hit.title + ' ' + where(hit),

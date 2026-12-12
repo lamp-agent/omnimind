@@ -26,6 +26,8 @@ _INPUTS = (
 async def test_neural_workspace(tmp_path, monkeypatch):
     model, picture, printed, recording, whisper, spoken = (os.environ[key] for key in _INPUTS)
     language = os.getenv("OMNIMIND_TEST_ASR_LANGUAGE", "")
+    sound_path = os.getenv("OMNIMIND_CLAP_TEST_PATH")
+    translate_path = os.getenv("OMNIMIND_TEST_TRANSLATION_PATH")
     for key in list(os.environ):
         if key.startswith("OMNIMIND_"):
             monkeypatch.delenv(key)
@@ -40,6 +42,11 @@ async def test_neural_workspace(tmp_path, monkeypatch):
         "OMNIMIND_ASR_LANGUAGE": language,
     }.items():
         monkeypatch.setenv(key, value)
+    if sound_path:
+        monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "hybrid")
+        monkeypatch.setenv("OMNIMIND_CLAP_PATH", sound_path)
+        if translate_path:
+            monkeypatch.setenv("OMNIMIND_TRANSLATION_PATH", translate_path)
     video = tmp_path / "film.avi"
     _video(video, 0)
     pdf = tmp_path / "report.pdf"
@@ -72,6 +79,14 @@ async def test_neural_workspace(tmp_path, monkeypatch):
                 assert hit["end"] > hit["start"] >= 0
             else:
                 assert any(query.casefold() in row["text"].casefold() for row in hits)
+        if sound_path:
+            stats = (await api.get("status")).raise_for_status().json()["sound_index"]
+            assert stats["mode"] == "hybrid" and stats["pending"] == 0
+            assert stats["audible"] >= 1 and stats["translation"] == bool(translate_path)
+            for query in ["speech", "有人在说话"] if translate_path else ["speech"]:
+                body = {"query": query, "modalities": ["audio"]}
+                hits = (await api.post("search", json=body)).raise_for_status().json()
+                assert hits and "audio" in hits[0]["scores"]
         reply = (
             (await api.post("answer", json={"query": "潮汐声音展在哪里？"}))
             .raise_for_status()

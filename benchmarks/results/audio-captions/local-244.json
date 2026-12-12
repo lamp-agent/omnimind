@@ -1,0 +1,85 @@
+{
+  "audio_encoder": null,
+  "audio_mode": "off",
+  "candidates": 100,
+  "collection_license": "CC BY 4.0",
+  "documents": 256,
+  "fingerprint": "4b1e5fdb4553377e76c07ec832c701c0d5873423d5e6dc659ae8122225a00995",
+  "index": {
+    "encoder": "local-v2",
+    "previously_indexed": 0,
+    "segments": 534
+  },
+  "k": 10,
+  "min_tiou": null,
+  "mirror": "Fhrozen/FSD50k",
+  "mode": "dense",
+  "omnimind": "0.2.0",
+  "packages": {
+    "av": "19.1.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "protocol": "fsd50k-eval-cc0-descriptions-v1",
+  "python": "3.12.10",
+  "queries": 244,
+  "rank_unit": "document",
+  "recording_license": "CC0 1.0",
+  "retrieval": {
+    "off": {
+      "counts": {
+        "hit@1": 1,
+        "nonempty": 19,
+        "recall@5": 3,
+        "recall@k": 3
+      },
+      "n": 244,
+      "overall": {
+        "all@k": 0.012295,
+        "hit@1": 0.004098,
+        "mrr@k": 0.006148,
+        "ndcg@k": 0.007628,
+        "nonempty": 0.077869,
+        "precision@k": 0.00123,
+        "recall@5": 0.012295,
+        "recall@k": 0.012295
+      }
+    }
+  },
+  "revision": "ccf1acaff12f3f4a4c10052dddafbb6d22152c9b",
+  "selection": "CC0, distinct uploaders, unique descriptions",
+  "sensitivity": {
+    "excluded_queries": 12,
+    "excluded_sha256": "cb9c1ea717b5cfb515c1425b5cdddcba50d3b534a23ecc653ae02a29056be510",
+    "primary_fingerprint": "fe7f866223f70d0b4014455ed69c4bc2d4a463c5d2106449966c599576976f65",
+    "source_overlaps": {
+      "clotho-development.csv": {
+        "matches": 5,
+        "sha256": "b054a8d9d0f88436e7cf6341c82a70e9e975c3b3ddd560d9b04f2cd5fdc75949",
+        "unknown_ids": 8
+      },
+      "clotho-evaluation.csv": {
+        "matches": 2,
+        "sha256": "1b8a7c184d3b6472a57a21c4c38ff13ba0613e6014a9bf4379251387f435aa70",
+        "unknown_ids": 5
+      },
+      "clotho-validation.csv": {
+        "matches": 0,
+        "sha256": "066026ae1bc20277614ae9d4fffea085d959f0b5e40120751b8d3e717f5faa97",
+        "unknown_ids": 6
+      },
+      "esc50.csv": {
+        "matches": 5,
+        "sha256": "ca660da60191a97de289983a05821c9382d852a38a2ba8428980816b68cf6246",
+        "unknown_ids": 0
+      }
+    }
+  },
+  "sha256": {
+    "audio": "4a957613911ba43277e36c956d2349761272eaa2017ef604f2585d61f9364130",
+    "metadata": "ced921d00c4f7ace86b92c259689a1a40a8452808e93235021165ad2d8b77e6c",
+    "selection": "bf47a286ec7743c50618d5d27e4f5520996fb196861b5daeec515bc26a39c655"
+  },
+  "source": "10.5281/zenodo.4060432",
+  "suite": "fsd50k-descriptions"
+}
