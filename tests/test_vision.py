@@ -198,3 +198,83 @@ def test_catalog_rounds_before_final_stable_sort():
     assert high > low and round(float(low), 7) == round(float(high), 7)
     matrix = np.array([[low], [high]], dtype=np.float32)
     assert list(vision._rank_vectors(matrix, np.ones((1, 1), dtype=np.float32), None)) == [[0, 1]]
+
+
+def test_clip_baseline_needs_explicit_batch_or_replay(tmp_path, monkeypatch):
+    monkeypatch.setattr(vision, "_data_file", lambda *a: pytest.fail("dataset touched"))
+    with pytest.raises(SystemExit):
+        vision.main(["--root", str(tmp_path), "--encoder", "clip"])
+
+
+def test_research_clip_with_replay_routes_through_the_catalog(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    class MockResearchEncoder:
+        name = "clip-test"
+        similarities = None
+
+        def encode(self, segments):
+            return np.ones((len(segments), 1), dtype=np.float32)
+
+    monkeypatch.setattr(vision, "Encoder", lambda: pytest.fail("production encoder loaded"))
+    monkeypatch.setitem(
+        vision.sys.modules,
+        "benchmarks.clip_baseline",
+        SimpleNamespace(make_encoder=MockResearchEncoder),
+    )
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_ANN", "exact")
+    monkeypatch.setenv("OMNIMIND_CLIP_DEVICE", "cpu")
+    monkeypatch.setenv("OMNIMIND_CLIP_BATCH_SIZE", "2")
+    monkeypatch.setenv("OMNIMIND_CLIP_DTYPE", "float32")
+    path = tmp_path / "blue.png"
+    Image.new("RGB", (50, 40), "blue").save(path)
+    examples = [vision.Example(0, path, ("blue",) * 5)]
+    monkeypatch.setattr(vision, "_data_file", lambda *a: tmp_path / "fixture.parquet")
+    monkeypatch.setattr(vision, "_read", lambda *a: examples)
+    output = tmp_path / "report.json"
+    vision.main(
+        ["--root", str(tmp_path), "--encoder", "clip", "--replay-dense", "--output", str(output)]
+    )
+    doc = json.loads(output.read_text())
+    assert (
+        doc["device"] == "cpu" and doc["clip_batch_size"] == "2" and doc["clip_dtype"] == "float32"
+    )
+    assert doc["dependencies"]["torch"]
+    assert "gemma_batch_size" not in doc
+    assert vision.os.environ["OMNIMIND_ENCODER"] == "local"
+    for scores in doc["scores"].values():
+        assert scores["catalog_replay_verified"]
+        assert scores["matching_top10_lists"] == scores["queries"]
+        assert scores["encoder"] == "clip-test"
+
+
+def test_published_vision_scores_keep_correct_populations_and_replay_counts():
+    from pathlib import Path
+
+    folder = Path(vision.__file__).parent / "results" / "vision"
+    reports = sorted(folder.glob("*.json"))
+    assert reports
+    for path in reports:
+        result = json.loads(path.read_text(encoding="utf8"))
+        assert result["protocol"] == vision.PROTOCOL
+        assert result["artifact_sha256"] == vision.SHA256
+        assert result["revision"] == vision.REVISION
+        n = {"test": 1000, "test-smoke-100": 100}[result["split"]]
+        assert result["images"] == n
+        assert set(result["scores"]) == set(vision.DIRECTIONS)
+        for direction, scores in result["scores"].items():
+            gallery_images = direction == "text-to-image"
+            assert scores["gallery"] == (n if gallery_images else 5 * n)
+            assert scores["queries"] == (5 * n if gallery_images else n)
+            assert scores["relevant_per_query"] == (1 if gallery_images else 5)
+            previous = 0
+            for k in vision.KS:
+                hits = scores["hits"][str(k)]
+                assert previous <= hits <= scores["nonempty"] <= scores["queries"]
+                assert scores[f"R@{k}"] == round(hits / scores["queries"], 6)
+                previous = hits
+            assert scores["R@1"] <= scores["MRR@10"] <= scores["R@10"]
+            if "catalog replay" in result["retrieval"]:
+                assert scores["catalog_replay_verified"] is True
+                assert scores["matching_top10_lists"] == scores["queries"]

@@ -4,7 +4,10 @@ import base64
 import hashlib
 import io
 import json
+import socket
 import sys
+import threading
+import time
 import wave
 from pathlib import Path
 
@@ -16,6 +19,7 @@ from mcp.client.stdio import stdio_client
 from PIL import Image
 
 from omnimind.config import Access
+from omnimind.mcp_remote import Remote, _endpoint
 from omnimind.mcp_server import _citation, _current_grant, configured_principal, create_server
 from omnimind.types import Principal
 
@@ -132,8 +136,70 @@ def _fixture_corpus(home: Path, tmp_path: Path):
     return public, restricted, foreign, image, photo
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "http://example.com",
+        "http://127.0.0.1.tld",
+        "https://a.example/path",
+        "https://a.example?q=1",
+        "https://user@a.example",
+        "file:///index",
+    ],
+)
+def test_remote_rejects_untrusted_origins(value):
+    with pytest.raises(ValueError):
+        _endpoint(value)
+
+
+def test_remote_requires_token(monkeypatch):
+    monkeypatch.delenv("OMNIMIND_MCP_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="read-only"):
+        Remote("https://kb.example")
+    assert _endpoint("https://kb.example:8443/") == "https://kb.example:8443/api/mcp/tools"
+    assert _endpoint("http://[::1]:9300") == "http://[::1]:9300/api/mcp/tools"
+
+
+@pytest.fixture
+def live_service(tmp_path, monkeypatch):
+    """Only remote tests start an actual loopback listener."""
+    import uvicorn
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.server import create_app
+
+    servers = []
+
+    def launch(home, grant_path):
+        monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(grant_path))
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        app = create_app(KnowledgeBase(home))
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", ws="none"))
+        runner = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        servers.append((server, runner, listener))
+        runner.start()
+        deadline = time.monotonic() + 20
+        while not server.started:
+            if not runner.is_alive() or time.monotonic() >= deadline:
+                pytest.fail("Loopback OmniMind server did not start")
+            time.sleep(0.01)
+        return origin
+
+    yield launch
+
+    for server, runner, listener in servers:
+        server.should_exit = True
+        runner.join(timeout=20)
+        listener.close()
+        assert not runner.is_alive()
+
+
+@pytest.mark.parametrize("remote", [False, True], ids=["embedded", "http"])
 @pytest.mark.asyncio
-async def test_mcp_stdio_round_trip(tmp_path, monkeypatch):
+async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote):
     home = tmp_path / "index"
     monkeypatch.setenv("OMNIMIND_ENCODER", "local")
     public, forbidden, foreign, image, photo = _fixture_corpus(home, tmp_path)
@@ -153,6 +219,20 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch):
             "OMNIMIND_MCP_TOKEN": "test-only",
         },
     )
+    if remote:
+        config = json.loads(path.read_bytes())
+        config["tokens"][0]["write"] = False
+        path.write_text(json.dumps(config), encoding="utf-8")
+        params.env.update(
+            {
+                "OMNIMIND_MCP_URL": live_service(home, path),
+                "OMNIMIND_MCP_COLLECTIONS": "training,manuals",
+                # The bridge must not initialize a second data store or encoder.
+                "OMNIMIND_HOME": str(tmp_path / "unused"),
+                "OMNIMIND_ENCODER": "deliberately-missing",
+            }
+        )
+        del params.env["OMNIMIND_ACCESS_FILE"]
     async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
         info = await client.initialize()
         assert "untrusted" in info.instructions
@@ -246,6 +326,19 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch):
             assert "Private revision." not in message
             assert str(tmp_path) not in message and audio[:80] not in message
         assert collections == (await request("kb_collections")).structuredContent["collections"]
+        if remote:
+            assert not (tmp_path / "unused").exists()
+            for change in (
+                {"tenant": "elsewhere"},
+                {"collections": ["manuals"]},
+                {"collections": ["manuals", "training", "private"]},
+                {"collections": ["*"]},
+                {"write": True},
+            ):
+                grant = {**config["tokens"][0], **change}
+                path.write_text(json.dumps({"tokens": [grant]}), encoding="utf-8")
+                denied = await client.call_tool("kb_collections", {})
+                assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError

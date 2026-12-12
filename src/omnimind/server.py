@@ -124,6 +124,8 @@ class _Boundary:
         path = scope["path"].rstrip("/")
         is_upload = path in _UPLOADS and request.method == "POST"
         budget = _TEXT_LIMIT + (self.max_bytes if is_upload else 0)
+        if path == "/api/mcp/tools" and request.method == "POST":
+            budget = 6 * 1024**2
 
         async def bounded() -> Message:
             nonlocal budget
@@ -481,6 +483,9 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         with _stage(file, max_bytes) as (path, _label):
             return kb.perceive(who, query, collection=collection, limit=limit, media=path)
 
+    from .mcp_remote import bridge_router
+
+    api.include_router(bridge_router(kb, Who))
     app.include_router(api)
     if os.getenv("OMNIMIND_LAMP_CONFIG"):
         from . import lampos

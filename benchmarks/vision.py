@@ -17,9 +17,11 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 import numpy as np
@@ -192,23 +194,44 @@ def _gallery(examples: list[Example]):
     return sorted(photos), sorted(titles)
 
 
+class _VisionEncoder(Protocol):
+    """The subset of the encoder contract shared by the service and research adapters."""
+
+    name: str
+
+    @property
+    def similarities(self) -> Callable | None: ...
+
+    def encode(self, segments: list[Segment], /) -> np.ndarray: ...
+
+
 def _evaluate(
     examples: list[Example],
     scratch: Path,
     direction: str,
-    encoder=None,
+    encoder: _VisionEncoder | None = None,
     *,
     ranks: list[list[int]] | None = None,
 ) -> dict:
     if direction not in DIRECTIONS:
         raise ValueError("Unknown evaluation direction")
-    gallery_images = direction == "text-to-image"
     # Every direction starts with an empty, independent catalog. Never reuse a user's index.
     home = scratch / direction
     home.mkdir(exist_ok=False)
     # Release the preceding KB/Retriever cycle before loading the next model.
     gc.collect()
-    kb = KnowledgeBase(home / "index", enricher=_Raw(), encoder=encoder)
+    with closing(KnowledgeBase(home / "index", enricher=_Raw(), encoder=encoder)) as kb:
+        return _score_catalog(kb, examples, home, direction, ranks)
+
+
+def _score_catalog(
+    kb: KnowledgeBase,
+    examples: list[Example],
+    home: Path,
+    direction: str,
+    ranks: list[list[int]] | None,
+) -> dict:
+    gallery_images = direction == "text-to-image"
     who = Principal("benchmark", frozenset({"gallery"}), write=True)
     photos, titles = _gallery(examples)
     documents, queries = (photos, titles) if gallery_images else (titles, photos)
@@ -248,7 +271,7 @@ def _evaluate(
 class _ReplayEncoder:
     """Replay embeddings only for identical in-memory inputs. Never store pair labels."""
 
-    def __init__(self, encoder: Encoder):
+    def __init__(self, encoder: _VisionEncoder):
         self.name = encoder.name
         self.similarities = encoder.similarities
         self.rows: dict[bytes, list[np.ndarray]] = defaultdict(list)
@@ -282,7 +305,7 @@ class _ReplayEncoder:
 
 
 def _vectors(
-    encoder: Encoder, items, role: str, replay: _ReplayEncoder | None = None
+    encoder: _VisionEncoder, items, role: str, replay: _ReplayEncoder | None = None
 ) -> np.ndarray:
     """Encode images once. The two caption roles have different model prompts."""
     size = 16 if role == "photos" else 64
@@ -318,11 +341,21 @@ def _rank_vectors(gallery: np.ndarray, queries: np.ndarray, measure) -> Iterator
 
 
 def _batched(
-    examples: list[Example], directions: tuple[str, ...], replay_dir: Path | None = None
+    examples: list[Example],
+    directions: tuple[str, ...],
+    replay_dir: Path | None = None,
+    *,
+    use_clip: bool = False,
 ) -> dict:
     """Model-path measurement. Explicitly separate it from raw catalog measurements."""
     photos, titles = _gallery(examples)
-    encoder = Encoder()
+    encoder: _VisionEncoder
+    if use_clip:
+        from .clip_baseline import make_encoder
+
+        encoder = make_encoder()
+    else:
+        encoder = Encoder()
     replay = _ReplayEncoder(encoder) if replay_dir else None
     started = time.perf_counter()
     visual = _vectors(encoder, photos, "photos", replay)
@@ -407,7 +440,7 @@ def _batched(
 
 def _dependencies(encoder: str) -> dict[str, str]:
     packages = ["numpy", "pillow", "pyarrow", "scipy"]
-    if encoder == "gemma":
+    if encoder in {"gemma", "clip"}:
         packages.extend(("torch", "torchvision", "transformers"))
     versions = {"python": platform.python_version()}
     for name in packages:
@@ -436,16 +469,32 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--images", type=int, choices=(100, 1000), default=1000)
     parser.add_argument("--direction", choices=(*DIRECTIONS, "both"), default="both")
-    parser.add_argument("--encoder", choices=("local", "gemma"), default="local")
+    parser.add_argument("--encoder", choices=("local", "gemma", "clip"), default="local")
     parser.add_argument("--output", type=Path, help="Write an aggregate JSON result")
     args = parser.parse_args(argv)
     if args.replay_dense:
         args.batched = True
-    os.environ["OMNIMIND_ENCODER"] = args.encoder
+    if args.encoder == "clip":
+        if not args.batched:
+            parser.error("CLIP is a research baseline. Use --batched or --replay-dense.")
+    else:
+        os.environ["OMNIMIND_ENCODER"] = args.encoder
     os.environ["OMNIMIND_ANN"] = "exact"
     archive = _data_file(args.root, args.download)
     if args.output and args.output.exists() and args.output.samefile(archive):
         parser.error("Do not overwrite the Flickr8k artifact with the report")
+    if args.encoder == "clip":
+        settings = {
+            "clip_batch_size": os.getenv("OMNIMIND_CLIP_BATCH_SIZE", "4"),
+            "device": os.getenv("OMNIMIND_CLIP_DEVICE", "cpu"),
+            "clip_dtype": os.getenv("OMNIMIND_CLIP_DTYPE", "float32"),
+        }
+    elif args.encoder == "gemma":
+        settings = {"device": os.getenv("OMNIMIND_GEMMA_DEVICE", "cpu")}
+        if args.batched:
+            settings["gemma_batch_size"] = os.getenv("OMNIMIND_GEMMA_BATCH_SIZE", "1")
+    else:
+        settings = {"device": "cpu"}
     with tempfile.TemporaryDirectory(dir=args.root) as tmp:
         scratch = Path(tmp)
         examples = _read(archive, scratch, args.images)
@@ -462,15 +511,15 @@ def main(argv: list[str] | None = None) -> None:
             else "batched / _score_block / dense / exact / raw"
             if args.batched
             else "KnowledgeBase.search / dense / exact / raw",
-            "gemma_batch_size": os.getenv("OMNIMIND_GEMMA_BATCH_SIZE", "1")
-            if args.batched and args.encoder == "gemma"
-            else None,
-            "device": os.getenv("OMNIMIND_GEMMA_DEVICE", "cpu")
-            if args.encoder == "gemma"
-            else "cpu",
+            **settings,
             "omnimind": __version__,
             "dependencies": _dependencies(args.encoder),
-            "scores": _batched(examples, directions, scratch if args.replay_dense else None)
+            "scores": _batched(
+                examples,
+                directions,
+                scratch if args.replay_dense else None,
+                use_clip=args.encoder == "clip",
+            )
             if args.batched
             else {d: _evaluate(examples, scratch, d) for d in directions},
         }

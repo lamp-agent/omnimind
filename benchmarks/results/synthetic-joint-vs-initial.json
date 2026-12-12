@@ -1,0 +1,32 @@
+{
+  "bootstrap_samples": 1000,
+  "candidate_minus_reference": {
+    "hit@1": {
+      "delta": 0.175,
+      "high": 0.3,
+      "low": 0.05
+    },
+    "mrr@k": {
+      "delta": 0.175,
+      "high": 0.3,
+      "low": 0.05
+    },
+    "ndcg@k": {
+      "delta": 0.175,
+      "high": 0.3,
+      "low": 0.05
+    },
+    "recall@k": {
+      "delta": 0.175,
+      "high": 0.3,
+      "low": 0.05
+    }
+  },
+  "candidate_mode": "hybrid",
+  "fingerprint": "cf8af78ee8d6678bc9cf741681fd6822ce40194a6314f67c8fa350ee3bedd5d3",
+  "k": 5,
+  "n": 40,
+  "reference_mode": "hybrid",
+  "seed": 42,
+  "suite": "synthetic"
+}

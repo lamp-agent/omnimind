@@ -12,7 +12,7 @@
   "images": 1000,
   "omnimind": "0.1.0",
   "protocol": "flickr8k-retrieval-v1",
-  "retrieval": "batched / _score_block / dense / exact / raw",
+  "retrieval": "batched + KnowledgeBase catalog replay / dense / exact / raw",
   "revision": "56f58c967835f7c508d684f36bd7897cca9d7634",
   "scores": {
     "image-to-text": {
@@ -20,6 +20,7 @@
       "R@1": 0.0,
       "R@10": 0.021,
       "R@5": 0.013,
+      "catalog_replay_verified": true,
       "encoder": "local-v2",
       "gallery": 5000,
       "hits": {
@@ -27,6 +28,7 @@
         "10": 21,
         "5": 13
       },
+      "matching_top10_lists": 1000,
       "nonempty": 1000,
       "queries": 1000,
       "relevant_per_query": 5,
@@ -41,6 +43,7 @@
       "R@1": 0.0006,
       "R@10": 0.0084,
       "R@5": 0.0052,
+      "catalog_replay_verified": true,
       "encoder": "local-v2",
       "gallery": 1000,
       "hits": {
@@ -48,6 +51,7 @@
         "10": 42,
         "5": 26
       },
+      "matching_top10_lists": 5000,
       "nonempty": 1807,
       "queries": 5000,
       "relevant_per_query": 1,

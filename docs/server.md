@@ -76,7 +76,7 @@ Use a stable `source` label. The same tenant, collection and source form one rev
 
 Search accepts optional `collection`, `limit` (1–100), `modalities` (array of `text`, `image`, `audio`, `video`, `pdf`), `mode` (`hybrid`, `dense`, text-only `lexical`) and timezone-aware ISO 8601 `as_of`. Query strings are limited to 4,096 characters. Hit `id` is the **evidence ID**. Use `document_id` for the corresponding original. Page numbers start at 1. Time offsets are in seconds. Scores rank items within a query and should not be interpreted as probabilities.
 
-The default `OMNIMIND_MAX_UPLOAD_MB` is 512 MiB per file. The server counts wire bytes as they arrive and reserves 64 KiB for multipart framing and fields. JSON requests have a 64 KiB ceiling. The [media parsers](media.md) have separate content limits. Ingestion waits for indexing to finish. Set appropriate client timeouts for long recordings.
+The default `OMNIMIND_MAX_UPLOAD_MB` is 512 MiB per file. The server counts wire bytes as they arrive and reserves 64 KiB for multipart framing and fields. JSON requests have a 64 KiB ceiling except for the [MCP bridge](mcp.md) at `POST /api/mcp/tools`, which accepts up to 6 MiB including base64 media. The [media parsers](media.md) have separate content limits. Ingestion waits for indexing to finish. Set appropriate client timeouts for long recordings.
 
 Errors include a `detail` field. Typical status codes are 401 for missing or invalid authorization, 403 for a denied action, 404 for unavailable resources, 413 for oversized input, 422 for invalid requests and 503 for unavailable model processing. Range errors use standard HTTP responses.
 

@@ -1,0 +1,74 @@
+{
+  "artifact_sha256": "f3bc4c3548ec1d9bb3c445c871cfcd3aca6003e3d4786e404fc9356b5215410d",
+  "clip_batch_size": "4",
+  "clip_dtype": "float32",
+  "dataset": "jxie/flickr8k",
+  "dependencies": {
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.13.12",
+    "scipy": "1.18.1",
+    "torch": "2.12.1+cu130",
+    "torchvision": "0.27.1+cu130",
+    "transformers": "5.27.1"
+  },
+  "device": "cuda",
+  "images": 1000,
+  "model": "openai/clip-vit-base-patch32",
+  "model_revision": "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+  "model_sha256": "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f",
+  "omnimind": "0.1.0",
+  "protocol": "flickr8k-retrieval-v1",
+  "retrieval": "batched + KnowledgeBase catalog replay / dense / exact / raw",
+  "revision": "56f58c967835f7c508d684f36bd7897cca9d7634",
+  "scores": {
+    "image-to-text": {
+      "MRR@10": 0.799626,
+      "R@1": 0.714,
+      "R@10": 0.957,
+      "R@5": 0.92,
+      "catalog_replay_verified": true,
+      "encoder": "clip-vit-base-patch32:512:float32:3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+      "gallery": 5000,
+      "hits": {
+        "1": 714,
+        "10": 957,
+        "5": 920
+      },
+      "matching_top10_lists": 1000,
+      "nonempty": 1000,
+      "queries": 1000,
+      "relevant_per_query": 5,
+      "uniform_random_expectation": {
+        "R@1": 0.001,
+        "R@10": 0.009964,
+        "R@5": 0.004992
+      }
+    },
+    "text-to-image": {
+      "MRR@10": 0.665118,
+      "R@1": 0.5524,
+      "R@10": 0.8942,
+      "R@5": 0.8164,
+      "catalog_replay_verified": true,
+      "encoder": "clip-vit-base-patch32:512:float32:3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+      "gallery": 1000,
+      "hits": {
+        "1": 2762,
+        "10": 4471,
+        "5": 4082
+      },
+      "matching_top10_lists": 5000,
+      "nonempty": 5000,
+      "queries": 5000,
+      "relevant_per_query": 1,
+      "uniform_random_expectation": {
+        "R@1": 0.001,
+        "R@10": 0.01,
+        "R@5": 0.005
+      }
+    }
+  },
+  "split": "test"
+}

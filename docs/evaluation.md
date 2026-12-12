@@ -113,11 +113,14 @@ Keep the same 1,600 candidates and use 50 text prompts, one per class. Each prom
 | [Development, replay](../benchmarks/results/synthetic.json) | 1.0000 | .9920 | 16/16 | 4/4 |
 | [Development, EmbeddingGemma 2](../benchmarks/results/synthetic-gemma.json) | .8250 | .7966 | 16/16 | 4/4 |
 | [Development, initial Gemma + signal](../benchmarks/results/synthetic-joint-start.json) | .8250 | .8148 | 16/16 | 4/4 |
+| [Development, Gemma + signal with tonal agreement](../benchmarks/results/synthetic-joint.json) | 1.0000 | .9898 | 16/16 | 4/4 |
 | [Transfer, first run](../benchmarks/results/transfer-start.json) | .8333 | .8265 | 18/24 | 5/6 |
 | [Transfer, scene-cut change](../benchmarks/results/transfer-cuts.json) | 1.0000 | 1.0000 | 18/24 | 5/6 |
 | [Transfer, replay](../benchmarks/results/transfer.json) | 1.0000 | 1.0000 | 24/24 | 6/6 |
 
 To repeat the neural run, follow [the pinned local Gemma setup](gemma.md), use a fresh index and repeat the synthetic command. The recorded CPU run used FP32, PyTorch 2.15.0+cpu, Transformers 5.27.1, six OpenMP and MKL threads, and one OpenBLAS thread. The local and neural development replays used the same 52 chunks. The neural encoder retrieved the target videos for all four text prompts, but only one of four target tones from standalone recordings and zero of four tone-to-video matches in the first five results. Simple generated tones favor engineered signal features. The initial joint scoring rule improved nDCG@5 from .7966 to .8148, but left Recall@5 unchanged at .8250.
+
+A subsequent `OMNIMIND_ENCODER=gemma+signal` run reused all 33 cached documents. It gave extra weight to matching pitch for audio probes with highly concentrated spectra. This recovered the seven missing tone-based targets. The [paired Recall@5 change](../benchmarks/results/synthetic-joint-vs-initial.json) was +.1750. That CPU run used five OpenMP and MKL threads and one OpenBLAS thread. These fixtures motivated the new scoring logic. Its benefit for real-world recordings needs a separate comparison.
 
 The transfer replay has 18 strictly time-localized questions. Its first hit found the correct video for 18/18, with a median start error of 0.0 s and a mean of .0417 s. The 16 strictly timed questions in the synthetic replay all use grid-aligned boundaries. The additional eight mixed-media probes also accept a still image, so a correct image can contribute zero to top-one temporal overlap.
 

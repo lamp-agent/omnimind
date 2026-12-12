@@ -1,0 +1,72 @@
+{
+  "artifact_sha256": "f3bc4c3548ec1d9bb3c445c871cfcd3aca6003e3d4786e404fc9356b5215410d",
+  "dataset": "jxie/flickr8k",
+  "dependencies": {
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.13.12",
+    "scipy": "1.18.1",
+    "torch": "2.12.1+cu130",
+    "torchvision": "0.27.1+cu130",
+    "transformers": "5.27.1"
+  },
+  "device": "cuda",
+  "gemma_batch_size": "4",
+  "images": 1000,
+  "model": "google/embeddinggemma-2",
+  "model_revision": "f9972ac22e696a105c482202646979e33e4b5a1e",
+  "omnimind": "0.1.0",
+  "protocol": "flickr8k-retrieval-v1",
+  "retrieval": "batched + KnowledgeBase catalog replay / dense / exact / raw",
+  "revision": "56f58c967835f7c508d684f36bd7897cca9d7634",
+  "scores": {
+    "image-to-text": {
+      "MRR@10": 0.93555,
+      "R@1": 0.899,
+      "R@10": 0.998,
+      "R@5": 0.981,
+      "catalog_replay_verified": true,
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "gallery": 5000,
+      "hits": {
+        "1": 899,
+        "10": 998,
+        "5": 981
+      },
+      "matching_top10_lists": 1000,
+      "nonempty": 1000,
+      "queries": 1000,
+      "relevant_per_query": 5,
+      "uniform_random_expectation": {
+        "R@1": 0.001,
+        "R@10": 0.009964,
+        "R@5": 0.004992
+      }
+    },
+    "text-to-image": {
+      "MRR@10": 0.87838,
+      "R@1": 0.8176,
+      "R@10": 0.982,
+      "R@5": 0.9592,
+      "catalog_replay_verified": true,
+      "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+      "gallery": 1000,
+      "hits": {
+        "1": 4088,
+        "10": 4910,
+        "5": 4796
+      },
+      "matching_top10_lists": 5000,
+      "nonempty": 5000,
+      "queries": 5000,
+      "relevant_per_query": 1,
+      "uniform_random_expectation": {
+        "R@1": 0.001,
+        "R@10": 0.01,
+        "R@5": 0.005
+      }
+    }
+  },
+  "split": "test"
+}

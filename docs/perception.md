@@ -107,6 +107,53 @@ Run `python -m pytest -q tests/test_perception.py` to exercise the actual HTTP
 payload with generated media. The test peer checks transport and provenance.
 It cannot measure a real review model's answer quality.
 
+## Local image model smoke test
+
+A Windows x64 CPU run used the Q8_0 model and Q8_0 projector from
+[SmolVLM-256M-Instruct](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/tree/b9e4379657e1450d04d02eec8e345667265b0a00)
+(278,824,384 bytes combined) with [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171).
+The in-process HTTP client uploaded temporary 256 × 256 PNGs with numeric names
+and called `POST /api/perceive` once per pinned segment. The model ran as a
+separate loopback HTTP server. All seven replies cited the correct document and
+segment. **One of those replies was wrong.**
+
+| Question | Inputs in order | Model answers in order |
+| --- | --- | --- |
+| What color fills the image? | Solid red, blue, green, yellow | red, blue, green, yellow |
+| What shape is shown? | Black circle, triangle, square on white | circle, **circle**, square |
+
+Both questions ended with `Reply with one English word.` The reported answers
+are the predicted color or shape extracted from each sentence. Requests took
+4.92–7.09 seconds each on this host after model startup. The inference process
+peaked at about 362 MiB of working set. These examples check the image path.
+They do not evaluate search, source selection, video, audio or general accuracy.
+
+Without constrained decoding the first red image yielded no accepted answer.
+An early grammar also let the model echo the example in the system prompt.
+The run above used the following `single.gbnf` after tuning on the color inputs.
+It permits abstention or one English sentence beginning with `The` and binds
+the only possible attachment `m1`. It supplies no color or shape vocabulary.
+Use this grammar only in an isolated single-image test.
+
+```gbnf
+root ::= "{\"claims\":[" ("{\"text\":\"The " [A-Za-z ,]{1,80} ".\",\"refs\":[\"m1\"]}")? "]}"
+```
+
+To repeat the check, use matching `LLAMA_API_KEY` and
+`OMNIMIND_PERCEPTION_API_KEY` values in the two processes. Start the model
+server with the following flags and adjust the port if needed.
+
+```sh
+llama-server -m SmolVLM-256M-Instruct-Q8_0.gguf \
+  --mmproj mmproj-SmolVLM-256M-Instruct-Q8_0.gguf --grammar-file single.gbnf \
+  --host 127.0.0.1 --port 8000 --offline --alias smol --no-ui --no-warmup \
+  -ngl 0 --no-mmproj-offload -t 2 -tb 2 -np 1 -c 1536 -b 128 -ub 64 --cache-ram 16
+```
+
+Use the example URL above with `OMNIMIND_PERCEPTION_MODEL=smol`,
+`OMNIMIND_PERCEPTION_INPUTS=image` and `OMNIMIND_PERCEPTION_IMAGE_EDGE=256`.
+Pass each image segment's `id` as `evidence_id` and stop the test server when done.
+
 ## 中文说明
 
 `perceive` 用于回看原图、PDF 页面、短时间内的视频帧和同步声音。默认关闭。
@@ -122,3 +169,7 @@ It cannot measure a real review model's answer quality.
 引用中的 `meta.reviewed` 记录被引用的页码、帧时间或音频区间。程序会校验模型引用
 是否确实对应已发送的证据。抽样可能遗漏快速动作，模型也可能误判声音或图像内容。
 重要结论请回看原件。
+
+本地 CPU 实测用 SmolVLM-256M 配合单图、单句输出约束，四张纯色图均识别正确。
+另三张图中，模型把三角形误判为圆形，引用仍指向正确原图。这组样例只验证单图
+复核链路，无法代表通用视觉、音频或视频问答能力。

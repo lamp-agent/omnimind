@@ -1,0 +1,34 @@
+{
+  "dataset": "facebook/PE-Video",
+  "documents": 32,
+  "empty_rankings": 6,
+  "encoder": "local-v2",
+  "evidence_limit": 100,
+  "indexing_seconds": 43.047,
+  "mode": "dense",
+  "prefix_sha256": "94248e3594687ea6d5a98febaaf1fdf86d82bd28452cf485fdae5679e1710a3a",
+  "protocol": 1,
+  "queries": 32,
+  "query_field": "human_caption",
+  "rank_unit": "video",
+  "retrieval": {
+    "empty": 0.1875,
+    "mean_ms": 9.78125,
+    "mrr@10": 0.14096,
+    "ndcg@10": 0.202849,
+    "p50_ms": 15.0,
+    "p95_ms": 16.0,
+    "recall@1": 0.0625,
+    "recall@10": 0.40625,
+    "recall@5": 0.28125
+  },
+  "revision": "43a297dde47e2036721f259397df04b3c338d002",
+  "seed": 42,
+  "segments": 172,
+  "suite": "pe-video-test-prefix",
+  "uniform_random_expected": {
+    "recall@1": 0.03125,
+    "recall@10": 0.3125,
+    "recall@5": 0.15625
+  }
+}

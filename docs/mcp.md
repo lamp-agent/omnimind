@@ -1,10 +1,61 @@
 # Read-only MCP for OmniMind
 
-An MCP host starts `omnimind-mcp` as a child process. The server reads an existing
-index on that machine. It speaks JSON-RPC over stdin/stdout and does not require
-the web app. Each process has one fixed tenant and an explicit set of collections.
+An MCP host starts `omnimind-mcp` as a child process. It speaks JSON-RPC over
+stdin/stdout and exposes the same six read-only tools in either mode. Choose
+embedded mode for an index on this machine or the HTTP bridge for one central
+OmniMind instance shared by several clients. Each process has a fixed tenant and
+an explicit set of collections.
 
-## Before connecting
+## Share one model across machines
+
+Run **one** OmniMind API process on the machine with the index and model.
+Each client machine runs a small stdio bridge. The bridge opens no local
+catalog and needs no neural model weights. Multiple API workers still load
+separate copies of the model.
+
+1. Issue a dedicated read-only grant per client on the server, for example
+   `omnimind grant team claude-reader -c manuals -c training`. Omit `--write`.
+   Add the returned digest record to the server's protected access file.
+   Deliver the token to that client privately. Configure `OMNIMIND_ACCESS_FILE`
+   on the API process. An unauthenticated workspace cannot serve bridge calls.
+2. Start the API using your chosen index and encoder. Provide a trusted HTTPS
+   origin for other machines. A local bridge on the same host can also use
+   `http://127.0.0.1:8765`. Omit path, query, fragment and credentials.
+   The bridge calls `POST /api/mcp/tools` on that fixed origin. It does not
+   follow redirects or inherit HTTP proxy variables.
+3. On each client, install the base package. Set `OMNIMIND_MCP_URL` to the
+   service origin. Set `OMNIMIND_MCP_TENANT` and `OMNIMIND_MCP_COLLECTIONS`
+   to match the server grant **exactly**. Inject `OMNIMIND_MCP_TOKEN` via
+   the host's environment or secret facility. Keep real tokens out of shared files.
+
+This Codex configuration forwards the token from the host environment.
+
+```toml
+[mcp_servers.omnimind]
+command = "/opt/omnimind/.venv/bin/omnimind-mcp"
+env_vars = ["OMNIMIND_MCP_TOKEN"]
+tool_timeout_sec = 180
+
+[mcp_servers.omnimind.env]
+OMNIMIND_MCP_URL = "https://knowledge.example.org"
+OMNIMIND_MCP_TENANT = "team"
+OMNIMIND_MCP_COLLECTIONS = "manuals,training"
+```
+
+Use these same four environment variables in the Claude or OpenClaw stdio
+server definition. Register the **command** with each host. The API route
+implements a private HTTP request between the bridge and the knowledge server.
+It does not speak MCP Streamable HTTP.
+
+Every call is authorized at the server before tool execution. A write grant,
+wildcard, wrong tenant or differing collection set fails the call, including a
+token with more collections than the client requested. Issue a new matching
+read grant to change scope. A missing token or malformed origin stops startup.
+A network error never switches the client to an embedded index. Media query
+bytes travel to the configured server. The client receives short previews,
+selected evidence and citations.
+
+## Embedded mode
 
 1. Install the project and index some material using the [quickstart](../README.md).
 2. Locate the executable with `command -v omnimind-mcp` or
@@ -21,7 +72,7 @@ the web app. Each process has one fixed tenant and an explicit set of collection
 | `OMNIMIND_MCP_COLLECTIONS` | Required comma-separated names. Use 1–64 exact names. Empty names and wildcards are rejected. |
 | `OMNIMIND_ENCODER` | Match the index. Pass any required model settings to this process as well. |
 
-For installations that share the REST service's access policy, explicitly pass
+In embedded mode, to apply the REST service's local access policy, explicitly pass
 `OMNIMIND_ACCESS_FILE` **and** `OMNIMIND_MCP_TOKEN` to the child process through
 the client's protected environment. Keep tokens out of checked-in files.
 Every tool call rechecks the current token against the same tenant and
@@ -30,7 +81,7 @@ from the grant file stops subsequent calls. A writable bearer still gets only
 the six read tools. A process launched without these settings trusts its local
 operator and uses only the explicit tenant and collections.
 
-## Connecting clients
+## Client examples for embedded mode
 
 ### Codex
 
@@ -141,7 +192,7 @@ text and location metadata.
   tenant, widen the collection list, write knowledge, open a path or fetch a URL.
   Every caller sharing the same process receives the same grant. Run separate
   processes for different grants. Restart after a grant change.
-- The server uses the embedded database and may need filesystem write access for
+- In embedded mode, the server may need filesystem write access for
   storage bookkeeping. The tools themselves are read-only. A local user who
   controls the index files or launch environment can bypass this application
   scope. Use the authenticated service for distinct remote users.
@@ -153,11 +204,19 @@ text and location metadata.
   index appears empty, check the absolute data path, tenant and collection
   names against the process that ingested the material.
 - Run `python -m pytest -q tests/test_mcp.py` with the dev dependencies to exercise
-  the Python SDK client and a child process against a synthetic index.
+  the Python SDK client, stdio child process and a real loopback HTTP server
+  against a synthetic index.
 
 ## 中文接入要点
 
-将以上配置里的可执行文件和数据目录换为运行客户端的机器上对应的绝对路径。
+**跨设备共享一个服务。** 在有模型和资料的主机上启动一个启用了授权文件的 OmniMind API 进程。
+为每个客户端单独发放只读令牌。客户端以 stdio 启动 `omnimind-mcp`，设置
+`OMNIMIND_MCP_URL`、`OMNIMIND_MCP_TENANT`、`OMNIMIND_MCP_COLLECTIONS`，
+并安全注入 `OMNIMIND_MCP_TOKEN`。远程使用 HTTPS，同机可用回环 HTTP。
+每次调用由服务器核对只读授权，租户和集合必须完全相同，令牌范围过大或过小都会拒绝。
+客户端无需准备同一份资料或模型。图片、音频和视频查询会发送到指定服务器。
+
+**本机直读索引。** 将以上本机示例中的可执行文件和数据目录换为客户端机器上的绝对路径。
 三个客户端如需共用知识，使用同一目录和入库时相同的编码器。每个进程只能绑定一个租户，
 必须显式列出允许访问的集合。不同业务权限请分开启动进程，修改启动配置后重启对应进程。
 若要共用 HTTP 服务的权限设置，需要向 MCP 进程同时提供 `OMNIMIND_ACCESS_FILE` 和

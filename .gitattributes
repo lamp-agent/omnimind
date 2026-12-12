@@ -5,3 +5,4 @@
 *.wav binary
 *.mp4 binary
 *.pdf binary
+*.cmd text eol=crlf

@@ -14,7 +14,7 @@ It runs on a laptop with no hosted services. The default CPU encoder compares le
 
 ## Try it locally
 
-Use Python 3.11 or later and a recent SQLite build with FTS5. On Windows, you can use the [local launcher](docs/local.md). Run the following commands in a clean checkout.
+Use Python 3.11 or later and a recent SQLite build with FTS5. On Windows, install the dependencies and double-click [Start-OmniMind.cmd](docs/local.md). The shortcut keeps lightweight and neural libraries separate. Run the following commands in a clean checkout.
 
 ~~~sh
 git clone https://github.com/lamp-agent/omnimind.git
@@ -39,7 +39,7 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 2. Encode each segment and commit a version, evidence coordinates, links and the sparse and dense indexes together. Duplicate ingestion of an unchanged source is idempotent.
 3. Search by text, file or evidence ID. The hybrid ranker combines FTS5, embedding similarity and query coverage. A hit can link to neighboring passages and other sources mentioning the same explicit identifier.
 4. [Answer](docs/answers.md) with local extracts or optional model synthesis. Enable [original media review](docs/perception.md) to send selected frames, pixels or audio to a configured model. Evidence locators come from the catalog. The workspace can seek to a timestamp and show previous revisions.
-5. Share selected collections through the [read-only MCP tools](docs/mcp.md) or [LampOS runtime extension](integrations/lampos/README.md). Both use the same engine.
+5. Connect multiple clients to one model process using the authenticated MCP bridge. Share selected collections through the [read-only MCP tools](docs/mcp.md) or [LampOS runtime extension](integrations/lampos/README.md). Both use the same engine.
 
 ## Modes and boundaries
 
@@ -59,8 +59,11 @@ This is a single-node research system. Raw originals and derived data live on di
 | --- | --- | --- |
 | [SciFact](docs/evaluation.md), 300 test questions, 5,183 documents | nDCG@10 of 0.640 for our BM25 baseline, 0.679 for local hybrid and **0.712** with the [ONNX reranker](docs/rerank.md) | We consulted the test set during development. Reranking increased median latency from 92 ms to 1.93 s on our CPU. |
 | [ESC-50](docs/evaluation.md), 400 sounds against 1,600 | First result in the right class for **67%** with Gemma and 30% with local features | Fold 1 queries. This is audio retrieval, with 32 relevant sounds per query. |
-| [Flickr8k](docs/vision.md), bidirectional retrieval | [Measurements and model configurations](benchmarks/results/vision/) | Gallery size changes the difficulty. Compare only runs with the same candidate pool. |
+| [Flickr8k](docs/vision.md), 1,000 test photos and 5,000 captions | Gemma R@1 **81.76%** text to image, **89.90%** image to text | CLIP ViT-B/32 scored 55.24% and 71.40%. Both models passed database replay on all 6,000 top-10 lists with the same per-model batch vectors. |
+| [PE-Video](docs/video.md), 32 human-reviewed captions | Gemma found **31/32** videos first and all 32 within five results | Small fixed prefix of silent clips, without timing labels. |
 | [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
+
+[Cross-session diagnostics](docs/mosaic.md) check retrieval, evidence citations and refusals on selected MOSAIC items. Coverage of the right sessions does not guarantee a correct answer. We have not completed the full official end-to-end evaluation.
 
 ## Reproduce the evaluation
 

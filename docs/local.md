@@ -5,6 +5,25 @@ Windows PowerShell 5.1 or PowerShell 7. The launcher runs one foreground server
 at [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Press **Ctrl+C** in that
 terminal to stop it. The catalog and the original files remain on disk.
 
+## One-click profiles · 双击启动
+
+After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.cmd) in the repository root. Run `.\Start-OmniMind.cmd --check` in PowerShell to check prerequisites without starting the server. The shortcut does not install packages, download models or contact an inference service. Run the PowerShell script directly to choose explicit locations or an alternative port.
+
+- If both `.venv-neural\Scripts\python.exe` and `models\embeddinggemma-2\model.safetensors` exist, the shortcut selects the separate neural library, enables OCR and runs Gemma with signal matching on CPU. It also enables transcription if `models\whisper-tiny\model.bin` exists. Supply complete local snapshots. A partial snapshot can fail validation.
+- Otherwise it selects the lightweight library using `.venv`. These two libraries are independent. A failure when starting the neural profile is reported to the user.
+
+仓库根目录的 `Start-OmniMind.cmd` 会打开本地浏览器。神经模式需要 `.venv-neural` 环境，安装 `.[gemma,ocr,asr]` 并准备完整的本地模型目录。启动后首次推理会加载权重。查看终端输出可确认当前模式与资料目录。按 Ctrl+C 停止服务，资料会保留。脚本不自动下载模型。
+
+## Verify one local process end to end
+
+Install the `dev`, `gemma`, `ocr` and `asr` extras in the same environment. Set `OMNIMIND_GEMMA_TEST_PATH` to a local snapshot and the `OMNIMIND_TEST_OCR_*` and `OMNIMIND_TEST_ASR_*` test variables from [the enrichment guide](enrich.md). Use a short recording and a clear image with a known phrase. Then run the optional CPU test.
+
+```powershell
+.\.venv-neural\Scripts\python.exe -m pytest -q tests/test_neural_integration.py -rs
+```
+
+It creates an isolated temporary catalog and drives the HTTP application directly. It imports and searches a Chinese note, the two supplied samples, a generated video with audio and a PDF. It verifies evidence IDs, recognized words, the video time range and one cited answer. Modality filters deliberately limit the candidate set. Use [the evaluation suites](evaluation.md) to measure ranking quality.
+
 ## 快速开始
 
 在仓库根目录打开 PowerShell。如果已经有安装依赖的 Python 3.11+ 虚拟环境，
@@ -19,7 +38,7 @@ py -3.12 -m venv .venv
 默认使用 CPU 上的轻量检索，支持文本、图片、音频、视频和文档，无需下载模型。
 如果要用中文描述检索图片、声音或视频中的语义，请使用本地 Gemma 模式。
 先按 [EmbeddingGemma 2 指南](gemma.md) 准备依赖和权重，再将下列示例中的路径替换为
-本机对应路径。权重放在仓库外部。
+本机对应路径。可将权重放在仓库外部，或放在 Git 忽略的本机 models 目录下。
 
 ```powershell
 .\scripts\start-local.ps1 -Environment 'D:\envs\knowledge' -GemmaPath 'D:\models\embeddinggemma-2' -CheckOnly
