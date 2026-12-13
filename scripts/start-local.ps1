@@ -5,6 +5,8 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .EXAMPLE
 .\scripts\start-local.ps1 -OpenBrowser
 .EXAMPLE
+.\scripts\start-local.ps1 -IndexPages -CheckOnly
+.EXAMPLE
 .\scripts\start-local.ps1 -Environment 'D:\envs\knowledge' -GemmaPath 'D:\models\embeddinggemma-2' -Device cuda -Ocr
 .EXAMPLE
 .\scripts\start-local.ps1 -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -ClapPath models\clap-htsat-unfused -TranslationPath models\opus-mt-zh-en -CheckOnly
@@ -31,7 +33,8 @@ param(
     [switch] $CheckOnly,
     [switch] $OpenBrowser,
     [ValidateNotNullOrEmpty()]
-    [string] $SpanPath
+    [string] $SpanPath,
+    [switch] $IndexPages
 )
 
 Set-StrictMode -Version Latest
@@ -82,6 +85,7 @@ $clap = if ($ClapPath) { Resolve-OmniMindDirectory $ClapPath 'CLAP' } else { '-'
 $translation = if ($TranslationPath) { Resolve-OmniMindDirectory $TranslationPath 'Translation' } else { '-' }
 $span = if ($SpanPath) { Resolve-OmniMindDirectory $SpanPath 'Span reader' } else { '-' }
 $fill = if ($IndexAudio -and -not $CheckOnly) { 'yes' } else { 'no' }
+$pages = if ($IndexPages) { 'yes' } else { 'no' }
 $ocrMode = if ($OcrFrames) { 'frames' } elseif ($Ocr) { '1' } else { '0' }
 $action = if ($CheckOnly) { 'check' } elseif ($OpenBrowser) { 'open' } else { 'serve' }
 if (-not $DataDirectory) { $DataDirectory = Join-Path $root $profile }
@@ -91,18 +95,19 @@ if (Test-Path -LiteralPath $data -PathType Leaf) { throw 'DataDirectory must be 
 # Only the child gets these settings. Pass values as arguments, never as executable text.
 $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerInvariant(),
     $gemma, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
-    $clap, $translation, $fill, $span)
+    $clap, $translation, $fill, $span, $pages)
 @'
 import os
 import socket
 import sqlite3
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("OmniMind needs Python 3.11 or later.")
 (source, data, encoder, gemma, device, whisper, ocr, port, action,
- clap, translation, fill, span) = sys.argv[1:]
+ clap, translation, fill, span, pages) = sys.argv[1:]
 sys.path.insert(0, source)
 token = os.environ.pop("OMNIMIND_TOKEN", None)
 keep = {"OMNIMIND_ACCESS_FILE", "OMNIMIND_TENANT", "OMNIMIND_MAX_UPLOAD_MB"}
@@ -135,6 +140,48 @@ def missing_audio(conn, who, fingerprint):
         f"SELECT 1 FROM {JOIN} WHERE {where} AND c.modality IN ('audio','video') LIMIT 1", args
     ).fetchone() is not None
 
+
+def page_coverage(conn, who, encoder):
+    # Match the page indexer's immutable first passage and the search API's scope.
+    from omnimind.storage import JOIN, scope
+
+    where, args = scope(who)
+    first = f"""SELECT c.seq FROM {JOIN} WHERE {where}
+        AND d.modality='pdf' AND c.modality='pdf' AND c.page IS NOT NULL
+        AND NOT EXISTS (
+            SELECT 1 FROM chunks t WHERE t.doc=c.doc AND t.modality='pdf'
+            AND t.page=c.page AND t.pos<c.pos
+        )"""
+    if not conn.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='page_vectors'").fetchone():
+        return 0, conn.execute(f"SELECT count(*) FROM ({first})", args).fetchone()[0]
+    return conn.execute(
+        f"""WITH pages AS ({first}) SELECT count(v.seq),count(*) FROM pages
+        LEFT JOIN page_vectors v ON v.seq=pages.seq AND v.encoder=?""", [*args, encoder]
+    ).fetchone()
+
+
+def check_scope():
+    if access.authorize(token) != who:
+        raise PermissionError("The indexing grant changed. Check the scope before retrying.")
+
+
+class IndexingCatalog:
+    """Revalidate access after inference and before each page or audio batch commits."""
+    def __init__(self, kb):
+        self.kb = kb
+
+    def __getattr__(self, name):
+        return getattr(self.kb, name)
+
+    @contextmanager
+    def connection(self, write=False):
+        with self.kb.connection(write=write) as conn:
+            check_scope()
+            yield conn
+            if write:
+                check_scope()  # Raising here rolls back this transaction.
+
+
 host = "127.0.0.1"
 url = f"http://{host}:{port}/"
 try:
@@ -147,12 +194,12 @@ try:
 
     access = Access()
     who = None
-    if clap != "-" and (access.local or token or fill == "yes"):
+    flags = [flag for flag, enabled in (("-IndexAudio", fill), ("-IndexPages", pages)) if enabled == "yes"]
+    indexing = action != "check" and bool(flags)
+    if (clap != "-" or pages == "yes") and (access.local or token or indexing):
         who = access.authorize(token)
-        if fill == "yes" and not who.write:
-            sys.exit("-IndexAudio requires a write grant for this library.")
-    if fill != "yes":
-        token = None
+        if indexing and not who.write:
+            sys.exit(f"{' '.join(flags)} requires a write grant for this library.")
     if span != "-":
         from onnxruntime import InferenceSession
         from tokenizers import Tokenizer
@@ -195,15 +242,36 @@ try:
 
     missing = False
     db = Path(data, "catalog.sqlite3")
-    if fill == "yes" and not db.is_file():
-        sys.exit("-IndexAudio requires an existing catalog. Check -DataDirectory.")
+    if indexing and not db.is_file():
+        sys.exit(f"{' '.join(flags)} requires an existing catalog. Check -DataDirectory.")
+    if who is not None:
+        check_scope()  # Model fingerprinting may have outlived the original grant.
+    if pages == "yes":
+        if who is None:
+            print("PDF page coverage not checked. Set OMNIMIND_TOKEN for a protected tenant.", flush=True)
+        else:
+            print(f"PDF scope: tenant={who.tenant!r}, collections={sorted(who.collections)!r}, "
+                  f"write={who.write}", flush=True)
+            if not db.is_file():
+                print("No catalog yet. Import PDFs before running -IndexPages.", flush=True)
     if db.is_file():
-        conn = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
+        uri = db.as_uri() + "?mode=ro"
+        if action == "check":
+            # mode=ro alone can create WAL sidecars. Immutable reads ignore pending changes.
+            for suffix in ("-wal", "-journal"):
+                log = db.with_name(db.name + suffix)
+                if log.is_file() and log.stat().st_size:
+                    sys.exit("Pending SQLite journal. Close the active writer and retry -CheckOnly.")
+            uri += "&immutable=1"
+        conn = sqlite3.connect(uri, uri=True)
         try:
             row = conn.execute("SELECT value FROM settings WHERE key='encoder'").fetchone()
             if row and row[0] != model.name:
                 sys.exit("Encoder mismatch. Choose a fresh -DataDirectory and re-ingest.")
-            if who is not None:
+            if pages == "yes" and who is not None:
+                ready, total = page_coverage(conn, who, model.name)
+                print(f"PDF pages indexed: {ready}/{total} for the active encoder.", flush=True)
+            if clap != "-" and who is not None:
                 missing = missing_audio(conn, who, fingerprint)
             elif clap != "-":
                 print("Audio coverage not checked. Set OMNIMIND_TOKEN to check a protected tenant. "
@@ -222,17 +290,34 @@ try:
         sys.exit(0)
     with socket.socket() as probe:
         probe.bind((host, int(port)))
+    if indexing:
+        check_scope()
     kb = KnowledgeBase(Path(data), encoder=model, enricher=enrichment)
+    if indexing:
+        catalog = IndexingCatalog(kb)
     if missing:
-        # Long checkpoint verification may outlive a grant change.
-        if access.authorize(token) != who or kb.sound.encoder.name != fingerprint:
-            sys.exit("The grant or CLAP snapshot changed. Recheck the scope before indexing.")
+        if kb.sound.encoder.name != fingerprint:
+            sys.exit("The CLAP snapshot changed. Recheck the model before indexing.")
         print("Indexing missing or outdated sound vectors for the displayed scope...", flush=True)
-        report = kb.sound.fill(kb, who)
+        report = kb.sound.fill(catalog, who)
         print(f"Indexed {report['indexed']} sound windows.", flush=True)
-        with kb.connection() as conn:
+        with catalog.connection() as conn:
             if missing_audio(conn, who, kb.sound.encoder.name):
                 sys.exit("Audio coverage changed during indexing. Retry with -IndexAudio.")
+    if pages == "yes":
+        from omnimind.page_index import build_page_index
+
+        print("Indexing current PDF pages for the displayed scope...", flush=True)
+        report = build_page_index(catalog, who)
+        with catalog.connection() as conn:
+            ready, total = page_coverage(conn, who, model.name)
+        print(f"PDF pages indexed: {ready}/{total}. Added {report['indexed']}, "
+              f"reused {report['reused']}.", flush=True)
+        if ready != total:
+            print("PDF coverage changed during indexing. Retry with -IndexPages.", flush=True)
+    if indexing:
+        check_scope()
+        del catalog
     del token
     app = create_app(kb)
 except ImportError as exc:

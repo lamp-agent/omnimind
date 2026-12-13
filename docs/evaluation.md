@@ -2,6 +2,8 @@
 
 See [PDF page retrieval on ViDoRe V3](vidore.md) for published references and the separate text, image and [combined ranking experiment](vidore-fusion.md).
 
+For a separate cost measurement without relevance judgments, see [exact vector search with a bounded cache](vector-cache.md).
+
 These are system tests and local measurements. A high score on a generated fixture does not establish a general state-of-the-art result. The public text and audio sets measure different tasks and should never be averaged together.
 
 ## Additional public data evaluations
@@ -14,6 +16,7 @@ These are system tests and local measurements. A high score on a generated fixtu
 
 - [MomentBench](moment.md) checks localization on 16 videos with synchronized audio, including reordered sequences and negatives. The [threshold study](moment-calibration.md) measures how many correct matches are lost when reducing false positives.
 - [MOSAIC session coverage](mosaic-coverage.md) measures grouped versus individual results. The [media verifier](mosaic-media.md) and [binding experiment](mosaic-links.md) distinguish access to original files from answering correctly.
+- [Attachment order](attachment-ranking.md) compares eight ways to spend five extra result slots. It reports recall, source-order effects and the cost in additional media on unanswerable questions.
 - [Natural Questions](grounded-qa.md) compares short answers, evidence offsets and abstention on two separate panels. [Bilingual reader checks](reader-checks.md) test complementary facts, distractors and omissions in synthetic documents.
 
 ## Comparing selected images

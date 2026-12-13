@@ -7,14 +7,17 @@ set "OPENBLAS_NUM_THREADS=1"
 set "PYTHONUTF8=1"
 set "MODE=-OpenBrowser"
 set "SOUND="
+set "PAGES="
 :options
 if "%~1"=="" goto profile
 if /i "%~1"=="--check" (
   set "MODE=-CheckOnly"
 ) else if /i "%~1"=="--audio" (
   set "SOUND=-ClapPath models\clap-htsat-unfused -TranslationPath models\opus-mt-zh-en"
+) else if /i "%~1"=="--index-pages" (
+  set "PAGES=-IndexPages"
 ) else (
-  echo Usage: Start-OmniMind.cmd [--check] [--audio]
+  echo Usage: Start-OmniMind.cmd [--check] [--audio] [--index-pages]
   exit /b 2
 )
 shift
@@ -30,7 +33,7 @@ if not exist ".omnimind-gemma-signal\catalog.sqlite3" if exist ".omnimind-local\
   echo Use scripts\start-local.ps1 to reopen that library.
 )
 if defined SOUND echo Optional sound search: hybrid CLAP and Chinese query translation.
-powershell.exe -NoLogo -NoProfile -File "scripts\start-local.ps1" -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -Ocr %AUDIO% %SOUND% %MODE%
+powershell.exe -NoLogo -NoProfile -File "scripts\start-local.ps1" -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -Ocr %AUDIO% %SOUND% %PAGES% %MODE%
 goto result
 :lightweight
 if defined SOUND (
@@ -42,7 +45,7 @@ if not exist ".omnimind-local\catalog.sqlite3" if exist ".omnimind-gemma-signal\
   echo Neural prerequisites are missing. Your neural library stays in .omnimind-gemma-signal.
   echo This lightweight profile is empty.
 )
-powershell.exe -NoLogo -NoProfile -File "scripts\start-local.ps1" %MODE%
+powershell.exe -NoLogo -NoProfile -File "scripts\start-local.ps1" %PAGES% %MODE%
 :result
 if errorlevel 1 (
   echo Startup failed. See docs\local.md for setup and troubleshooting.

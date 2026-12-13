@@ -4,7 +4,7 @@
 
 [![Verify](https://github.com/lamp-agent/omnimind/actions/workflows/checks.yml/badge.svg)](https://github.com/lamp-agent/omnimind/actions/workflows/checks.yml)
 
-[简体中文](README.zh-CN.md) · [LampOS](integrations/lampos/README.md) · [MCP](docs/mcp.md) · [API](docs/server.md) · [Evaluation](docs/evaluation.md) · [Docker](docs/deployment.md)
+[简体中文](README.zh-CN.md) · [LampOS](integrations/lampos/README.md) · [MCP](docs/mcp.md) · [Shared library](docs/shared-library.md) · [API](docs/server.md) · [Evaluation](docs/evaluation.md) · [Docker](docs/deployment.md)
 
 OmniMind is a self-hosted knowledge base for documents, images, audio and video. It keeps the original file and maps search results to immutable evidence IDs, ordered passages, PDF pages and time ranges. You can open a result, follow shared references, or use the evidence itself as a new query.
 
@@ -61,7 +61,7 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 | Evidence-backed answers | Local extraction uses available text. Enable OCR, ASR or captions when the relevant information lives only in pixels or sound. |
 | Multiple users | Configure `OMNIMIND_ACCESS_FILE` and named grants **before** making a network bind. Start with [the deployment notes](docs/server.md). |
 
-This is a single-node research system. Raw originals and derived data live on disk. Treat local filesystem access as administrative. Model endpoints you enable can receive private user data. Keep the default loopback listener private. The default search path scans authorized vectors in bounded blocks. Large installations should measure ingestion throughput, memory and query quality on their own data.
+This is a single-node research system. Raw originals and derived data live on disk. Treat local filesystem access as administrative. Model endpoints you enable can receive private user data. Keep the default loopback listener private. The default search path scans authorized vectors in bounded blocks. The [exact vector cache](docs/vector-cache.md) can reuse a prefix even when the entire catalog exceeds its memory budget. Large installations should measure ingestion throughput, memory and query quality on their own data.
 
 ## Measurements
 
@@ -79,6 +79,7 @@ This is a single-node research system. Raw originals and derived data live on di
 | [Document grouping](docs/mosaic-coverage.md), MOSAIC text | Of 760 answerable questions, the first five results contained all required sessions for **723** with grouping and 619 without it | Broader session coverage can cost detail. The number of caption queries with a literal match in the first five snippets fell from 287 to 191. |
 | [ViDoRe V3 HR](docs/vidore-fusion.md), 318 English queries | nDCG@10 **0.5781** combining three rankings, **0.5870** with document membership. The mean of page image and text cosines scored 0.5337. | Development data with supplied page images and Markdown. The final method also uses the identity of each page’s source document. |
 | [Original attachments](docs/mosaic-links.md), 895 MOSAIC questions | Explicit links exposed **1,294/1,539** required files (84.08%) at fixed budget, up from zero without links. All required files surfaced for 542 of 760 answerable questions. | Measures access to evidence. Attachments surfaced for 132 of 135 unanswerable questions. |
+| [Document-wide attachment search](docs/attachment-ranking.md), same questions and result limits | Found **1,452/1,539** required files (94.35%) and all required files on 677/760 answerable questions | Reversing source order dropped recall to 54.91%. Media appeared for every unanswerable question. |
 | [Short answers with exact locations](docs/grounded-qa.md), 350 separate Natural Questions items | Two readers agreed on the correct answer and location in **16/175** positives and refused **161/175** nulls | Overall 50.57% with a 95% interval of 47.71–53.43%. Always refusing scores 50% here. [Quote mode](docs/quote-reader.md) remains experimental. |
 | [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
 

@@ -14,6 +14,44 @@ After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.
 
 仓库根目录的 `Start-OmniMind.cmd` 会打开本地浏览器。神经模式需要 `.venv-neural` 环境，安装 `.[gemma,ocr,asr]` 并准备完整的本地模型目录。启动后首次推理会加载权重。查看终端输出可确认当前模式与资料目录。按 Ctrl+C 停止服务，资料会保留。脚本不自动下载模型。
 
+## 可选 PDF 页面索引 · Optional PDF page index
+
+已有 PDF 可直接按页检索。若还想独立比较整页图像和正文，可在启动服务前补齐[页面索引](pages.md#中文说明)。
+快捷方式沿用原来的轻量或神经配置。先核对输出中的目录、编码器、租户、集合和已索引页数，再执行第二行。
+
+```powershell
+.\Start-OmniMind.cmd --check --index-pages
+.\Start-OmniMind.cmd --index-pages
+```
+
+普通启动不会重建页面索引。首次使用请先导入 PDF，再次执行时会跳过有效向量。
+自定义目录请沿用原来的启动参数并加上 `-IndexPages`。例如使用轻量库时可执行下列命令。
+
+```powershell
+.\scripts\start-local.ps1 -DataDirectory 'D:\libraries\reports' -IndexPages -CheckOnly
+.\scripts\start-local.ps1 -DataDirectory 'D:\libraries\reports' -IndexPages -OpenBrowser
+```
+
+补索引需要已有资料库和写权限。无授权文件时，本机所有者默认使用 `local` 租户，
+也可通过 `OMNIMIND_TENANT` 指定。配置 `OMNIMIND_ACCESS_FILE` 后，启动器仅处理
+`OMNIMIND_TOKEN` 授权范围内的当前版本。令牌只读时可以预检。未提供令牌时，
+预检会跳过受保护的页面统计。预检不会新建资料目录、写索引或执行推理。
+若提示 SQLite 日志仍有待处理的内容，先正常关闭正在写入该库的进程，再重试预检。
+
+Use `--index-pages` to build the optional PDF vectors for the shortcut's selected library
+and then open the workspace. Add `--check` in either order for a read-only preflight.
+For a custom profile, append `-IndexPages` to the existing PowerShell command.
+The launcher prints the scoped page count before indexing and reports newly indexed
+and reused pages afterward. The current library and encoder stay the same.
+
+The library must already exist. On protected installations, supply a write grant
+through `OMNIMIND_TOKEN` for the configured `OMNIMIND_ACCESS_FILE`. A read-only
+grant can inspect coverage. Without a token, preflight skips protected page counts.
+If the grant changes during indexing, the launcher stops before serving.
+Completed pages and audio batches remain committed. Rerun with the intended
+grant to resume. If a pending SQLite journal prevents a read-only check, close
+the active writer normally and repeat the check.
+
 ## 可选中文搜声音 · Optional sound search
 
 比如要用“海浪拍打礁石”检索录音或视频原声，可以在原有 Gemma 库上开启 CLAP 混合检索。
@@ -55,6 +93,11 @@ if (Test-Path -LiteralPath 'models\whisper-tiny\model.bin') {
 替换旧版 CLAP 向量。它保留原文件、文档版本和通用索引。中途停止可再次执行。
 单独启用或关闭中文翻译无需重算。若曾关闭 CLAP 导入新音视频，下次开启时可能需要再次补齐。
 若只想检查，追加 `-CheckOnly`，该选项优先于 `-IndexAudio`。
+
+若要同时补齐声音和 PDF 页面索引，沿用上面的配置，执行
+`.\scripts\start-local.ps1 @profileArgs -IndexAudio -IndexPages -OpenBrowser`。
+两项都使用同一授权，先处理声音，再处理页面。`-CheckOnly` 会阻止两项写入。
+快捷方式的 `--audio` 只启用声音检索。已有声音索引完整时，可以与 `--index-pages` 同用。
 
 本地无授权文件时，租户由 `OMNIMIND_TENANT` 决定，默认为 `local`。
 启用 `OMNIMIND_ACCESS_FILE` 时，用受保护的环境变量 `OMNIMIND_TOKEN` 指定待检查的授权。
@@ -193,6 +236,7 @@ Paths with spaces are supported. For example:
 | `-ClapPath` | Local CLAP snapshot. Sets `OMNIMIND_AUDIO_MODE=hybrid` and `OMNIMIND_CLAP_PATH`. Works with either base encoder. |
 | `-TranslationPath` | Local OPUS-MT directory. Sets `OMNIMIND_TRANSLATION_PATH` for Chinese sound queries. Requires `-ClapPath`. |
 | `-IndexAudio` | Explicitly fill missing or outdated current sound vectors in the authorized scope before serving. Requires `-ClapPath` and write permission. `-CheckOnly` always prevents writes. |
+| `-IndexPages` | Index current PDF pages with the active encoder before serving. Requires an existing library and write access. Combine with `-IndexAudio` to fill sound vectors first. `-CheckOnly` prevents both writes. |
 | `-Ocr` | Read visible text in images, PDF pages and representative video frames. |
 | `-OcrFrames` | Enable OCR and also inspect additional sampled video frames. This costs more time. |
 | `-DataDirectory` | Explicit catalog and object-store location. Defaults to separate `.omnimind-local` and `.omnimind-gemma-signal` directories under the checkout. |
@@ -226,7 +270,7 @@ performing model inference can require a separate copy of the weights.
 
 The launcher preserves `OMNIMIND_ACCESS_FILE`, `OMNIMIND_TENANT` and
 `OMNIMIND_MAX_UPLOAD_MB` if configured. It uses `OMNIMIND_TOKEN` only for
-sound coverage checks and indexing and removes it from the child environment.
+page and sound coverage checks and indexing and removes it from the child environment.
 Other inherited `OMNIMIND_*` settings,
 including external API endpoints and LampOS integrations, are cleared in the
 child. For a custom deployment, use `omnimind serve` with explicit settings

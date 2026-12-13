@@ -90,16 +90,28 @@ class Retriever:
             if cached:
                 self._cache.move_to_end(key)
         if cached:
-            scores = [item for block in cached for item in _score_block(block, queries, k, measure)]
+            blocks, size, complete = cached
         else:
+            blocks, size, complete = [], 0, False
+        scores = [item for block in blocks for item in _score_block(block, queries, k, measure)]
+        if not complete:
+            # Store a prefix of whole blocks even when this scope exceeds the budget.
+            # Use the last immutable sequence number, never an offset or a row count.
+            # Resuming at the same boundaries preserves top-k tie behavior.
+            tail = ""
+            bound = list(params)
+            if blocks:
+                tail = " AND c.seq>?"
+                bound.append(int(blocks[-1][0][-1]))
+            # Materialize only authorized integer IDs. Sorting rows with large
+            # vector payloads can spill the entire matrix to a temp file.
             cursor = db.execute(
-                f"""SELECT c.seq,v.vec FROM {JOIN}
-                 JOIN vectors v ON v.seq=c.seq WHERE {where} ORDER BY c.seq""",
-                params,
+                f"""SELECT v.seq,v.vec FROM vectors v WHERE v.seq IN (
+                    SELECT c.seq FROM {JOIN} WHERE {where}{tail}
+                ) ORDER BY v.seq""",
+                bound,
             )
-            blocks = []
-            scores = []
-            size = 0
+            keep = cached is None and self._budget > 0
             while rows := cursor.fetchmany(1024):
                 ids = np.array([r[0] for r in rows], dtype=np.int64)
                 matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(
@@ -109,18 +121,19 @@ class Retriever:
                     raise RuntimeError("Embedding dimension changed. Reindex with one encoder.")
                 block = ids, matrix
                 scores.extend(_score_block(block, queries, k, measure))
-                size += matrix.nbytes + ids.nbytes
-                if size <= self._budget:
+                cost = matrix.nbytes + ids.nbytes
+                if keep and size + cost <= self._budget:
                     blocks.append(block)
+                    size += cost
                 else:
-                    blocks.clear()
-            if blocks:
+                    keep = False
+            if cached is None and blocks:
                 with self._lock:
                     if key not in self._cache:
                         while self._cache and self._size + size > self._budget:
-                            _, evicted = self._cache.popitem(last=False)
-                            self._size -= sum(a.nbytes + b.nbytes for a, b in evicted)
-                        self._cache[key] = blocks
+                            _, (_, old_size, _) = self._cache.popitem(last=False)
+                            self._size -= old_size
+                        self._cache[key] = (tuple(blocks), size, keep)
                         self._size += size
         return dict(sorted(scores, key=lambda x: (-x[1], x[0]))[:k])
 
