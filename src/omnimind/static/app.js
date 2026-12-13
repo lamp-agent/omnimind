@@ -388,6 +388,7 @@ function connect() {
     context: t('上下文', 'Context'),
     span: t('原文抽取', 'Span extraction'),
     quote: t('模型复核原文', 'Verified selection'),
+    fact: t('短答与原文核对', 'Checked short answers'),
   };
   const token = el('input', {
     type: 'password',

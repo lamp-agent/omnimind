@@ -13,6 +13,7 @@ import sys
 import time
 import unicodedata
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -501,12 +502,16 @@ def _quote_config(allow_local_quote: bool) -> str | None:
     reader = os.getenv("OMNIMIND_ANSWER_READER", "default").strip()
     url = os.getenv("OMNIMIND_ANSWER_URL", "")
     if not allow_local_quote:
-        if reader == "quote" or url:
-            raise ValueError("Only an explicitly enabled local quote reader may use an endpoint")
+        if reader in {"quote", "fact"} or url:
+            raise ValueError(
+                "Only explicitly enabled local quote and fact readers may use an endpoint"
+            )
         return None
     match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/v1/chat/completions", url)
-    if reader != "quote" or not match or int(match[1]) > 65535:
-        raise ValueError("Expected a local quote reader and the exact loopback chat endpoint")
+    if reader not in {"quote", "fact"} or not match or int(match[1]) > 65535:
+        raise ValueError(
+            "Expected a local quote or fact reader and the exact loopback chat endpoint"
+        )
     model = os.getenv("OMNIMIND_ANSWER_MODEL", "")
     if (
         not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", model)
@@ -528,6 +533,7 @@ def evaluate(
     source: Path | None = None,
     source_a: Path | None = None,
     source_b: Path | None = None,
+    _on_outcome: Callable[[bool, int], None] | None = None,
 ):
     pin = _pin(panel)
     if (split != "dev" or panel != "A") and private_trace is not None:
@@ -535,6 +541,7 @@ def evaluate(
     if os.getenv("OMNIMIND_AUDIO_MODE", "off") != "off":
         raise ValueError("Use offline text models only")
     alias = _quote_config(allow_local_quote)
+    reader = os.getenv("OMNIMIND_ANSWER_READER", "default").strip()
     if panel in {"B", "C"}:
         # Keep B and C questions in memory only. Do not emit gold or excerpts.
         _, sets = select(
@@ -554,7 +561,10 @@ def evaluate(
     trace = []
     durations = []
     for i, item in enumerate(items, 1):
-        if _quote_config(allow_local_quote) != alias:
+        if (
+            _quote_config(allow_local_quote) != alias
+            or os.getenv("OMNIMIND_ANSWER_READER", "default").strip() != reader
+        ):
             raise ValueError("Model configuration changed during evaluation")
         kb.first_hits = None
         started = time.perf_counter()
@@ -564,6 +574,9 @@ def evaluate(
             raise ValueError("Missing retrieval stage")
         metrics = score(item, kb.first_hits, answer, index, lambda uid: kb.evidence(WHO, uid))
         (positive if item["answers"] else negative).append(metrics)
+        if _on_outcome is not None:
+            # Only two bits for the in-memory paired analysis. No query or document identifiers.
+            _on_outcome(bool(item["answers"]), metrics["success"])
         if private_trace:
             trace.append(
                 {
@@ -577,7 +590,6 @@ def evaluate(
             print("Evaluated", i, "of", len(items), file=sys.stderr, flush=True)
     if private_trace:
         _save(private_trace, trace)
-    reader = os.getenv("OMNIMIND_ANSWER_READER", "default")
     report = {
         "protocol": 1,
         "dataset_sha256": {"A": SHA256, "B": SHA256_B, "C": SHA256_C}[panel],
@@ -600,10 +612,11 @@ def evaluate(
     if panel == "C":
         report["excluded_panel_b_sha256"] = PIN_B["corpus"]
     if alias is not None:
+        report["answer_model"] = alias
+    if reader == "quote":
         from omnimind.quote_reader import _MIN_PROPOSAL
         from omnimind.span_model import verify_span_model
 
-        report["answer_model"] = alias
         report["span_model"] = verify_span_model()
         report["min_proposal"] = _MIN_PROPOSAL
     if reader == "span":
@@ -632,7 +645,7 @@ def main():
     parser.add_argument(
         "--local-quote",
         action="store_true",
-        help="Allow an explicitly configured loopback quote reader",
+        help="Allow an explicitly configured loopback quote or fact reader",
     )
     parser.add_argument(
         "--private-trace", action="store_true", help="Panel A dev only. Save locally under --work"

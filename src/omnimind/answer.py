@@ -97,10 +97,10 @@ def _windows(text: str):
 
 def reader_mode() -> str:
     mode = os.getenv("OMNIMIND_ANSWER_READER", "default").strip()
-    if mode not in {"default", "context", "span", "quote"}:
-        raise RuntimeError("OMNIMIND_ANSWER_READER must be default, context, span or quote")
-    if mode == "quote" and not os.getenv("OMNIMIND_ANSWER_URL", "").strip():
-        raise RuntimeError("Set OMNIMIND_ANSWER_URL for the quote reader")
+    if mode not in {"default", "context", "span", "quote", "fact"}:
+        raise RuntimeError("OMNIMIND_ANSWER_READER must be default, context, span, quote or fact")
+    if mode in {"quote", "fact"} and not os.getenv("OMNIMIND_ANSWER_URL", "").strip():
+        raise RuntimeError(f"Set OMNIMIND_ANSWER_URL for the {mode} reader")
     if mode == "span" and os.getenv("OMNIMIND_ANSWER_URL", "").strip():
         raise RuntimeError("Remove OMNIMIND_ANSWER_URL to use the offline span reader")
     return mode
@@ -537,6 +537,10 @@ def answer(
     if hops not in ("1", "2"):
         raise ValueError("OMNIMIND_ANSWER_HOPS must be 1 or 2")
     reader = reader_mode()
+    if reader == "fact":
+        from .fact_reader import read as read_fact
+
+        return read_fact(kb, who, query, collection, limit, hops)
     if reader in {"span", "quote"}:
         from .span_reader import read
 

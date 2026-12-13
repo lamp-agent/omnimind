@@ -47,6 +47,12 @@ default). The score is a logit difference adjusted for context rank, with
 no probability interpretation. TinyRoBERTa is intended for English. Use the
 larger XLM-R snapshot for multilingual experiments.
 
+For a single fact, `OMNIMIND_ANSWER_READER=fact` uses a [two-pass
+chat reader](fact-reader.md). It requires a configured model and URL. It
+checks a verbatim selection in one numbered excerpt, then asks the same
+model to check support in its local context. It needs no span model.
+[Try it with fictional English and Chinese records](business-qa.md).
+
 The optional [quote reader](quote-reader.md) sends a question and up to three
 excerpts to a configured chat model for a second reading. Even perfect
 agreement can miss context. Check the [independent evaluation](grounded-qa.md)

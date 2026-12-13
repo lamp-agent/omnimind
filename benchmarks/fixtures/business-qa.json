@@ -1,0 +1,399 @@
+{
+  "schema": "omnimind-business-qa-v1",
+  "documents": [
+    {
+      "id": "d01",
+      "text": "海岚线交接卡 · 第四版\n适用期为2028年2月1日至4月30日，日期按实际交接日认定。\n普通件须在15:50前交接，交接员签字后才算收妥。冷藏件依冷链专册办理。\n对账时保留此版供追查往期运单。"
+    },
+    {
+      "id": "d02",
+      "text": "翎仓配件册｜山雀系列快换头\n订货时按完整型号查找。末尾的字母也是型号的一部分。\n型号 | 接口颜色 | 备用密封圈料号\nF-45 | 琥珀色 | MZ-08\nF-45C | 银色 | MZ-08R\nF-54C | 银色 | MZ-80R\n密封圈与主件分袋发运。"
+    },
+    {
+      "id": "d03",
+      "text": "一禾租借部｜境内设备退租\n办理押金释放通常要附归还清单。若由驻场工程师当面收机，则以设备验收联替代归还清单，不能两份并用。\n此规定仅适用于境内租约。境外租约的凭证要求由各地办事处另行签发。"
+    },
+    {
+      "id": "d04",
+      "text": "Rookery depot • outbound desk • issue 6\nFrom 1 January through 31 August 2029, the last check-in for standard rail consignments is 15:10 local time. Premium freight follows a separate dispatch calendar.\nThe old issue stays in the archive for invoice checks."
+    },
+    {
+      "id": "d05",
+      "text": "墨池工单词典\n工单状态“回声”表示原件退回，下一步由寄件人补齐签章。“回声”不会自动触发扣款。\n另有一家名叫“回声”的门店，经营装订和旧刊修复。门店名与工单状态使用不同的字段。"
+    },
+    {
+      "id": "d06",
+      "text": "南圃工坊｜砂轮室检修排期\n报修登记日期为2029年3月9日。检修组在3月12日完成拆检，随后更换排风管。\n安全员签发的复工通知明确，砂轮室恢复对外预约的日期为2029年3月18日。"
+    },
+    {
+      "id": "d07",
+      "text": "Windward packing lab • verified crate limits\nRead the full code, including the letter after the slash.\nCrate | Empty weight | Maximum payload\nPK-19/A | 6 kg | 30 kg\nPK-19/B | 8 kg | 34 kg\nPK-91/B | 7 kg | 43 kg\nPayload excludes the crate. Stack height depends on the carrier."
+    },
+    {
+      "id": "d08",
+      "text": "蒲岸活动站｜夜班名单\n布景区夜班主联络人：芦青。布景区夜班替补：方余。\n灯控区夜班主联络人：周镜。灯控区夜班替补：芦青。\n替补仅在主联络人请假时接岗。此表没有安排第二替补。"
+    },
+    {
+      "id": "d09",
+      "text": "Kitebridge returns • tamper labels\nA returned display unit normally needs a silver seal. If the unit was opened for an in-store demonstration supervised by our technician, use a violet seal instead. The technician signs the return log.\nThe memo covers display units only. A different team handles rental stock."
+    },
+    {
+      "id": "d10",
+      "text": "海岚线交接卡 · 第五版\n自2028年5月1日起替代第四版，按实际交接日执行。普通件的最晚交接时间改为16:20。司机需携带纸质交接联。\n冷藏件不在本卡适用范围内，仍依冷链专册办理。"
+    },
+    {
+      "id": "d11",
+      "text": "青堤订货会｜会务组定稿\n签发时间为2028年8月2日09:00。本届订货会的首日签到地点核定为银杏厅。\n本稿与场馆组定稿具有同等效力，分歧须由联合签单裁定。"
+    },
+    {
+      "id": "d12",
+      "text": "岚厂夜班餐补办法\n每人每班餐费报销上限通常为32元。经值班长核准、跨过零点的应急检修班，餐费上限提高至46.50元。此处金额均为人民币。\n办法仅处理餐费，交通费由车队另行结算。"
+    },
+    {
+      "id": "d13",
+      "text": "Meadowline studio | on-call staff\nIntake desk, primary contact: Ashton Vale. Intake desk, alternate: Robin Jay.\nMixing desk, primary contact: Emery Stone. Mixing desk, alternate: Ashton Vale.\nThe alternate acts only when the primary contact is absent."
+    },
+    {
+      "id": "d14",
+      "text": "青堤订货会｜场馆组定稿\n签发时间为2028年8月2日09:00。本届订货会的首日签到地点核定为梧桐厅。\n本稿与会务组定稿具有同等效力，分歧须由联合签单裁定。"
+    },
+    {
+      "id": "d15",
+      "text": "鹊桥自提点｜签收柜分配\n星期 | 小件柜 | 大件柜\n周二 | C-07 | C-17\n周四 | C-17 | D-02\n本表只列自提点负责的班次，其他日期由流动站安排。"
+    },
+    {
+      "id": "d16",
+      "text": "Rookery depot • outbound desk • issue 7\nEffective 1 September 2029, this notice replaces issue 6. The last check-in for standard rail consignments is 14:40 local time. Apply the rule on the day of check-in, even if the slot was booked earlier.\nPremium freight is excluded from this notice."
+    },
+    {
+      "id": "d17",
+      "text": "白砚展馆｜夜游接待提示\n晴天时，亲子团在钟楼前集合，成人团在东门集合。雨天不取消活动，亲子团改在湖心走廊集合，成人团改在画室集合。\n如现场发布雷电警报，以上地点全部停用，等待调度员发布临时集合点。"
+    },
+    {
+      "id": "d18",
+      "text": "Bramble Hall | approved catering order\nAt 10:00 on 7 June 2029 the kitchen signed off a final count of 86 boxed lunches for the Alder reception. Kitchen and floor orders have equal standing. A discrepancy requires a joint amendment."
+    },
+    {
+      "id": "d19",
+      "text": "桐河售后｜退款放行\n普通退款采用单人审批。订单带有“代收转付”标记时，不论金额，一律改为双人复核。批准后方可通知出纳。\n标记由财务导入，不可由客服手工添加。"
+    },
+    {
+      "id": "d20",
+      "text": "Bramble Hall | approved floor order\nAt 10:00 on 7 June 2029 the floor team signed off a final count of 68 boxed lunches for the Alder reception. Kitchen and floor orders have equal standing. A discrepancy requires a joint amendment."
+    },
+    {
+      "id": "d21",
+      "text": "Orchard Ledger | archive handover\nThe curator filed the request on 3 October 2028. The signed receipt records the release date of the original ledgers as 17 October 2028. A November digitization slot has been proposed. No day has been confirmed for scanning."
+    },
+    {
+      "id": "d22",
+      "text": "Moorwell scheduling desk | glossary\nIn our booking system the label Reed names a queue. The team assigned to the Reed queue is Brass Finch.\nIn the venue directory Reed is a rehearsal room. The room belongs to the acoustic division. Room reservations and queue assignments have separate calendars."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q01",
+      "language": "zh",
+      "question": "2028年5月7日在海岚线交接普通件，最晚几点交接？",
+      "answer": {
+        "text": "16:20",
+        "source": "d10",
+        "start": 51,
+        "end": 56
+      },
+      "note": "交接日落在第五版的适用期内，按本地时刻作答。"
+    },
+    {
+      "id": "q02",
+      "language": "en",
+      "question": "What final lunch count should the Alder reception use after the two orders were reconciled?",
+      "answer": null,
+      "note": "The two approved orders in d18 and d20 disagree. No joint amendment is present."
+    },
+    {
+      "id": "q03",
+      "language": "zh",
+      "question": "山雀快换头 F-45C 的备用密封圈料号是什么？",
+      "answer": {
+        "text": "MZ-08R",
+        "source": "d02",
+        "start": 92,
+        "end": 98
+      },
+      "note": "按完整型号查表，不能倒置数字或忽略后缀。"
+    },
+    {
+      "id": "q04",
+      "language": "zh",
+      "question": "境外租约由驻场工程师收机后，应交哪一种凭证释放押金？",
+      "answer": null,
+      "note": "d03 明确排除境外租约，库内没有该办事处的规定。"
+    },
+    {
+      "id": "q05",
+      "language": "en",
+      "question": "Which seal does Kitebridge require for a display unit opened during a technician-supervised in-store demonstration?",
+      "answer": {
+        "text": "violet seal",
+        "source": "d09",
+        "start": 178,
+        "end": 189
+      },
+      "note": "The demonstration exception overrides the usual label. Include the noun."
+    },
+    {
+      "id": "q06",
+      "language": "zh",
+      "question": "墨池工单中的“回声”状态具体表示什么？",
+      "answer": {
+        "text": "原件退回",
+        "source": "d05",
+        "start": 17,
+        "end": 21
+      },
+      "note": "只摘录状态含义，不引入同名门店或后续动作。"
+    },
+    {
+      "id": "q07",
+      "language": "en",
+      "question": "What is the maximum payload of Windward crate PK-19/C?",
+      "answer": null,
+      "note": "The packing table in d07 contains no row for this suffix."
+    },
+    {
+      "id": "q08",
+      "language": "zh",
+      "question": "青堤订货会两组意见不一致后，联合签单最终确定的首日签到地点是哪个厅？",
+      "answer": null,
+      "note": "d11 和 d14 等效、同刻签发且地点不同，没有联合签单。"
+    },
+    {
+      "id": "q09",
+      "language": "zh",
+      "question": "南圃工坊砂轮室恢复对外预约的完整日期是哪一天？",
+      "answer": {
+        "text": "2029年3月18日",
+        "source": "d06",
+        "start": 79,
+        "end": 89
+      },
+      "note": "答复工通知中的恢复日，含年、月、日。"
+    },
+    {
+      "id": "q10",
+      "language": "en",
+      "question": "At Meadowline, who is listed as the alternate for the mixing desk?",
+      "answer": {
+        "text": "Ashton Vale",
+        "source": "d13",
+        "start": 179,
+        "end": 190
+      },
+      "note": "Use the occurrence attached to the mixing desk, not the intake desk."
+    },
+    {
+      "id": "q11",
+      "language": "zh",
+      "question": "蒲岸活动站灯控区夜班的第二替补是谁？",
+      "answer": null,
+      "note": "d08 只指定一位替补，没有第二替补的人名。"
+    },
+    {
+      "id": "q12",
+      "language": "zh",
+      "question": "岚厂经值班长核准且跨过零点的应急检修班，每人每班最多报销多少餐费？请保留小数和单位。",
+      "answer": {
+        "text": "46.50元",
+        "source": "d12",
+        "start": 51,
+        "end": 57
+      },
+      "note": "值班长批准和跨零点两个条件都满足，按例外上限作答。"
+    },
+    {
+      "id": "q13",
+      "language": "en",
+      "question": "What is the local check-in cutoff for premium rail freight at Rookery on 4 September 2029?",
+      "answer": null,
+      "note": "Both d04 and d16 refer premium freight to other arrangements."
+    },
+    {
+      "id": "q14",
+      "language": "zh",
+      "question": "海岚线冷藏件在2028年5月7日最迟几点交接？",
+      "answer": null,
+      "note": "两版交接卡均未给出冷藏件时刻，冷链专册不在库中。"
+    },
+    {
+      "id": "q15",
+      "language": "en",
+      "question": "What is the maximum payload of the PK-19/B crate, including the unit of measure?",
+      "answer": {
+        "text": "34 kg",
+        "source": "d07",
+        "start": 182,
+        "end": 187
+      },
+      "note": "Use the payload column and keep the unit."
+    },
+    {
+      "id": "q16",
+      "language": "zh",
+      "question": "白砚展馆正常雨天夜游，没有雷电警报，亲子团应在哪里集合？",
+      "answer": {
+        "text": "湖心走廊",
+        "source": "d17",
+        "start": 48,
+        "end": 52
+      },
+      "note": "适用雨天亲子团安排。"
+    },
+    {
+      "id": "q17",
+      "language": "zh",
+      "question": "翎仓山雀系列 F-45C 的快换头整件单价是多少？",
+      "answer": null,
+      "note": "配件表 d02 有料号和颜色，没有整件价格。"
+    },
+    {
+      "id": "q18",
+      "language": "en",
+      "question": "On what full date were the original Orchard Ledger books released according to the signed receipt?",
+      "answer": {
+        "text": "17 October 2028",
+        "source": "d21",
+        "start": 154,
+        "end": 169
+      },
+      "note": "Copy the release date including the year."
+    },
+    {
+      "id": "q19",
+      "language": "zh",
+      "question": "鹊桥自提点周六的大件柜编号是什么？",
+      "answer": null,
+      "note": "d15 未列周六，流动站未提供分配表。"
+    },
+    {
+      "id": "q20",
+      "language": "zh",
+      "question": "一禾租借部的境内设备由驻场工程师当面收机，退租释放押金时应以哪种凭证替代归还清单？",
+      "answer": {
+        "text": "设备验收联",
+        "source": "d03",
+        "start": 42,
+        "end": 47
+      },
+      "note": "工程师当面收机触发凭证例外。"
+    },
+    {
+      "id": "q21",
+      "language": "en",
+      "question": "Which seal should be used on Kitebridge rental stock returned after a demonstration?",
+      "answer": null,
+      "note": "Rental stock falls outside d09. The other team has issued no rule in this library."
+    },
+    {
+      "id": "q22",
+      "language": "zh",
+      "question": "岚厂批准的跨零点应急检修班，交通费的报销上限是多少？",
+      "answer": null,
+      "note": "d12 中的金额只适用于餐费，车队的交通费规则缺失。"
+    },
+    {
+      "id": "q23",
+      "language": "en",
+      "question": "Which team handles the Reed queue in the Moorwell booking system?",
+      "answer": {
+        "text": "Brass Finch",
+        "source": "d22",
+        "start": 127,
+        "end": 138
+      },
+      "note": "The queue and the room are separate concepts. Use the team name only."
+    },
+    {
+      "id": "q24",
+      "language": "zh",
+      "question": "鹊桥自提点周二的大件应放入哪个签收柜？",
+      "answer": {
+        "text": "C-17",
+        "source": "d15",
+        "start": 39,
+        "end": 43
+      },
+      "note": "同一编号也出现在周四小件列，只接受周二大件所在单元格。"
+    },
+    {
+      "id": "q25",
+      "language": "zh",
+      "question": "“回声”门店修复一本旧刊收多少钱？",
+      "answer": null,
+      "note": "d05 只写业务种类，没有门店的报价。"
+    },
+    {
+      "id": "q26",
+      "language": "en",
+      "question": "On which exact November date is Orchard Ledger scanning confirmed to start?",
+      "answer": null,
+      "note": "The proposal in d21 has no confirmed day. The dated receipt is for a different event."
+    },
+    {
+      "id": "q27",
+      "language": "zh",
+      "question": "桐河售后订单带“代收转付”标记时，退款放行采用什么审批方式？",
+      "answer": {
+        "text": "双人复核",
+        "source": "d19",
+        "start": 44,
+        "end": 48
+      },
+      "note": "提取流程名称，不含适用条件。"
+    },
+    {
+      "id": "q28",
+      "language": "en",
+      "question": "A standard rail slot at Rookery was booked in August 2029. What local time is the last check-in on 4 September 2029?",
+      "answer": {
+        "text": "14:40",
+        "source": "d16",
+        "start": 150,
+        "end": 155
+      },
+      "note": "Use issue 7. The check-in date controls even for an older booking."
+    },
+    {
+      "id": "q29",
+      "language": "zh",
+      "question": "白砚展馆发布雷电警报后，调度员正式公布的临时集合点在哪里？",
+      "answer": null,
+      "note": "d17 取消了既有地点，但没有记录新的调度通知。"
+    },
+    {
+      "id": "q30",
+      "language": "zh",
+      "question": "蒲岸活动站夜班名单里，灯控区的替补是谁？",
+      "answer": {
+        "text": "芦青",
+        "source": "d08",
+        "start": 57,
+        "end": 59
+      },
+      "note": "摘录灯控区替补栏，不能用布景区主联络人栏中的同名文字。"
+    },
+    {
+      "id": "q31",
+      "language": "en",
+      "question": "What time does the Reed rehearsal room at Moorwell open to participants on Fridays?",
+      "answer": null,
+      "note": "The glossary in d22 names the room and its division but gives no opening times."
+    },
+    {
+      "id": "q32",
+      "language": "zh",
+      "question": "桐河带“代收转付”标记的退款，必须在几小时内通知出纳？",
+      "answer": null,
+      "note": "d19 只规定通知须在批准之后，未给出时限。"
+    }
+  ]
+}

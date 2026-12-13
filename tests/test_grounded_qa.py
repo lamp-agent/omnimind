@@ -199,15 +199,17 @@ def _local_quote(monkeypatch):
     monkeypatch.delenv("OMNIMIND_ANSWER_API_KEY", raising=False)
 
 
-def test_local_quote_requires_explicit_opt_in_and_a_public_alias(monkeypatch):
+@pytest.mark.parametrize("reader", ["quote", "fact"])
+def test_local_quote_requires_explicit_opt_in_and_a_public_alias(monkeypatch, reader):
     _local_quote(monkeypatch)
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", reader)
     assert qa._quote_config(True) == "stub-small"
     with pytest.raises(ValueError):
         qa._quote_config(False)
     monkeypatch.setenv("OMNIMIND_ANSWER_READER", "default")
     with pytest.raises(ValueError):
         qa._quote_config(True)
-    monkeypatch.setenv("OMNIMIND_ANSWER_READER", "quote")
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", reader)
     monkeypatch.setenv("OMNIMIND_ANSWER_API_KEY", "stub-small")
     with pytest.raises(ValueError, match="public model alias"):
         qa._quote_config(True)
@@ -227,8 +229,12 @@ def test_local_quote_requires_explicit_opt_in_and_a_public_alias(monkeypatch):
         "http://127.0.0.1:1234/v1/chat/completions/",
     ],
 )
-def test_quote_endpoint_is_checked_before_opening_any_question(tmp_path, monkeypatch, endpoint):
+@pytest.mark.parametrize("reader", ["quote", "fact"])
+def test_quote_endpoint_is_checked_before_opening_any_question(
+    tmp_path, monkeypatch, endpoint, reader
+):
     _local_quote(monkeypatch)
+    monkeypatch.setenv("OMNIMIND_ANSWER_READER", reader)
     monkeypatch.setenv("OMNIMIND_ANSWER_URL", endpoint)
     with pytest.raises(ValueError, match="loopback") as exc:
         qa.evaluate(tmp_path, tmp_path, "dev", allow_local_quote=True)

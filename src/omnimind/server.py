@@ -251,7 +251,7 @@ class PhotoInput(BaseModel):
 
 class Status(BaseModel):
     photo_input: PhotoInput | None
-    answer_reader: Literal["default", "context", "span", "quote"]
+    answer_reader: Literal["default", "context", "span", "quote", "fact"]
     sound_index: SoundStatus | None
     version: str
     perception: bool
