@@ -17,12 +17,14 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .EXAMPLE
 .\scripts\start-local.ps1 -FactReader -CheckOnly
 .EXAMPLE
-.\scripts\start-local.ps1 -Environment .venv-neural -E5Path models\e5-omni-7B -E5Stream -RgbImages -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -Environment .venv-e5 -Encoder 'e5+gemma' -E5Path models\e5-omni-7B -GemmaPath models\embeddinggemma-2 -Device cuda -E5Stream -RgbImages -CheckOnly
 #>
 [CmdletBinding()]
 param(
     [string] $Environment,
-    [ValidateSet('local', 'gemma+signal', 'e5')]
+    [ValidateSet('local', 'gemma+signal', 'e5', 'e5+gemma')]
     [string] $Encoder = 'local',
     [string] $GemmaPath,
     [ValidatePattern('^(cpu|cuda(:[0-9]+)?)$')]
@@ -75,20 +77,30 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 if (-not (Test-Path -LiteralPath (Join-Path $source 'omnimind\server.py') -PathType Leaf)) {
     throw 'Run this launcher from a complete OmniMind checkout.'
 }
-if ($E5Path -and $GemmaPath) { throw 'Choose either -E5Path or -GemmaPath.' }
+$dual = $Encoder -eq 'e5+gemma'
+if ($E5Path -and $GemmaPath -and -not $dual) {
+    throw "Pass -Encoder 'e5+gemma' explicitly to combine -E5Path and -GemmaPath."
+}
 if (-not $PSBoundParameters.ContainsKey('Encoder')) {
     if ($E5Path) { $Encoder = 'e5' }
     elseif ($GemmaPath) { $Encoder = 'gemma+signal' }
 }
-if ($Encoder -ne 'e5' -and ($E5Path -or $E5Stream)) {
-    throw 'Pass -E5Path with -Encoder e5 or omit -Encoder. Only E5 supports -E5Stream.'
-}
-if ($Encoder -eq 'e5') {
+if ($Encoder -eq 'e5' -or $dual) {
     if (-not $E5Path) { throw 'Pass -E5Path with the local E5-Omni-7B snapshot.' }
+    if ($dual -and -not $GemmaPath) {
+        throw "Pass -GemmaPath with -Encoder 'e5+gemma'."
+    }
     if (-not $PSBoundParameters.ContainsKey('Device')) { $Device = 'cuda' }
     if ($Device -eq 'cpu') { throw 'E5-Omni requires -Device cuda or cuda:N with BF16 support.' }
     $snapshot = Resolve-OmniMindDirectory $E5Path 'E5-Omni'
-    $profile = '.omnimind-e5'
+    if ($dual) {
+        $gemmaSnapshot = Resolve-OmniMindDirectory $GemmaPath 'Gemma'
+        $profile = '.omnimind-e5-gemma'
+    } else {
+        $profile = '.omnimind-e5'
+    }
+} elseif ($E5Path -or $E5Stream) {
+    throw 'Pass -E5Path with -Encoder e5 or omit -Encoder. Only E5 supports -E5Stream.'
 } elseif ($Encoder -eq 'gemma+signal') {
     if (-not $GemmaPath) { throw 'Pass -GemmaPath with the local EmbeddingGemma 2 snapshot.' }
     $snapshot = Resolve-OmniMindDirectory $GemmaPath 'Gemma'
@@ -121,6 +133,7 @@ if (Test-Path -LiteralPath $data -PathType Leaf) { throw 'DataDirectory must be 
 $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerInvariant(),
     $snapshot, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
     $clap, $translation, $fill, $span, $pages, $images)
+if ($dual) { $parameters += $gemmaSnapshot }
 if ($FactReader) { $parameters += '--fact-reader' }
 if ($E5Stream) { $parameters += '--e5-stream' }
 @'
@@ -139,11 +152,16 @@ if sys.version_info < (3, 11):
 sys.path.insert(0, source)
 token = os.environ.pop("OMNIMIND_TOKEN", None)
 keep = {"OMNIMIND_ACCESS_FILE", "OMNIMIND_TENANT", "OMNIMIND_MAX_UPLOAD_MB"}
+dual = encoder == "e5+gemma"
+if dual:
+    if not options or not Path(options[0]).is_absolute():
+        sys.exit("Pass -GemmaPath with -Encoder 'e5+gemma'.")
+    gemma_snapshot = options.pop(0)
 if len(set(options)) != len(options) or set(options) - {"--fact-reader", "--e5-stream"}:
     sys.exit("Unexpected launcher options.")
 fact = "--fact-reader" in options
 stream = "--e5-stream" in options
-e5 = encoder == "e5"
+e5 = encoder == "e5" or dual
 if stream and not e5:
     sys.exit("-E5Stream requires -E5Path.")
 if e5 and (snapshot == "-" or not re.fullmatch(r"cuda(?::[0-9]+)?", device)):
@@ -172,11 +190,15 @@ if e5:
     os.environ.update(OMNIMIND_E5_PATH=snapshot, OMNIMIND_E5_DEVICE=device)
     if stream:
         os.environ["OMNIMIND_E5_STREAM"] = "1"
+    if dual:
+        os.environ.update(OMNIMIND_GEMMA_PATH=gemma_snapshot, OMNIMIND_GEMMA_DEVICE=device,
+                          OMNIMIND_GEMMA_DTYPE="bfloat16", OMNIMIND_GEMMA_BATCH_SIZE="4")
 else:
     os.environ["OMNIMIND_GEMMA_DEVICE"] = device
     if encoder == "gemma+signal":
         os.environ["OMNIMIND_GEMMA_PATH"] = snapshot
-if images == "rgb" and encoder in {"gemma+signal", "e5"}:
+neural = e5 or encoder == "gemma+signal"
+if images == "rgb" and neural:
     os.environ["OMNIMIND_IMAGE_INPUT"] = "rgb"
 if whisper != "-":
     os.environ["OMNIMIND_ASR_MODEL"] = whisper
@@ -197,6 +219,13 @@ def require_packages(*names):
     missing = [name for name in names if find_spec(name) is None]
     if missing:
         raise ImportError(", ".join(missing))
+
+
+def check_snapshot(label, directory, files):
+    for filename in files:
+        path = Path(directory, filename)
+        if not path.is_file() or not path.stat().st_size:
+            sys.exit(f"Incomplete {label} snapshot, missing or empty {filename}")
 
 
 def missing_audio(conn, who, fingerprint):
@@ -277,16 +306,22 @@ try:
         # A serving or indexing process always constructs the real, verified encoder.
         from omnimind.e5 import NAME, _FILES
 
-        for filename in _FILES:
-            path = Path(snapshot, filename)
-            if not path.is_file() or not path.stat().st_size:
-                sys.exit(f"Incomplete E5-Omni snapshot, missing or empty {filename}")
+        check_snapshot("E5-Omni", snapshot, _FILES)
         encoder_name = NAME
+        if dual:
+            from omnimind._embeddings.dual import dual_name
+            from omnimind.gemma import GemmaEncoder, _SNAPSHOT
+
+            # Construction hashes Gemma's local snapshot without loading the model.
+            check_snapshot("EmbeddingGemma 2", gemma_snapshot, _SNAPSHOT)
+            encoder_name = dual_name(GemmaEncoder().name)
         print("E5 preflight checks file presence and package availability only. "
               "E5 checksums, CUDA and BF16 support not checked.", flush=True)
     if e5:
         require_packages("torch", "torchvision", "transformers", "safetensors", "librosa")
         print(f"E5-Omni | device={device} | streaming={'on' if stream else 'off'}", flush=True)
+        if dual:
+            print(f"EmbeddingGemma 2 | device={device} | dtype=bfloat16 | batch=4", flush=True)
     if span != "-":
         if e5_check:
             require_packages("onnxruntime", "tokenizers")
@@ -325,7 +360,7 @@ try:
             from rapidocr_onnxruntime import RapidOCR
 
     print(f"OmniMind | {encoder_name} | enrichment={enrichment.name}\nData: {data}", flush=True)
-    if encoder in {"gemma+signal", "e5"}:
+    if neural:
         print(f"Image input: {images}", flush=True)
         if images == "rgb":
             print("Reimport existing images under the same source to use RGB. Old citations remain valid.", flush=True)

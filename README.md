@@ -8,7 +8,7 @@
 
 OmniMind is a self-hosted knowledge base for documents, images, audio and video. It keeps the original file and maps search results to immutable evidence IDs, ordered passages, PDF pages and time ranges. You can open a result, follow shared references, or use the evidence itself as a new query.
 
-It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md), [E5-Omni-7B on CUDA](docs/e5.md) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
+It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md), [E5-Omni-7B on CUDA](docs/e5.md), [both together](docs/e5.md#e5-with-embeddinggemma-2) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
 
 ![The bilingual local knowledge workspace](docs/assets/home-en.png)
 
@@ -32,7 +32,7 @@ omnimind serve
 
 Open [the workspace](http://127.0.0.1:8765/) and try a photo or a short recording. Documents with the same source name in one collection publish new revisions. The [API reference](http://127.0.0.1:8765/api/docs) works offline. Stop the server with Ctrl+C.
 
-The default library is `.omnimind` under the current working directory. Set `OMNIMIND_HOME` to an absolute path to share an index across the CLI, HTTP server and MCP clients. Choose one encoder per index. Use a fresh directory when changing encoders.
+The CLI defaults to `.omnimind` under the current working directory. Set `OMNIMIND_HOME` for CLI, server or local MCP processes. The Windows launcher selects its own profile directory and accepts `-DataDirectory` to override it. Choose one encoder per index. Reimport the originals into a fresh directory when changing encoders. For multiple agents, [share a single service](docs/shared-library.md) with separate grants.
 
 For [local Gemma](docs/gemma.md#photo-input) or [E5](docs/e5.md), use `-RgbImages` in the [PowerShell launcher](docs/local.md) or set `OMNIMIND_IMAGE_INPUT=rgb` for the server. New photo imports and file queries bypass an extra JPEG encode. Existing images keep their embeddings until reimported. Check the counts in Settings.
 
@@ -80,7 +80,7 @@ The [LampOS Agent acceptance test](integrations/lampos/acceptance/README.md) exe
 | [ESC-50 descriptions](docs/audio-evaluation.md), 50 English and 50 Chinese scenes | Gemma 33/100, CLAP with translation 93/100, fusion **94/100** (49 English and 45 Chinese). Fusion nDCG@10 was 0.9210. | New prompts on the same gallery. Original English class prompts improved from 17/50 to 46/50. The one extra scene hit over translated CLAP is inconclusive. |
 | [FSD50K uploader descriptions](docs/audio-captions.md), 256 queries for 256 individual recordings | Gemma 25, CLAP 113 and fusion **118** first-place hits. CLAP and fusion both found 233 targets in the first ten. | We corrected a silent-window ranking error after seeing these data. CLAP training includes this dataset family. This is a derived retrieval task. |
 | [Sound order](docs/audio-sequence.md), 100 bilingual searches with reversed distractors | CLAP with translation ranked the right file first 99 times. **88/100** also covered at least half of each intended event with its corresponding evidence window. | Controlled compositions of ESC-50 sounds with 11 seconds of silence between them. |
-| [XM3600 Chinese](docs/xm3600-zh.md), 7,174 descriptions and 3,600 photos | [Catalog replay](docs/xm3600-catalog.md) nDCG@10 rose from 0.80846 with JPEG to **0.81326** with RGB, matching original image retrieval to five decimals. | Default image ingestion re-encodes the JPEG. The replay used verified vectors and no OCR. Published e5-omni-7B reached 0.86535. |
+| [XM3600 Chinese](docs/photo-fusion.md), 7,174 descriptions and 3,600 photos | nDCG@10 was 0.81326 for Gemma, 0.86530 for E5 and **0.88217** for equal-weight fusion. The dual model ranked 5,659 targets first. | The best of [12 same-revision public scores](benchmarks/results/xm3600-zh-references.json) in a fixed MTEB snapshot was 0.86535. Local measurements use two models for fusion. The task covers Chinese text-to-photo retrieval. |
 | [Flickr8k](docs/vision.md), 1,000 test photos and 5,000 captions | Gemma R@1 **81.76%** text to image, **89.90%** image to text | CLIP ViT-B/32 scored 55.24% and 71.40%. Both models passed database replay on all 6,000 top-10 lists with the same per-model batch vectors. |
 | [PE-Video](docs/video.md), 32 human-reviewed captions | Gemma found **31/32** videos first and all 32 within five results | Small fixed prefix of silent clips, without timing labels. |
 | [Comparing two selected images](docs/compare-images.md), synthetic size probes | With explicit choices the 9B reviewer cited both images 24/24 times and chose the correct label **19/24** times. The earlier 2B run scored 12/24. | The 9B model got 8/12 pairs right in both orders. The same six pairs appeared in both languages. |

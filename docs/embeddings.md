@@ -7,9 +7,10 @@ Choose the encoder **before** the first ingest. The same encoder handles indexed
 | `local` (default) | CPU, in process, no network or weights | 1,536 | Offline smoke tests, lexical search, media similarity, simple color and frequency queries |
 | `gemma` | In process, operator-provided EmbeddingGemma 2 snapshot | 768 | Learned text, image, sound and sampled video retrieval on one machine |
 | `e5` | In process, [pinned E5-Omni-7B](e5.md) on a BF16 CUDA GPU | 3,584 | Four modalities with optional layer streaming for limited memory |
+| `e5+gemma` | [E5-Omni and EmbeddingGemma 2](e5.md#e5-with-embeddinggemma-2), both in BF16 | 4,352 | Chinese photo retrieval at additional compute and storage cost |
 | `wemm` | Operator-provided WeMM-Embedding-Omni Transformers server | 1,024 by default | Learned retrieval with a separately managed checkpoint and joint video/audio inference |
 
-All four return a row per evidence segment. The public adapter checks shape and finiteness and returns normalized `float32` rows. A failed request, incompatible dimensions or a zero vector raises an error. The adapter never mixes a fallback encoder into the current index.
+All five return a row per evidence segment. The public adapter checks shape and finiteness and returns normalized `float32` rows. A failed request, incompatible dimensions or a zero vector raises an error. The adapter never mixes a fallback encoder into the current index.
 
 When changing models, choose a fresh `OMNIMIND_HOME`, re-ingest the sources and test the new index before switching traffic. Use the same profile for the API, command line and agent integrations that open that index.
 

@@ -1,0 +1,158 @@
+{
+  "protocol": {
+    "task": "XM3600T2IRetrieval",
+    "mteb_protocol": "2.13.1",
+    "dataset": "mteb/xm3600",
+    "revision": "536cd45bbfe53de9b08c0483bb4a76a4bd3673fa",
+    "subset": "zh",
+    "split": "test",
+    "direction": "text-to-image",
+    "shard_sha256": "9fee09b4ff70857c861bdd32b07ad2e888d6619468df2437590f47e6da65fb5d",
+    "images_sha256": "94bc5965f14029fcc73a95bd011bdbccc73449477de5f0a03f5e0282e10bf77e",
+    "queries_and_qrels_sha256": "9aeebafed1e740438ee4f8aebf64a3ec7b3917df32359823647e9eb2672a6ede",
+    "images": 3600,
+    "queries": 7174,
+    "unique_trimmed_queries": 7165
+  },
+  "gemma_seal_sha256": "caf68ab36cca308913e39ddea0467a90f5edd70f0ffe365fcde0909251e5d207",
+  "method": {
+    "image_batch_size": 4,
+    "query_batch_size": 32,
+    "dimension": 3584,
+    "image_input": "original bytes",
+    "query_input": "original caption with is_query",
+    "fusion": "mean of signed float32 cosine scores across full gallery",
+    "tie_break": "descending document ID",
+    "draws": 5000,
+    "seed": 20261213,
+    "primary": [
+      "fusion_minus_gemma",
+      "fusion_minus_challenger"
+    ],
+    "familywise_alpha": 0.05,
+    "correction": "Bonferroni"
+  },
+  "model": {
+    "encoder": "e5-omni:3584:v1:bfloat16:e7679b8ddcc20bf351811bed",
+    "stream": "1",
+    "encoder_sha256": "a628cf8b712470519f589c1b902ba9bb4297d501a42b64501756fa4b35d74239",
+    "stream_sha256": "650e68acdddc5bbbea8e8fa22158f04746b8953313def47882b6a99e04f39a99",
+    "driver_sha256": "bec45583e6e2681e2e8dfab8c313c958d271972c11fe1170d1da4f0428814485",
+    "python": "3.13.12",
+    "omnimind": "0.11.0",
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "torch": "2.12.1+cu130",
+    "torchvision": "0.27.1+cu130",
+    "transformers": "5.27.1",
+    "safetensors": "0.8.0"
+  },
+  "source_sha256": {
+    "driver": "bec45583e6e2681e2e8dfab8c313c958d271972c11fe1170d1da4f0428814485",
+    "fusion": "4202f9374706d0e16363280349ab88d0d3150ea896e15289936a3e8250c45274"
+  },
+  "vectors_sha256": {
+    "images": "f1737f82852002e4af518a207bf118aef2efbae8d39f7b499559bf630fe63be9",
+    "queries": "6f98811bf1bd0653b5c3d887c8e238d46e729145e294c1f45eb2c5d7ef671976"
+  },
+  "rankings": {
+    "gemma": {
+      "top10_sha256": "d53e5d8b448d6bfbdf80b095072807578ed2742018db7eb5bd5a98847243364b",
+      "boundary_ties": 0
+    },
+    "challenger": {
+      "top10_sha256": "ac21e932b5da7b622fc0e41d53572c7e7abd069d706cb88c7471a20dd9c1b786",
+      "boundary_ties": 0
+    },
+    "fusion": {
+      "top10_sha256": "0b5d890ecf1dfa84701f1bb5b52023e46317fcc25b7e8f9051a6f1dcb7b053ec",
+      "boundary_ties": 0
+    }
+  },
+  "gemma_encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+  "pytrec_eval_terrier": "0.5.11",
+  "images": 3600,
+  "queries": 7174,
+  "tie_break": "descending document ID",
+  "systems": {
+    "gemma": {
+      "top10_sha256": "d53e5d8b448d6bfbdf80b095072807578ed2742018db7eb5bd5a98847243364b",
+      "boundary_ties": 0,
+      "ndcg_at_10": 0.8132568817252769,
+      "recall_at_1": 0.6922219124616671,
+      "recall_at_5": 0.8852801784220797,
+      "recall_at_10": 0.9316977976024533
+    },
+    "challenger": {
+      "top10_sha256": "ac21e932b5da7b622fc0e41d53572c7e7abd069d706cb88c7471a20dd9c1b786",
+      "boundary_ties": 0,
+      "ndcg_at_10": 0.8652956679802185,
+      "recall_at_1": 0.7654028436018957,
+      "recall_at_5": 0.9300250906049624,
+      "recall_at_10": 0.9584611095623083
+    },
+    "fusion": {
+      "top10_sha256": "0b5d890ecf1dfa84701f1bb5b52023e46317fcc25b7e8f9051a6f1dcb7b053ec",
+      "boundary_ties": 0,
+      "ndcg_at_10": 0.8821732627738896,
+      "recall_at_1": 0.7888207415667688,
+      "recall_at_5": 0.9389461945915807,
+      "recall_at_10": 0.9689155282966267
+    }
+  },
+  "comparisons": {
+    "fusion_minus_gemma": {
+      "mean": 0.06891638104861267,
+      "ci95": [
+        0.06381422890236738,
+        0.07398535918191515
+      ],
+      "improved_photos": 1213,
+      "regressed_photos": 292,
+      "tied_photos": 2095,
+      "ci97_5": [
+        0.06332264402058954,
+        0.07456161068288651
+      ]
+    },
+    "fusion_minus_challenger": {
+      "mean": 0.016877594793671107,
+      "ci95": [
+        0.01357982113729076,
+        0.020200635727458827
+      ],
+      "improved_photos": 709,
+      "regressed_photos": 371,
+      "tied_photos": 2520,
+      "ci97_5": [
+        0.013069897924721628,
+        0.020611976286096078
+      ]
+    },
+    "challenger_minus_gemma": {
+      "mean": 0.05203878625494156,
+      "ci95": [
+        0.04563163712653795,
+        0.0585192411412226
+      ],
+      "improved_photos": 1153,
+      "regressed_photos": 599,
+      "tied_photos": 1848
+    }
+  },
+  "bootstrap": {
+    "metric": "ndcg_at_10",
+    "method": "paired photo-cluster percentile bootstrap, query-weighted mean difference",
+    "clusters": 3600,
+    "seed": 20261213,
+    "draws": 5000,
+    "quantile_method": "linear",
+    "primary_comparisons": [
+      "fusion_minus_gemma",
+      "fusion_minus_challenger"
+    ],
+    "correction": "Bonferroni",
+    "familywise_alpha": 0.05
+  }
+}

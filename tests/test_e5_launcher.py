@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from omnimind import clap, e5
+from omnimind import clap, e5, gemma
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "start-local.ps1"
@@ -23,7 +23,16 @@ def snapshot(tmp_path, monkeypatch):
     for key in tuple(os.environ):
         if key.startswith("OMNIMIND_"):
             monkeypatch.delenv(key)
-    for key in ("E5_PATH", "E5_DEVICE", "E5_STREAM", "GEMMA_PATH", "GEMMA_DEVICE", "IMAGE_INPUT"):
+    for key in (
+        "E5_PATH",
+        "E5_DEVICE",
+        "E5_STREAM",
+        "GEMMA_PATH",
+        "GEMMA_DEVICE",
+        "GEMMA_DTYPE",
+        "GEMMA_BATCH_SIZE",
+        "IMAGE_INPUT",
+    ):
         monkeypatch.setenv("OMNIMIND_" + key, "inherited")
     monkeypatch.setenv("OMNIMIND_ANSWER_URL", "http://127.0.0.1:8123/v1/chat/completions")
     monkeypatch.setenv("OMNIMIND_ANSWER_MODEL", "fixture")
@@ -48,13 +57,26 @@ def snapshot(tmp_path, monkeypatch):
     return path
 
 
-def child(home, path, *options, check=True, extras=False):
+@pytest.fixture
+def gemma_snapshot(tmp_path):
+    path = tmp_path / "gemma snapshot"
+    path.mkdir()
+    for name in gemma._SNAPSHOT:
+        (path / name).write_bytes(b"tiny gemma fixture")
+    return path
+
+
+def child(home, path, *options, check=True, extras=False, second=None):
     body = SCRIPT.read_text(encoding="utf8").split("@'\n", 1)[1].split("\n'@ |", 1)[0]
+    encoder = "e5" if path else "local"
+    if second:
+        encoder = "e5+gemma"
+        options = (str(second), *options)
     args = [
         "-",
         str(ROOT / "src"),
         str(home),
-        "e5" if path else "local",
+        encoder,
         str(path or "-"),
         "cuda:2" if path else "cpu",
         "-",
@@ -135,15 +157,20 @@ def test_e5_checks_snapshot_before_creating_a_catalog(snapshot, tmp_path):
     assert not home.exists()
 
 
-@pytest.mark.parametrize("encoder", [e5.NAME, "local-v2"])
-def test_e5_preflight_compares_catalog_identity_without_writing(snapshot, tmp_path, encoder):
-    home = tmp_path / "catalog"
+def catalog(home, encoder):
     home.mkdir()
     database = home / "catalog.sqlite3"
     with closing(sqlite3.connect(database)) as db:
         db.execute("CREATE TABLE settings(key TEXT, value TEXT)")
         db.execute("INSERT INTO settings VALUES('encoder', ?)", (encoder,))
         db.commit()
+    return database
+
+
+@pytest.mark.parametrize("encoder", [e5.NAME, "local-v2"])
+def test_e5_preflight_compares_catalog_identity_without_writing(snapshot, tmp_path, encoder):
+    home = tmp_path / "catalog"
+    database = catalog(home, encoder)
     before = database.read_bytes()
     code, _ = child(home, snapshot)
     if encoder == e5.NAME:
@@ -153,8 +180,55 @@ def test_e5_preflight_compares_catalog_identity_without_writing(snapshot, tmp_pa
     assert list(home.iterdir()) == [database] and database.read_bytes() == before
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell launcher")
-def test_powershell_selects_a_separate_e5_profile_and_rejects_conflicts(snapshot, tmp_path):
+def test_dual_preflight_uses_shared_cuda_and_real_gemma_fingerprint(
+    snapshot, gemma_snapshot, tmp_path, capsys
+):
+    from omnimind._embeddings.dual import dual_name
+
+    home = tmp_path / "dual catalog"
+    name = dual_name("gemma2:768:v1:bfloat16:" + gemma._fingerprint(gemma_snapshot))
+    database = catalog(home, name)
+    before = database.read_bytes()
+    code, settings = child(home, snapshot, "--e5-stream", "--fact-reader", second=gemma_snapshot)
+    assert code == 0
+    assert settings["OMNIMIND_ENCODER"] == "e5+gemma"
+    assert settings["OMNIMIND_E5_DEVICE"] == settings["OMNIMIND_GEMMA_DEVICE"] == "cuda:2"
+    assert settings["OMNIMIND_E5_PATH"] == str(snapshot)
+    assert settings["OMNIMIND_E5_STREAM"] == "1"
+    assert settings["OMNIMIND_GEMMA_PATH"] == str(gemma_snapshot)
+    assert settings["OMNIMIND_GEMMA_DTYPE"] == "bfloat16"
+    assert settings["OMNIMIND_GEMMA_BATCH_SIZE"] == "4"
+    assert settings["OMNIMIND_ANSWER_READER"] == "fact"
+    assert os.environ["OMNIMIND_GEMMA_DTYPE"] == "inherited"
+    output = capsys.readouterr().out
+    assert name in output and "Image input: jpeg" in output
+    assert "EmbeddingGemma 2 | device=cuda:2 | dtype=bfloat16 | batch=4" in output
+    (gemma_snapshot / "model.safetensors").write_bytes(b"different snapshot")
+    assert "Encoder mismatch" in child(home, snapshot, second=gemma_snapshot)[0]
+    assert "Encoder mismatch" in child(home, snapshot)[0]
+    assert list(home.iterdir()) == [database] and database.read_bytes() == before
+
+
+def test_dual_preflight_checks_both_snapshots_and_never_creates_a_catalog(
+    snapshot, gemma_snapshot, tmp_path
+):
+    home = tmp_path / "empty"
+    # A presence-only E5 preflight must never bypass full verification while serving.
+    assert "checksum" in child(home, snapshot, second=gemma_snapshot, check=False)[0]
+    weights = gemma_snapshot / "model.safetensors"
+    weights.write_bytes(b"")
+    assert weights.name in child(home, snapshot, second=gemma_snapshot)[0]
+    weights.unlink()
+    assert weights.name in child(home, snapshot, second=gemma_snapshot)[0]
+    weights.write_bytes(b"restored fixture")
+    shard = next(snapshot.glob("*.safetensors"))
+    shard.unlink()
+    assert shard.name in child(home, snapshot, second=gemma_snapshot)[0]
+    assert not home.exists()
+
+
+@pytest.fixture
+def powershell(snapshot, tmp_path):
     # The script resolves default data directories beside its checkout.
     scripts = tmp_path / "scripts"
     scripts.mkdir()
@@ -178,6 +252,14 @@ def test_powershell_selects_a_separate_e5_profile_and_rejects_conflicts(snapshot
     def run(*args):
         return subprocess.run([*command, *args], capture_output=True, timeout=60)
 
+    return run
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell launcher")
+def test_powershell_selects_a_separate_e5_profile_and_rejects_conflicts(
+    snapshot, tmp_path, powershell
+):
+    run = powershell
     default = run("-E5Path", str(snapshot))
     assert default.returncode == 0, default.stderr
     assert b"device=cuda | streaming=off" in default.stdout
@@ -211,3 +293,30 @@ def test_powershell_selects_a_separate_e5_profile_and_rejects_conflicts(snapshot
     ):
         assert run(*args).returncode != 0, args
     assert not custom.exists() and not list(tmp_path.glob(".omnimind-*"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell launcher")
+def test_powershell_dual_requires_explicit_selection_and_both_snapshots(
+    snapshot, gemma_snapshot, tmp_path, powershell
+):
+    both = ("-E5Path", str(snapshot), "-GemmaPath", str(gemma_snapshot))
+    dual = ("-Encoder", "e5+gemma")
+    result = powershell(*dual, *both, "-Device", "cuda:1", "-E5Stream", "-RgbImages")
+    assert result.returncode == 0, result.stderr
+    assert b".omnimind-e5-gemma" in result.stdout and b"Image input: rgb" in result.stdout
+    assert b"E5-Omni | device=cuda:1 | streaming=on" in result.stdout
+    assert b"EmbeddingGemma 2 | device=cuda:1 | dtype=bfloat16 | batch=4" in result.stdout
+    default = powershell(*dual, *both)
+    assert default.returncode == 0, default.stderr
+    assert b"E5-Omni | device=cuda | streaming=off" in default.stdout
+    assert b"EmbeddingGemma 2 | device=cuda |" in default.stdout
+    for args in (
+        both,
+        ("-Encoder", "e5", *both),
+        ("-Encoder", "gemma+signal", *both),
+        (*dual, "-E5Path", str(snapshot)),
+        (*dual, "-GemmaPath", str(gemma_snapshot)),
+        (*dual, *both, "-Device", "cpu"),
+    ):
+        assert powershell(*args).returncode != 0, args
+    assert not list(tmp_path.glob(".omnimind-*"))

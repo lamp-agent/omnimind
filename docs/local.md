@@ -21,8 +21,14 @@ Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The Po
 使用 [E5 安装说明](e5.md) 配置好模型后，在项目根目录运行以下两条命令。第一条检查依赖和文件是否齐全，第二条启动工作台。服务启动时校验权重，首次编码时检查显卡。
 
 ~~~powershell
-.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -CheckOnly
-.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -OpenBrowser
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -Port 8777 -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -Port 8777 -OpenBrowser
+~~~
+
+也可使用[双模型配置](e5.md#e5-with-embeddinggemma-2)。请显式传入 `-Encoder 'e5+gemma'` 和两个模型路径。启动器会把 Gemma 的精度设为 BF16，默认新建独立资料库 `.omnimind-e5-gemma`。单模型索引不能直接混用。
+
+~~~powershell
+.\scripts\start-local.ps1 -Environment .venv-e5 -Encoder 'e5+gemma' -E5Path models\e5-omni-7B -GemmaPath models\embeddinggemma-2 -E5Stream -RgbImages -Port 8778 -OpenBrowser
 ~~~
 
 ## 可选 RGB 图片输入 · Optional RGB image input

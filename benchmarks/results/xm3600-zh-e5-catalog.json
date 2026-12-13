@@ -1,0 +1,89 @@
+{
+  "protocol": {
+    "task": "XM3600T2IRetrieval",
+    "mteb_protocol": "2.13.1",
+    "dataset": "mteb/xm3600",
+    "revision": "536cd45bbfe53de9b08c0483bb4a76a4bd3673fa",
+    "subset": "zh",
+    "split": "test",
+    "direction": "text-to-image",
+    "shard_sha256": "9fee09b4ff70857c861bdd32b07ad2e888d6619468df2437590f47e6da65fb5d",
+    "images_sha256": "94bc5965f14029fcc73a95bd011bdbccc73449477de5f0a03f5e0282e10bf77e",
+    "queries_and_qrels_sha256": "9aeebafed1e740438ee4f8aebf64a3ec7b3917df32359823647e9eb2672a6ede",
+    "images": 3600,
+    "queries": 7174,
+    "unique_trimmed_queries": 7165
+  },
+  "method": {
+    "gallery": "all single-image originals, one file per source, neutral titles",
+    "encoder": "e5-omni:3584:v1:bfloat16:e7679b8ddcc20bf351811bed",
+    "primary": "rgb",
+    "reference": "raw",
+    "mode": "hybrid",
+    "ann": "exact",
+    "limit": 10,
+    "cache_mib": 128,
+    "ocr": false,
+    "model_input_check": "size, decoded RGB bytes and exact caption in original slot order",
+    "preview_check": "SHA-256 of every stored JPEG against a preview of the original RGB",
+    "metric": "ndcg_at_10",
+    "unit": "query"
+  },
+  "omnimind": "0.11.0",
+  "numpy": "2.5.5",
+  "pillow": "13.0.0",
+  "source_hashes": {
+    "xm3600_e5_catalog.py": "16db028814380f71fc4cca1760d63bc307dff7a264c46daa87c731c6aec7ca2b",
+    "xm3600_catalog.py": "a98fea51ef68c69d63896868161f3c34b8385ead07f9892666e2038087da045f",
+    "xm3600_fusion.py": "bec45583e6e2681e2e8dfab8c313c958d271972c11fe1170d1da4f0428814485",
+    "photo_fusion.py": "4202f9374706d0e16363280349ab88d0d3150ea896e15289936a3e8250c45274",
+    "xm3600_zh.py": "d571989e88c9ada22bff96f718be837c8940c5a20a2830cd78d3bcea0d22b8ae",
+    "audio_index.py": "375e4a1a66ac63d1324475a3526c40b7ca091335d8465a6579e4e95b70894fb8",
+    "core.py": "5d4ab1628765113e769925733e612fab2cb345a6abe3c4c80b0e525a850c33af",
+    "e5.py": "a628cf8b712470519f589c1b902ba9bb4297d501a42b64501756fa4b35d74239",
+    "embeddings.py": "65f0c0ddeb05492b5cb5017ef5ae0282f3e5e19d825a7b1d46fc5a2296befe06",
+    "enrich.py": "7af110436d60514b0b3fa32e419959f0064e206fc84a3cd0864e2026a1cd709b",
+    "gemma.py": "33179e4d396dfa6ff9415d1537bfb67f15290e7f0c423381b546320db2dd03d1",
+    "lexical.py": "44c51e7f9aaa196ee38d3dfc269fea4ea20c4ec5c13c9889df5ea59012773c00",
+    "media.py": "78c422d57db58617b2477875450ac8c0ecd82c18f49bc214e7cd370ad47f3cba",
+    "retrieval.py": "f88745980378f11d37002ad99808197967c7c5c1af885bd2b0eb0a9828f34ed4",
+    "storage.py": "14dc1a46370eae285baf72d8f600be1dcd36e2146d6fbb7fffe99eabcbe7b1c5",
+    "types.py": "5fd3bc78ec3e8b7db42a337f6860e80ac361b8967904a44b29dc67c01dccb333",
+    "common.py": "c28c0d20ca7236d3e02b5f890250195ff621b565d6f13078d052881ebe0cc0a7",
+    "documents.py": "222a12b177236940409447edda67520a9cc1f14469dad81bdc900f3b03eb15ac"
+  },
+  "fusion_seal_sha256": "be85810d126889e832426b98bd9034badfc0f88480ae878819a52c35eac389b9",
+  "gemma_seal_sha256": "caf68ab36cca308913e39ddea0467a90f5edd70f0ffe365fcde0909251e5d207",
+  "vectors_sha256": {
+    "images": "f1737f82852002e4af518a207bf118aef2efbae8d39f7b499559bf630fe63be9",
+    "queries": "6f98811bf1bd0653b5c3d887c8e238d46e729145e294c1f45eb2c5d7ef671976"
+  },
+  "inputs_sha256": "3fbe3b1e733eb01f638db8523c26f2da50f010931da848c4900dfe2f7ec21d8b",
+  "raw_rank": {
+    "top10_sha256": "ac21e932b5da7b622fc0e41d53572c7e7abd069d706cb88c7471a20dd9c1b786",
+    "boundary_ties": 0
+  },
+  "rgb_sha256": "a686e2d311f3e613c947e12c6962f4d8a0b2254c8ac39d3874de6c73b846dd70",
+  "pytrec_eval_terrier": "0.5.11",
+  "metrics": {
+    "raw": {
+      "ndcg_at_10": 0.8653,
+      "recall_at_1": 0.7654,
+      "recall_at_5": 0.93003,
+      "recall_at_10": 0.95846
+    },
+    "rgb": {
+      "ndcg_at_10": 0.8653,
+      "recall_at_1": 0.7654,
+      "recall_at_5": 0.93003,
+      "recall_at_10": 0.95846
+    }
+  },
+  "rgb_vs_raw_different_top_ten": 1,
+  "rgb_minus_raw": {
+    "mean": 0.0,
+    "improved": 0,
+    "regressed": 0,
+    "tied": 7174
+  }
+}

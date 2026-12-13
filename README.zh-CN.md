@@ -21,7 +21,9 @@ python -m venv .venv
 .venv\Scripts\omnimind serve
 ~~~
 
-装完依赖后也可双击根目录的 [Start-OmniMind.cmd](docs/local.md)，它会按本机已安装的模型选择轻量库或神经库，两者与命令行默认库相互独立。打开 [本地工作台](http://127.0.0.1:8765/)，可以自行上传资料、提问、查看证据。默认资料保存在当前工作目录的 `.omnimind` 下。需要让多个客户端共用同一个库时，请将 `OMNIMIND_HOME` 设置成相同的绝对路径。
+装完依赖后也可双击根目录的 [Start-OmniMind.cmd](docs/local.md)，它会按本机已安装的模型选择轻量库或神经库，两者与命令行默认库相互独立。打开 [本地工作台](http://127.0.0.1:8765/)，可以自行上传资料、提问、查看证据。命令行默认将资料保存在当前目录的 `.omnimind` 下，指定其他目录时用 `OMNIMIND_HOME`。PowerShell 启动器另用 `-DataDirectory` 指定目录。多个 Agent 共用资料时，建议[连接同一个服务并分别授权](docs/shared-library.md)。
+
+根目录快捷方式不会自动启用 E5。按 [E5 安装说明](docs/e5.md)用 PowerShell 启动，示例中的单模型使用 `.omnimind-e5` 和端口 8777，[双模型](docs/e5.md#e5-with-embeddinggemma-2)使用 `.omnimind-e5-gemma` 和端口 8778。切换前按 Ctrl+C 停止旧服务，换库后重新导入原件。
 
 ## 选择检索方案
 
@@ -29,7 +31,7 @@ python -m venv .venv
 | --- | --- |
 | 不下载模型，先跑通流程 | 默认 local，结合关键词、颜色、形状、声音频谱等特征，适合查原句、简单属性和相似媒体 |
 | 本机语义检索 | [EmbeddingGemma 2](docs/gemma.md)，可联合处理图像、声音和视频采样帧 |
-| 在 NVIDIA 显卡上查中文描述对应的照片 | [E5-Omni-7B](docs/e5.md)，图片可启用 RGB 输入。分层模式减少显存占用，每次检索会重复读盘 |
+| 用中文描述查找照片 | [E5 和 Gemma 等权融合](docs/e5.md#e5-with-embeddinggemma-2)或[单独使用 E5](docs/e5.md)。需要支持 BF16 的 NVIDIA 显卡。分层模式节省显存，每次查询要重新读盘 |
 | 独立 GPU 推理服务 | [WeMM-Embedding-Omni](docs/embeddings.md)，配置官方 Transformers HTTP 接口 |
 | 用中英文描述查环境音和视频音轨 | 在主索引旁增加 [CLAP 声音索引](docs/clap.md)，中文查询可接入[本地翻译](docs/translation.md) |
 | 搜录音内容或截图文字 | 开启 [ASR 或 OCR](docs/enrich.md)，保留时间和区域信息 |
@@ -92,7 +94,7 @@ python -m venv .venv
 - 用[中英文场景描述找声音](docs/audio-evaluation.md)，在同一批 1,600 个候选中，单用 Gemma 首位命中 33/100，CLAP 加翻译为 93/100，融合后为 94/100，其中英文 49/50、中文 45/50。沿用旧版的 50 条英文类别查询，首位命中由 17 个提高到 46 个。候选库已用过，新增问题在评分前固定。
 - 用 [FSD50K 的 256 条上传者描述](docs/audio-captions.md)各找回一条指定录音，Gemma、CLAP 和融合的首位命中分别为 25、113、118 条。融合与 CLAP 的前十命中均为 233 条。复测前修正了静音片段的排名。该数据集系列见于模型训练资料，无法排除训练重叠。
 - 在[声音顺序测试](docs/audio-sequence.md)中，给相同的两段声音换序，100 次查询中有 99 次把正确录音排在首位，88 次同时找到覆盖各自事件至少一半的两段证据。这个实验使用 CLAP 加翻译，两段声音间人为留了 11 秒空白。
-- [XM3600 中文描述找照片](docs/xm3600-zh.md)有 7,174 条描述和 3,600 张照片。[入库回放](docs/xm3600-catalog.md)的 nDCG@10 从默认 JPEG 的 0.80846 提高到 RGB 的 **0.81326**，恢复到原图直检水平。e5-omni-7B 公开结果为 0.86535。
+- [XM3600 中文搜图](docs/photo-fusion.md)有 7,174 条描述和 3,600 张照片。Gemma、E5、等权融合的 nDCG@10 分别为 0.81326、0.86530、**0.88217**。双模型首位命中 5,659 条，比单用 E5 多 168 条。[固定快照中的 12 条同版公开记录](benchmarks/results/xm3600-zh-references.json)最高为 0.86535。这项结论限于中文描述检索照片，双模型需要更多资源。
 - [Flickr8k 完整测试集](docs/vision.md)有 1,000 张图和 5,000 条描述。Gemma 文搜图首位命中 81.76%，图搜文为 89.90%。同一协议下，CLIP ViT-B/32 分别为 55.24% 和 71.40%。两个模型各自的 6,000 份前十名列表，用同一批向量在真实库中逐条回放均一致。
 - [PE-Video 前 32 条视频](docs/video.md)使用人工复核的英文描述检索。Gemma 首位命中 31 条，前五命中 32 条。样本为无声短视频，没有时间段标注。
 - [两张图片联合核对](docs/compare-images.md)中，9B 模型在限定选项的大小比较题里答对 19/24，早先的 2B 模型答对 12/24。交换图片顺序再问，9B 模型两次都对的有 8/12 组。题目使用合成图卡。

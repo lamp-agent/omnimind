@@ -63,8 +63,8 @@ def _seed(kb, tmp_path):
         kb.ingest(WHO, path, "gallery", source=label)
 
 
-@pytest.mark.parametrize("name", ["e5+signal", "e5+gemma", "gemma+e5"])
-def test_only_standalone_profile(monkeypatch, name):
+@pytest.mark.parametrize("name", ["e5+signal", "e5+gemma+signal", "gemma+e5"])
+def test_reject_unknown_combinations(monkeypatch, name):
     monkeypatch.setenv("OMNIMIND_ENCODER", name)
     with pytest.raises(ValueError, match="OMNIMIND_ENCODER"):
         Encoder()

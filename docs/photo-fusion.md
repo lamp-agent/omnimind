@@ -10,6 +10,40 @@ The primary metric is query-mean nDCG@10. Resample photos with all their caption
 
 External scores provide context only. This experiment cannot establish a global ranking across languages, audio, video, mixed-source answers or deployed search. Training overlap with the public test data is unknown.
 
+## Results on the locked protocol
+
+[Local aggregate report](../benchmarks/results/xm3600-zh-fusion.json) · [Pre-scoring decision rule](https://github.com/lamp-agent/omnimind/blob/d1aefc6a0592a3670f4d794b3841830f1a947a8c/docs/photo-fusion.md) · [Run this profile](e5.md#e5-with-embeddinggemma-2)
+
+| Local system | nDCG@10 | Recall@1 | Recall@5 | Recall@10 | First-place hits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gemma | 0.81326 | 0.69222 | 0.88528 | 0.93170 | 4,966 |
+| E5 | 0.86530 | 0.76540 | 0.93003 | 0.95846 | 5,491 |
+| Equal fusion | **0.88217** | **0.78882** | **0.93895** | **0.96892** | **5,659** |
+
+Fusion gained 0.01688 nDCG@10 over local E5 with a 97.5% paired interval of [0.01307, 0.02061]. It gained 0.06892 over Gemma with an interval of [0.06332, 0.07456]. Both meet the [fixed rule](https://github.com/lamp-agent/omnimind/commit/d1aefc6a0592a3670f4d794b3841830f1a947a8c). Relative to E5 the mean gain per photo improved for 709 photos, declined for 371 and stayed equal for 2,520. At the query level there were 168 more first-place hits and 75 more top-ten hits. Even with two models, 223 descriptions missed the top ten.
+
+The local fusion score is 0.01682 above the highest of the 12 same-revision entries in our [public comparison set](../benchmarks/results/xm3600-zh-references.json). This is an aggregate comparison with external reports. The paired intervals refer only to the local runs. No submission to the MTEB leaderboard was made. Two encoders have higher inference and storage costs than a single model. This result cannot identify the best knowledge base across modalities.
+
+The local E5 run uses the [native snapshot](https://huggingface.co/Haon-Chen/e5-omni-7B/tree/e7679b8ddcc20bf351811bedbca38e9cfee334d6). Its four safetensors hashes match [the revision cited by MTEB](https://huggingface.co/Haon-Chen/e5-omni-7B/tree/ffea4ae1382fc26dc9fc337a89ced3fab58e408b). The prompt and pooling follow the [upstream wrapper](https://github.com/embeddings-benchmark/mteb/blob/2.12.32/mteb/models/model_implementations/e5_omni_models.py) and the model's sentence-transformers template. Local E5 trails its published score by about 0.00005. No change was made to the weights or query instructions to close this gap.
+
+The E5 encoding stage with [streaming](e5.md#resource-trade-off), Gemma vector checks and ranking took 881 seconds on one RTX 4090. Peak PyTorch tensor allocation was 4.78 GiB. This excludes the previous Gemma encoding pass, downloads, scoring and catalog ingestion. An independent implementation reproduced all three ordered top-ten hashes, counts and intervals. The maximum absolute difference across numerical results was below 4 × 10⁻¹⁶. The 544 images also encoded during a pilot had bit-identical vectors after a clean restart with stricter source and environment checks. No pilot vector was reused.
+
+## What the catalog returns
+
+[Single E5 replay](../benchmarks/results/xm3600-zh-e5-catalog.json) · [Dual replay](../benchmarks/results/xm3600-zh-dual-catalog.json)
+
+End-to-end catalog ranking with recorded model outputs matched the dual raw run on all 7,174 ordered top tens. The SHA-256 digest of the complete ordered predictions agreed. Each of the two input streams and the combined representation covered 3,600 original images and 7,174 captions. The search scored all 25,826,400 query–photo pairs. On the [standalone E5 code](https://github.com/lamp-agent/omnimind/tree/f5dd68f7acd4b26a8c2e105af901a376e10d47c4), one top ten changed, without changing the gain for any question. Both catalog replays used RGB and hybrid search. The previous [JPEG and RGB comparison](xm3600-catalog.md) concerns Gemma alone.
+
+The [dual replay](../benchmarks/xm3600_dual_catalog.py) substitutes input-verified recorded vectors at **each** model boundary. It runs the product's real vector combination, normalization, ingestion, storage, filtering and scoring. It does not make 7,174 live inference requests. Live batching can change low-order bits, and per-query response time is a separate measurement.
+
+## 中文结论
+
+[等权双模型](e5.md#e5-with-embeddinggemma-2)在 7,174 条中文描述中有 5,659 条首位命中，6,951 条在前十名内命中。与单用 E5 相比，首位净增 168 条，nDCG@10 从 0.86530 提高到 0.88217。对两组比较做校正后，提升的置信区间下限都大于零。对 371 张照片，按照片统计的平均得分反而下降。
+
+在新建的 RGB 资料库中，逐项核对原图像素和查询文本后复用两个模型的向量。完成 25,826,400 对图文打分，7,174 条查询的前十名和顺序全部与原图直检一致。这次回放不包含逐条实时推理的延迟。
+
+同一数据版本的 12 条公开结果中最高为 0.86535。公开记录采用的模型和运行环境不同，统计区间只针对本地成对实验。两种模型联合运行需要更多计算和存储，测试范围限于中文描述查照片，不代表全模态问答、企业权限或生产时延的表现。
+
 ## Reproduce the comparison
 
 Start with a clean checkout. Retain the source tree, the original Parquet file, all blocks and the ranking seal from [the Gemma run](xm3600-zh.md#reproduction). Follow the [E5 setup guide](e5.md) for the second snapshot. The comparison uses the same MTEB task definition, document IDs, human descriptions and gallery order throughout. Read the [dataset terms](xm3600-zh.md#attribution-and-publication) before fetching the data.
@@ -23,7 +57,11 @@ python -m benchmarks.xm3600_fusion --root work/xm3600-zh --challenger work/e5/me
 python -m benchmarks.xm3600_fusion --root work/xm3600-zh --challenger work/e5/measured score --output work/e5/full-results.json
 python -m benchmarks.xm3600_e5_catalog rank --root work/xm3600-zh --challenger work/e5/measured --out work/e5/catalog
 python -m benchmarks.xm3600_e5_catalog score --root work/xm3600-zh --challenger work/e5/measured --out work/e5/catalog --output work/e5/catalog-results.json
+python -m benchmarks.xm3600_dual_catalog rank --root work/xm3600-zh --challenger work/e5/measured --out work/e5/dual-catalog
+python -m benchmarks.xm3600_dual_catalog score --root work/xm3600-zh --challenger work/e5/measured --out work/e5/dual-catalog --output work/e5/dual-catalog-results.json
 ~~~
+
+To reproduce the historical single E5 catalog source hashes, run the two `xm3600_e5_catalog` commands in a checkout of [f5dd68f7](https://github.com/lamp-agent/omnimind/tree/f5dd68f7acd4b26a8c2e105af901a376e10d47c4) with the same line endings. The dual release adds a route in `embeddings.py`. Use a separate output directory when switching versions.
 
 The [comparison driver](../benchmarks/xm3600_fusion.py) checks the original Gemma order against its seal. It reads the E5 image and caption batches in groups of four and 32, respectively. Streaming can process several consecutive checkpoints through one decoder pass. No query exceeds the 512-byte fast path. Each checkpoint holds at most 32 images or 128 queries. To stop after the next completed block, create an empty file called `pause` in the challenger directory. Remove it and repeat the encode command to resume. Failed digest, version or mode checks require a clean directory. Keep line endings consistent when moving files.
 

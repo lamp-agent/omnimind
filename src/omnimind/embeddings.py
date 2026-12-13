@@ -18,6 +18,10 @@ class Backend(Protocol):
 
 def is_e5(name: str) -> bool:
     """Recognize the pinned profile for both configured and injected encoders."""
+    if name.startswith("e5+gemma:"):
+        from ._embeddings.dual import is_dual
+
+        return is_dual(name)
     if not name.startswith("e5-omni:"):
         return False
     from .e5 import NAME
@@ -50,9 +54,18 @@ class Encoder:
             from .e5 import E5Encoder
 
             self._backend = E5Encoder()
+        elif choice == "e5+gemma":
+            from ._embeddings.dual import DualEncoder
+            from .e5 import E5Encoder
+            from .gemma import GemmaEncoder
+
+            if os.environ.get("OMNIMIND_GEMMA_DTYPE") != "bfloat16":
+                raise ValueError("e5+gemma requires OMNIMIND_GEMMA_DTYPE=bfloat16")
+            self._backend = DualEncoder(E5Encoder(), GemmaEncoder())
         else:
             raise ValueError(
-                "OMNIMIND_ENCODER must be local, wemm, wemm+signal, gemma, gemma+signal or e5"
+                "OMNIMIND_ENCODER must be local, wemm, wemm+signal, gemma, gemma+signal, "
+                "e5 or e5+gemma"
             )
         if combine:
             from ._embeddings.fusion import SignalFusion
