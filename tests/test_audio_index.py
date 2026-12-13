@@ -215,8 +215,13 @@ def test_expert_shortlist_receives_native_scores(tmp_path, monkeypatch):
     kb = KnowledgeBase(tmp_path / "lib", encoder=General())
     kb.ingest(OWNER, _wav(tmp_path / "a.wav", 1000), "open")
     kb.ingest(OWNER, _wav(tmp_path / "b.wav", 300), "open")
+
     # Even if the native index misses all candidates the expert can recover one.
-    monkeypatch.setattr(kb._retriever, "_dense", lambda *_: {})
+    def missed(*_, signed=False):
+        assert not signed  # The audio expert merges positive scores only.
+        return {}
+
+    monkeypatch.setattr(kb._retriever, "_dense", missed)
     hit = kb.search(PUBLIC, "bird", mode="dense")[0]
     assert hit["source"] == "a.wav" and hit["score"] == pytest.approx(0.88)
     with kb.connection(write=True) as db:

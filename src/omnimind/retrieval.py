@@ -13,13 +13,14 @@ from contextlib import closing, nullcontext
 import numpy as np
 
 from . import lexical
+from .embeddings import is_e5
 from .storage import FIELDS, JOIN, hit_view, scope
 from .types import Segment
 
 _KINDS = {"text", "audio", "video", "pdf", "image"}
 
 
-def _score_block(block, queries, k, measure=None):
+def _score_block(block, queries, k, measure=None, *, signed=False):
     ids, vecs = block
     # MaxSim across media windows. A short match should survive unrelated minutes.
     similarities = (
@@ -28,8 +29,12 @@ def _score_block(block, queries, k, measure=None):
         else np.einsum("ij,kj->ik", vecs, queries, optimize=False)
     )
     scores = similarities.max(axis=1)
+    if signed:
+        if not np.isfinite(scores).all():
+            raise RuntimeError("Nonfinite dense cosine similarity")
+        np.clip(scores, -1.0, 1.0, out=scores)
     best = np.argpartition(-scores, k - 1)[:k] if len(scores) > k else range(len(scores))
-    return [(int(ids[i]), float(scores[i])) for i in best if scores[i] > 0.00001]
+    return [(int(ids[i]), float(scores[i])) for i in best if signed or scores[i] > 0.00001]
 
 
 def _sample_windows(stream, limit=32):
@@ -56,8 +61,12 @@ class Retriever:
         self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
         self._lock = threading.RLock()
 
-    def _dense(self, db, where, params, queries, k):
+    def _dense(self, db, where, params, queries, k, *, signed=False):
         measure = getattr(self.kb.encoder, "similarities", None)
+
+        def score(block):
+            return _score_block(block, queries, k, measure, signed=signed)
+
         if os.getenv("OMNIMIND_ANN", "exact") == "usearch":
             from .ann import candidates
 
@@ -79,7 +88,7 @@ class Retriever:
                 )
                 return dict(
                     sorted(
-                        _score_block(block, queries, k, measure),
+                        score(block),
                         key=lambda pair: (-pair[1], pair[0]),
                     )
                 )
@@ -93,7 +102,7 @@ class Retriever:
             blocks, size, complete = cached
         else:
             blocks, size, complete = [], 0, False
-        scores = [item for block in blocks for item in _score_block(block, queries, k, measure)]
+        scores = [item for block in blocks for item in score(block)]
         if not complete:
             # Store a prefix of whole blocks even when this scope exceeds the budget.
             # Use the last immutable sequence number, never an offset or a row count.
@@ -120,7 +129,7 @@ class Retriever:
                 if matrix.shape[1] != queries.shape[1]:
                     raise RuntimeError("Embedding dimension changed. Reindex with one encoder.")
                 block = ids, matrix
-                scores.extend(_score_block(block, queries, k, measure))
+                scores.extend(score(block))
                 cost = matrix.nbytes + ids.nbytes
                 if keep and size + cost <= self._budget:
                     blocks.append(block)
@@ -256,6 +265,9 @@ class Retriever:
             and (not modalities or bool({"audio", "video"}.intersection(modalities)))
         )
         only_audio = expert and audio.mode == "clap"
+        # Keep raw E5 cosine ordering, including nonpositive matches, only for
+        # vector-only searches. Hybrid retrieval and audio fusion use positive signals.
+        signed = mode == "dense" and not expert and is_e5(self.kb.encoder.name)
         expression = " OR ".join('"' + v + '"' for v in words)
         transaction = self.kb.connection() if snapshot is None else nullcontext(snapshot)
         with transaction as db:
@@ -294,7 +306,9 @@ class Retriever:
                         # digital silence may still match a filename via FTS.
                         native_where += """ AND c.modality <> 'audio' AND NOT EXISTS (
                             SELECT 1 FROM audio_vectors a WHERE a.seq=c.seq AND a.vec IS NOT NULL)"""
-                    semantic_hits = self._dense(db, native_where, args, queries, pool)
+                    semantic_hits = self._dense(
+                        db, native_where, args, queries, pool, signed=signed
+                    )
                 if expert:
                     merged, scores = audio.score(
                         db,

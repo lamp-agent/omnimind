@@ -14,6 +14,17 @@ After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.
 
 仓库根目录的 `Start-OmniMind.cmd` 会打开本地浏览器。神经模式需要 `.venv-neural` 环境，安装 `.[gemma,ocr,asr]` 并准备完整的本地模型目录。启动后首次推理会加载权重。查看终端输出可确认当前模式与资料目录。按 Ctrl+C 停止服务，资料会保留。脚本不自动下载模型。
 
+## E5-Omni-7B on CUDA
+
+Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The PowerShell launcher takes `-E5Path` and creates a separate `.omnimind-e5` library when serving. Add `-E5Stream` to trade repeated disk reads for lower GPU memory use. Preflight checks for files, packages and catalog compatibility. It skips weight hashes and CUDA initialization. The double-click shortcut keeps its usual Gemma and lightweight selection.
+
+使用 [E5 安装说明](e5.md) 配置好模型后，在项目根目录运行以下两条命令。第一条检查依赖和文件是否齐全，第二条启动工作台。服务启动时校验权重，首次编码时检查显卡。
+
+~~~powershell
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -RgbImages -OpenBrowser
+~~~
+
 ## 可选 RGB 图片输入 · Optional RGB image input
 
 本地 Gemma 配置默认用 JPEG 处理图片。若要避免再压缩一次，可在每次启动时加上
@@ -31,12 +42,12 @@ After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.
 .\Start-OmniMind.cmd --audio --index-pages --rgb-images --check
 ```
 
-导入图片文件和用图片文件提问时，Gemma 接收去除元数据、校正方向并处理透明度的
+导入图片文件和用图片文件提问时，Gemma 和 E5 接收去除元数据、校正方向并处理透明度的
 RGB 像素，最长边不超过 1,280 像素。预览和 OCR 继续使用 JPEG。
 **切换输入方式不会自动更新旧图片。** 要让已有图片使用新方式，请在同一集合中
 按原来源逐张重新导入，生成新版本。旧引用仍指向原版本。
 启动器会清除继承的 `OMNIMIND_IMAGE_INPUT`。省略开关即恢复 JPEG。
-轻量配置不支持此开关，缺少 Gemma 时会退出。
+轻量配置不支持此开关。双击入口找不到 Gemma 时，带 `--rgb-images` 启动会退出。
 
 With local Gemma, pass `--rgb-images` to the shortcut or append `-RgbImages`
 to the existing PowerShell command. Combine it with `--audio` or `--index-pages`

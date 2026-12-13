@@ -1,0 +1,162 @@
+{
+  "source": {
+    "repository": "https://github.com/embeddings-benchmark/results",
+    "commit": "b9df48520a98155dbc202d704c858a44e55c542d",
+    "manifest_sha256": "5e32b9049ec7ad47da88ecc5917c7700167f5604b92c9522f397f90a2a1548f7"
+  },
+  "protocol": {
+    "task": "XM3600T2IRetrieval",
+    "dataset": "mteb/xm3600",
+    "revision": "536cd45bbfe53de9b08c0483bb4a76a4bd3673fa",
+    "split": "test",
+    "subset": "zh"
+  },
+  "counts": {
+    "task_files": 53,
+    "included": 12,
+    "excluded": 41,
+    "excluded_by_dataset_revision": {
+      "8d3e5665526c55a5855cd6ddfbaba2032bc7cee4": 40,
+      "963e5fcdc6b2f222360cec3df3869cc9b8343cb0": 1
+    }
+  },
+  "scope": "Public scores at this commit only. MTEB versions differ. Training overlap has not been independently assessed.",
+  "results": [
+    {
+      "model": "Haon-Chen/e5-omni-7B",
+      "model_revision": "ffea4ae1382fc26dc9fc337a89ced3fab58e408b",
+      "mteb_version": "2.12.32",
+      "ndcg_at_10": 0.86535,
+      "recall_at_1": 0.76568,
+      "recall_at_5": 0.93003,
+      "recall_at_10": 0.95818,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/Haon-Chen__e5-omni-7B/ffea4ae1382fc26dc9fc337a89ced3fab58e408b/XM3600T2IRetrieval.json",
+      "git_blob": "1aaa5b73b9f71c4c128d46b5a027986afa83bc94"
+    },
+    {
+      "model": "BidirLM/BidirLM-Omni-2.5B-Embedding",
+      "model_revision": "4d8a7d34095ef8c4ab760744015825b809756dfe",
+      "mteb_version": "2.12.16",
+      "ndcg_at_10": 0.82605,
+      "recall_at_1": 0.70128,
+      "recall_at_5": 0.89964,
+      "recall_at_10": 0.94466,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/BidirLM__BidirLM-Omni-2.5B-Embedding/4d8a7d34095ef8c4ab760744015825b809756dfe/XM3600T2IRetrieval.json",
+      "git_blob": "704bba2599d5fdf2859f49f4f4e300a671bfd7f1"
+    },
+    {
+      "model": "google/embeddinggemma-2",
+      "model_revision": "914f7f89142e33e77833254d9c9b90c3cef7303b",
+      "mteb_version": "2.26.10",
+      "ndcg_at_10": 0.81311,
+      "recall_at_1": 0.69194,
+      "recall_at_5": 0.885,
+      "recall_at_10": 0.93198,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/google__embeddinggemma-2/914f7f89142e33e77833254d9c9b90c3cef7303b/XM3600T2IRetrieval.json",
+      "git_blob": "86ca03d734c3dd2c56aded95bbb2e3185633f116"
+    },
+    {
+      "model": "dnotitia/DNA-VL-STEER-2B",
+      "model_revision": "521a9cead4b31920579f80dfc9609a7969ddba86",
+      "mteb_version": "2.20.2",
+      "ndcg_at_10": 0.81113,
+      "recall_at_1": 0.69027,
+      "recall_at_5": 0.8804,
+      "recall_at_10": 0.92947,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/dnotitia__DNA-VL-STEER-2B/521a9cead4b31920579f80dfc9609a7969ddba86/XM3600T2IRetrieval.json",
+      "git_blob": "757c0ff347f6a16cbde7033f6b4ed4309a189103",
+      "calibration": {
+        "disclosure": "Calibrated on all 36 XM3600 languages, including Chinese.",
+        "source": "https://huggingface.co/dnotitia/DNA-VL-STEER-2B/blob/521a9cead4b31920579f80dfc9609a7969ddba86/README.md"
+      }
+    },
+    {
+      "model": "Tevatron/OmniEmbed-v0.1",
+      "model_revision": "fa8be315e74d07f563b07c0d053525de6dc7eda8",
+      "mteb_version": "2.12.32",
+      "ndcg_at_10": 0.79409,
+      "recall_at_1": 0.66267,
+      "recall_at_5": 0.87246,
+      "recall_at_10": 0.92445,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/Tevatron__OmniEmbed-v0.1/fa8be315e74d07f563b07c0d053525de6dc7eda8/XM3600T2IRetrieval.json",
+      "git_blob": "97d68eb035284847e4ef6876414f23871ef46df0"
+    },
+    {
+      "model": "Haon-Chen/e5-omni-3B",
+      "model_revision": "bc2c24d7596ea578d08adffd96146ed47b1e5f72",
+      "mteb_version": "2.12.32",
+      "ndcg_at_10": 0.78659,
+      "recall_at_1": 0.65347,
+      "recall_at_5": 0.86493,
+      "recall_at_10": 0.91887,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/Haon-Chen__e5-omni-3B/bc2c24d7596ea578d08adffd96146ed47b1e5f72/XM3600T2IRetrieval.json",
+      "git_blob": "9c1082a4a48039e86c8e0b3b9426e7c7ea34fcbb"
+    },
+    {
+      "model": "LCO-Embedding/LCO-Embedding-Omni-7B",
+      "model_revision": "3d38f58aae1253a4443b1270b0767f1e533936cf",
+      "mteb_version": "2.15.4",
+      "ndcg_at_10": 0.76604,
+      "recall_at_1": 0.6288,
+      "recall_at_5": 0.84514,
+      "recall_at_10": 0.90215,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/LCO-Embedding__LCO-Embedding-Omni-7B/3d38f58aae1253a4443b1270b0767f1e533936cf/XM3600T2IRetrieval.json",
+      "git_blob": "7b7eac63c206dd740a50f9f9bd0b2df829a2ecde"
+    },
+    {
+      "model": "jinaai/jina-embeddings-v5-omni-small",
+      "model_revision": "dfdcc361ec47c69a5afcd81e4bd148abb9d0568e",
+      "mteb_version": "2.13.1",
+      "ndcg_at_10": 0.73431,
+      "recall_at_1": 0.58642,
+      "recall_at_5": 0.8167,
+      "recall_at_10": 0.88528,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/jinaai__jina-embeddings-v5-omni-small/dfdcc361ec47c69a5afcd81e4bd148abb9d0568e/XM3600T2IRetrieval.json",
+      "git_blob": "2ea52e64723c5c47b9703eecea64d69ec31378a9"
+    },
+    {
+      "model": "LCO-Embedding/LCO-Embedding-Omni-3B",
+      "model_revision": "eea763cfaf673e955ae86c64968896a3fea70189",
+      "mteb_version": "2.12.16",
+      "ndcg_at_10": 0.73136,
+      "recall_at_1": 0.58503,
+      "recall_at_5": 0.8174,
+      "recall_at_10": 0.88026,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/LCO-Embedding__LCO-Embedding-Omni-3B/eea763cfaf673e955ae86c64968896a3fea70189/XM3600T2IRetrieval.json",
+      "git_blob": "5ab513b124431687524c04bc74d4cd468beca8d5"
+    },
+    {
+      "model": "jinaai/jina-embeddings-v5-omni-nano",
+      "model_revision": "2b230c93c996e091a45b95af4e3315dd07605ee3",
+      "mteb_version": "2.13.1",
+      "ndcg_at_10": 0.50847,
+      "recall_at_1": 0.33287,
+      "recall_at_5": 0.60064,
+      "recall_at_10": 0.70477,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/jinaai__jina-embeddings-v5-omni-nano/2b230c93c996e091a45b95af4e3315dd07605ee3/XM3600T2IRetrieval.json",
+      "git_blob": "ca27970b3537546b238034e4126129aae160d770"
+    },
+    {
+      "model": "encord-team/ebind-full",
+      "model_revision": "482831d6cb97d3ffc970f933c614a03aa9891416",
+      "mteb_version": "2.13.1",
+      "ndcg_at_10": 0.06533,
+      "recall_at_1": 0.02607,
+      "recall_at_5": 0.07904,
+      "recall_at_10": 0.11681,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/encord-team__ebind-full/482831d6cb97d3ffc970f933c614a03aa9891416/XM3600T2IRetrieval.json",
+      "git_blob": "54aed71c4da8e781b4df09a114b6d186084061a6"
+    },
+    {
+      "model": "LanguageBind/LanguageBind_Omni",
+      "model_revision": "d8c2e37b439f4fc47c649dc8b90cdcd3a4e0c80e",
+      "mteb_version": "2.20.0",
+      "ndcg_at_10": 0.03357,
+      "recall_at_1": 0.01491,
+      "recall_at_5": 0.03917,
+      "recall_at_10": 0.05938,
+      "url": "https://raw.githubusercontent.com/embeddings-benchmark/results/b9df48520a98155dbc202d704c858a44e55c542d/results/LanguageBind__LanguageBind_Omni/d8c2e37b439f4fc47c649dc8b90cdcd3a4e0c80e/XM3600T2IRetrieval.json",
+      "git_blob": "2519a6821954e46fa34a91fd05138c71f16c9973"
+    }
+  ]
+}

@@ -29,6 +29,7 @@ python -m venv .venv
 | --- | --- |
 | 不下载模型，先跑通流程 | 默认 local，结合关键词、颜色、形状、声音频谱等特征，适合查原句、简单属性和相似媒体 |
 | 本机语义检索 | [EmbeddingGemma 2](docs/gemma.md)，可联合处理图像、声音和视频采样帧 |
+| 在 NVIDIA 显卡上查中文描述对应的照片 | [E5-Omni-7B](docs/e5.md)，图片可启用 RGB 输入。分层模式减少显存占用，每次检索会重复读盘 |
 | 独立 GPU 推理服务 | [WeMM-Embedding-Omni](docs/embeddings.md)，配置官方 Transformers HTTP 接口 |
 | 用中英文描述查环境音和视频音轨 | 在主索引旁增加 [CLAP 声音索引](docs/clap.md)，中文查询可接入[本地翻译](docs/translation.md) |
 | 搜录音内容或截图文字 | 开启 [ASR 或 OCR](docs/enrich.md)，保留时间和区域信息 |

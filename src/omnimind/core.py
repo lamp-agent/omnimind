@@ -20,7 +20,7 @@ import numpy as np
 from . import lexical, media
 from .answer import answer
 from .audio_index import SoundIndex
-from .embeddings import Encoder
+from .embeddings import Encoder, is_e5
 from .enrich import Enricher
 from .storage import Catalog, document_view, scope
 from .types import Principal, Segment
@@ -43,9 +43,9 @@ class KnowledgeBase(Catalog):
         self._rgb_images = image_input == "rgb"
         self._photo_inputs = self.encoder.name.startswith(
             ("gemma2:768:v1:", "joint-v1:gemma2:768:v1:")
-        )
+        ) or is_e5(self.encoder.name)
         if self._rgb_images and not self._photo_inputs:
-            raise ValueError("OMNIMIND_IMAGE_INPUT=rgb requires local EmbeddingGemma 2")
+            raise ValueError("OMNIMIND_IMAGE_INPUT=rgb requires local EmbeddingGemma 2 or E5-Omni")
         self.enricher = enricher if enricher is not None else Enricher()
         self._model = threading.RLock()
         self.sound = SoundIndex()

@@ -8,7 +8,7 @@
 
 OmniMind is a self-hosted knowledge base for documents, images, audio and video. It keeps the original file and maps search results to immutable evidence IDs, ordered passages, PDF pages and time ranges. You can open a result, follow shared references, or use the evidence itself as a new query.
 
-It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
+It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md), [E5-Omni-7B on CUDA](docs/e5.md) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
 
 ![The bilingual local knowledge workspace](docs/assets/home-en.png)
 
@@ -34,7 +34,7 @@ Open [the workspace](http://127.0.0.1:8765/) and try a photo or a short recordin
 
 The default library is `.omnimind` under the current working directory. Set `OMNIMIND_HOME` to an absolute path to share an index across the CLI, HTTP server and MCP clients. Choose one encoder per index. Use a fresh directory when changing encoders.
 
-When using [local Gemma](docs/gemma.md#photo-input), pass `--rgb-images` to the [Windows launcher](docs/local.md) or set `OMNIMIND_IMAGE_INPUT=rgb` for the server. New photo imports and file queries bypass an extra JPEG encode. Existing images keep their embeddings until reimported. Check the counts in Settings.
+For [local Gemma](docs/gemma.md#photo-input) or [E5](docs/e5.md), use `-RgbImages` in the [PowerShell launcher](docs/local.md) or set `OMNIMIND_IMAGE_INPUT=rgb` for the server. New photo imports and file queries bypass an extra JPEG encode. Existing images keep their embeddings until reimported. Check the counts in Settings.
 
 ## What happens to a file?
 

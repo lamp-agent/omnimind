@@ -6,9 +6,10 @@ Choose the encoder **before** the first ingest. The same encoder handles indexed
 | --- | --- | --- | --- |
 | `local` (default) | CPU, in process, no network or weights | 1,536 | Offline smoke tests, lexical search, media similarity, simple color and frequency queries |
 | `gemma` | In process, operator-provided EmbeddingGemma 2 snapshot | 768 | Learned text, image, sound and sampled video retrieval on one machine |
+| `e5` | In process, [pinned E5-Omni-7B](e5.md) on a BF16 CUDA GPU | 3,584 | Four modalities with optional layer streaming for limited memory |
 | `wemm` | Operator-provided WeMM-Embedding-Omni Transformers server | 1,024 by default | Learned retrieval with a separately managed checkpoint and joint video/audio inference |
 
-All three return a row per evidence segment. The public adapter checks shape and finiteness and returns normalized `float32` rows. A failed request, incompatible dimensions or a zero vector raises an error. The adapter never mixes a fallback encoder into the current index.
+All four return a row per evidence segment. The public adapter checks shape and finiteness and returns normalized `float32` rows. A failed request, incompatible dimensions or a zero vector raises an error. The adapter never mixes a fallback encoder into the current index.
 
 When changing models, choose a fresh `OMNIMIND_HOME`, re-ingest the sources and test the new index before switching traffic. Use the same profile for the API, command line and agent integrations that open that index.
 
@@ -107,5 +108,6 @@ The storage vector concatenates a unit semantic vector and a 0.45-weighted signa
 ## 中文速览
 
 - 默认 `local` 是可离线运行的特征检索基线。支持中英文颜色词、纯色背景上的简单几何图形、指定频率、相似图片和音频片段。以图搜视频时单独比较视觉分量，减轻无关音轨的干扰。复杂语义检索建议使用已训练的模型。
+- `e5` 在单张支持 BF16 的 NVIDIA 显卡上运行 [E5-Omni-7B](e5.md)。`OMNIMIND_E5_STREAM=1` 可减少显存占用，同时增加磁盘读取。
 - `gemma` 从本地加载 EmbeddingGemma 2。`wemm` 对接上游 Transformers 示例服务的 `/embed` 接口。视频模式将按时间排列的采样帧和同步音轨一起提交，推理服务会接收原始片段内容。
 - 切换模型、新版本权重或向量维度时请另建索引。只更改模型标识无法更新推理服务加载的权重。运行上面的样例可检查实际部署的四模态输入是否都可用。

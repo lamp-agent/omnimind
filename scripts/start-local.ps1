@@ -16,11 +16,13 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .\scripts\start-local.ps1 -Environment .venv-neural -SpanPath models\tinyroberta-squad2 -CheckOnly
 .EXAMPLE
 .\scripts\start-local.ps1 -FactReader -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -Environment .venv-neural -E5Path models\e5-omni-7B -E5Stream -RgbImages -CheckOnly
 #>
 [CmdletBinding()]
 param(
     [string] $Environment,
-    [ValidateSet('local', 'gemma+signal')]
+    [ValidateSet('local', 'gemma+signal', 'e5')]
     [string] $Encoder = 'local',
     [string] $GemmaPath,
     [ValidatePattern('^(cpu|cuda(:[0-9]+)?)$')]
@@ -40,7 +42,10 @@ param(
     [string] $SpanPath,
     [switch] $IndexPages,
     [switch] $RgbImages,
-    [switch] $FactReader
+    [switch] $FactReader,
+    [ValidateNotNullOrEmpty()]
+    [string] $E5Path,
+    [switch] $E5Stream
 )
 
 Set-StrictMode -Version Latest
@@ -70,19 +75,30 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 if (-not (Test-Path -LiteralPath (Join-Path $source 'omnimind\server.py') -PathType Leaf)) {
     throw 'Run this launcher from a complete OmniMind checkout.'
 }
-if ($GemmaPath -and -not $PSBoundParameters.ContainsKey('Encoder')) {
-    $Encoder = 'gemma+signal'
+if ($E5Path -and $GemmaPath) { throw 'Choose either -E5Path or -GemmaPath.' }
+if (-not $PSBoundParameters.ContainsKey('Encoder')) {
+    if ($E5Path) { $Encoder = 'e5' }
+    elseif ($GemmaPath) { $Encoder = 'gemma+signal' }
 }
-if ($Encoder -eq 'gemma+signal') {
+if ($Encoder -ne 'e5' -and ($E5Path -or $E5Stream)) {
+    throw 'Pass -E5Path with -Encoder e5 or omit -Encoder. Only E5 supports -E5Stream.'
+}
+if ($Encoder -eq 'e5') {
+    if (-not $E5Path) { throw 'Pass -E5Path with the local E5-Omni-7B snapshot.' }
+    if (-not $PSBoundParameters.ContainsKey('Device')) { $Device = 'cuda' }
+    if ($Device -eq 'cpu') { throw 'E5-Omni requires -Device cuda or cuda:N with BF16 support.' }
+    $snapshot = Resolve-OmniMindDirectory $E5Path 'E5-Omni'
+    $profile = '.omnimind-e5'
+} elseif ($Encoder -eq 'gemma+signal') {
     if (-not $GemmaPath) { throw 'Pass -GemmaPath with the local EmbeddingGemma 2 snapshot.' }
-    $gemma = Resolve-OmniMindDirectory $GemmaPath 'Gemma'
+    $snapshot = Resolve-OmniMindDirectory $GemmaPath 'Gemma'
     $profile = '.omnimind-gemma-signal'
 } else {
-    if ($RgbImages) { throw 'Pass -GemmaPath with -RgbImages and use the gemma+signal encoder.' }
+    if ($RgbImages) { throw 'Pass -GemmaPath or -E5Path with -RgbImages.' }
     if ($GemmaPath -or $Device -ne 'cpu') {
         throw 'The local encoder uses CPU. Omit -Encoder local when passing -GemmaPath.'
     }
-    $gemma = '-'
+    $snapshot = '-'
     $profile = '.omnimind-local'
 }
 $whisper = if ($WhisperPath) { Resolve-OmniMindDirectory $WhisperPath 'Whisper' } else { '-' }
@@ -103,9 +119,10 @@ if (Test-Path -LiteralPath $data -PathType Leaf) { throw 'DataDirectory must be 
 
 # Only the child gets these settings. Pass values as arguments, never as executable text.
 $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerInvariant(),
-    $gemma, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
+    $snapshot, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
     $clap, $translation, $fill, $span, $pages, $images)
 if ($FactReader) { $parameters += '--fact-reader' }
+if ($E5Stream) { $parameters += '--e5-stream' }
 @'
 import os
 import re
@@ -117,14 +134,20 @@ from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("OmniMind needs Python 3.11 or later.")
-(source, data, encoder, gemma, device, whisper, ocr, port, action,
+(source, data, encoder, snapshot, device, whisper, ocr, port, action,
  clap, translation, fill, span, pages, images, *options) = sys.argv[1:]
 sys.path.insert(0, source)
 token = os.environ.pop("OMNIMIND_TOKEN", None)
 keep = {"OMNIMIND_ACCESS_FILE", "OMNIMIND_TENANT", "OMNIMIND_MAX_UPLOAD_MB"}
-fact = options == ["--fact-reader"]
-if options and not fact:
+if len(set(options)) != len(options) or set(options) - {"--fact-reader", "--e5-stream"}:
     sys.exit("Unexpected launcher options.")
+fact = "--fact-reader" in options
+stream = "--e5-stream" in options
+e5 = encoder == "e5"
+if stream and not e5:
+    sys.exit("-E5Stream requires -E5Path.")
+if e5 and (snapshot == "-" or not re.fullmatch(r"cuda(?::[0-9]+)?", device)):
+    sys.exit("E5-Omni requires -E5Path and -Device cuda or cuda:N.")
 if fact:
     if span != "-":
         sys.exit("Choose either -FactReader or -SpanPath.")
@@ -144,11 +167,17 @@ for name in list(os.environ):
     if name.startswith("OMNIMIND_") and name not in keep:
         del os.environ[name]
 os.environ.update(OMNIMIND_HOME=data, OMNIMIND_ENCODER=encoder, OMNIMIND_OCR=ocr,
-                  OMNIMIND_GEMMA_DEVICE=device, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
-if gemma != "-":
-    os.environ["OMNIMIND_GEMMA_PATH"] = gemma
-    if images == "rgb":
-        os.environ["OMNIMIND_IMAGE_INPUT"] = "rgb"
+                  HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+if e5:
+    os.environ.update(OMNIMIND_E5_PATH=snapshot, OMNIMIND_E5_DEVICE=device)
+    if stream:
+        os.environ["OMNIMIND_E5_STREAM"] = "1"
+else:
+    os.environ["OMNIMIND_GEMMA_DEVICE"] = device
+    if encoder == "gemma+signal":
+        os.environ["OMNIMIND_GEMMA_PATH"] = snapshot
+if images == "rgb" and encoder in {"gemma+signal", "e5"}:
+    os.environ["OMNIMIND_IMAGE_INPUT"] = "rgb"
 if whisper != "-":
     os.environ["OMNIMIND_ASR_MODEL"] = whisper
 if clap != "-":
@@ -159,6 +188,15 @@ if span != "-":
     os.environ.update(OMNIMIND_ANSWER_READER="span", OMNIMIND_SPAN_PATH=span)
 elif fact:
     os.environ["OMNIMIND_ANSWER_READER"] = "fact"
+
+
+def require_packages(*names):
+    # Package discovery avoids importing torch or initializing a device during E5 preflight.
+    from importlib.util import find_spec
+
+    missing = [name for name in names if find_spec(name) is None]
+    if missing:
+        raise ImportError(", ".join(missing))
 
 
 def missing_audio(conn, who, fingerprint):
@@ -233,9 +271,28 @@ try:
         who = access.authorize(token)
         if indexing and not who.write:
             sys.exit(f"{' '.join(flags)} requires a write grant for this library.")
+    e5_check = e5 and action == "check"
+    if e5_check:
+        # Use the expected index identity for read-only comparisons only.
+        # A serving or indexing process always constructs the real, verified encoder.
+        from omnimind.e5 import NAME, _FILES
+
+        for filename in _FILES:
+            path = Path(snapshot, filename)
+            if not path.is_file() or not path.stat().st_size:
+                sys.exit(f"Incomplete E5-Omni snapshot, missing or empty {filename}")
+        encoder_name = NAME
+        print("E5 preflight checks file presence and package availability only. "
+              "E5 checksums, CUDA and BF16 support not checked.", flush=True)
+    if e5:
+        require_packages("torch", "torchvision", "transformers", "safetensors", "librosa")
+        print(f"E5-Omni | device={device} | streaming={'on' if stream else 'off'}", flush=True)
     if span != "-":
-        from onnxruntime import InferenceSession
-        from tokenizers import Tokenizer
+        if e5_check:
+            require_packages("onnxruntime", "tokenizers")
+        else:
+            from onnxruntime import InferenceSession
+            from tokenizers import Tokenizer
         from omnimind.answer import reader_mode
         from omnimind.span_model import verify_span_model
 
@@ -245,8 +302,11 @@ try:
         from omnimind.answer import reader_mode
 
         print(f"Answer reader: {reader_mode()} | Local model connectivity not checked.", flush=True)
-    model, enrichment = Encoder(), Enricher()  # Validate and hash checkpoints once.
-    if gemma != "-":
+    if not e5_check:
+        model = Encoder()  # Validate and hash the selected snapshot once.
+        encoder_name = model.name
+    enrichment = Enricher()
+    if encoder == "gemma+signal":
         import torch
         from transformers import EmbeddingGemma2Model, EmbeddingGemma2Processor
         if device.startswith("cuda"):
@@ -254,20 +314,27 @@ try:
             if not torch.cuda.is_available() or index >= torch.cuda.device_count():
                 sys.exit("CUDA device unavailable. Try -Device cpu or check your PyTorch build.")
     if whisper != "-":
-        from faster_whisper import WhisperModel
+        if e5_check:
+            require_packages("faster_whisper")
+        else:
+            from faster_whisper import WhisperModel
     if ocr != "0":
-        from rapidocr_onnxruntime import RapidOCR
+        if e5_check:
+            require_packages("rapidocr_onnxruntime")
+        else:
+            from rapidocr_onnxruntime import RapidOCR
 
-    print(f"OmniMind | {model.name} | enrichment={enrichment.name}\nData: {data}", flush=True)
-    if gemma != "-":
+    print(f"OmniMind | {encoder_name} | enrichment={enrichment.name}\nData: {data}", flush=True)
+    if encoder in {"gemma+signal", "e5"}:
         print(f"Image input: {images}", flush=True)
         if images == "rgb":
             print("Reimport existing images under the same source to use RGB. Old citations remain valid.", flush=True)
     if clap != "-":
-        import librosa
-        import safetensors
-        import torch
-        from transformers import ClapFeatureExtractor, ClapModel, RobertaTokenizer
+        if not e5_check:
+            import librosa
+            import safetensors
+            import torch
+            from transformers import ClapFeatureExtractor, ClapModel, RobertaTokenizer
         from omnimind.clap import ClapEncoder
 
         fingerprint = ClapEncoder().name  # Fingerprint only. Weights stay unloaded.
@@ -275,8 +342,11 @@ try:
         if who is not None:
             print(f"Audio scope: tenant={who.tenant!r}, collections={sorted(who.collections)!r}", flush=True)
     if translation != "-":
-        import onnxruntime
-        from sentencepiece import SentencePieceProcessor
+        if e5_check:
+            require_packages("onnxruntime", "sentencepiece")
+        else:
+            import onnxruntime
+            from sentencepiece import SentencePieceProcessor
         from omnimind.translation import _verified_directory
 
         print(f"Chinese sound queries: OPUS-MT | {_verified_directory()}", flush=True)
@@ -307,10 +377,10 @@ try:
         conn = sqlite3.connect(uri, uri=True)
         try:
             row = conn.execute("SELECT value FROM settings WHERE key='encoder'").fetchone()
-            if row and row[0] != model.name:
+            if row and row[0] != encoder_name:
                 sys.exit("Encoder mismatch. Choose a fresh -DataDirectory and re-ingest.")
             if pages == "yes" and who is not None:
-                ready, total = page_coverage(conn, who, model.name)
+                ready, total = page_coverage(conn, who, encoder_name)
                 print(f"PDF pages indexed: {ready}/{total} for the active encoder.", flush=True)
             if clap != "-" and who is not None:
                 missing = missing_audio(conn, who, fingerprint)

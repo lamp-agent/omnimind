@@ -16,6 +16,15 @@ class Backend(Protocol):
     def encode(self, segments: list[Segment]) -> np.ndarray: ...
 
 
+def is_e5(name: str) -> bool:
+    """Recognize the pinned profile for both configured and injected encoders."""
+    if not name.startswith("e5-omni:"):
+        return False
+    from .e5 import NAME
+
+    return name == NAME
+
+
 class Encoder:
     """Select an encoder once. Never swap a failing model for an unrelated space."""
 
@@ -37,9 +46,13 @@ class Encoder:
             from .gemma import GemmaEncoder
 
             self._backend = GemmaEncoder()
+        elif choice == "e5":
+            from .e5 import E5Encoder
+
+            self._backend = E5Encoder()
         else:
             raise ValueError(
-                "OMNIMIND_ENCODER must be local, wemm or gemma (neural models allow +signal)"
+                "OMNIMIND_ENCODER must be local, wemm, wemm+signal, gemma, gemma+signal or e5"
             )
         if combine:
             from ._embeddings.fusion import SignalFusion
