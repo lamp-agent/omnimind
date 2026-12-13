@@ -23,6 +23,8 @@ SHARD = "validation-00000-of-00007.parquet"
 SHA256 = "348fb27f787e68e1c6389d0fdc3453a41fc66321ec30a2f3c451f1ef82d07c20"
 SHARD_B = "validation-00001-of-00007.parquet"
 SHA256_B = "5be65bc20b859c5ca6041043507fbc8f34224192a70e5e767dcb2876f04468a4"
+SHARD_C = "validation-00002-of-00007.parquet"
+SHA256_C = "d639409b817ceceacf3b2538fed27065ff296793c158707e9e07f3ab2f737a9d"
 PANEL = {"dev": 25, "test": 175}  # per answerability class
 COLLECTION = "benchmark"
 WHO = Principal("nq-bench", frozenset({COLLECTION}), True)
@@ -200,18 +202,43 @@ def _select(source: Path, expected: str, excluded: set[tuple[str, str]]):
     return docs, {k: sorted(v, key=lambda row: row["key"]) for k, v in splits.items()}, selected
 
 
-def select(source: Path, *, panel: str = "A", source_a: Path | None = None):
+def select(
+    source: Path,
+    *,
+    panel: str = "A",
+    source_a: Path | None = None,
+    source_b: Path | None = None,
+):
     if panel == "A":
         docs, panels, _ = _select(source, SHA256, set())
-    elif panel == "B":
-        a_docs, a_panels, excluded = _select(source_a or source.with_name(SHARD), SHA256, set())
-        if _manifest(a_docs, a_panels) != PIN:
-            raise ValueError("Panel A exclusion set changed")
-        docs, panels, keys = _select(source, SHA256_B, excluded)
-        if keys & excluded or docs.keys() & a_docs.keys():
-            raise ValueError("Cross-panel overlap")
-    else:
-        raise ValueError("Choose panel A or B")
+        return docs, panels
+    if panel not in {"B", "C"}:
+        raise ValueError("Choose panel A, B or C")
+
+    a_docs, a_panels, excluded = _select(source_a or source.with_name(SHARD), SHA256, set())
+    if _manifest(a_docs, a_panels) != PIN:
+        raise ValueError("Panel A exclusion set changed")
+    b_source = source if panel == "B" else source_b or source.with_name(SHARD_B)
+    b_docs, b_panels, b_keys = _select(b_source, SHA256_B, excluded)
+    if b_keys & excluded or b_docs.keys() & a_docs.keys():
+        raise ValueError("Cross-panel overlap")
+    if panel == "B":
+        return b_docs, b_panels
+    if _manifest(b_docs, b_panels) != PIN_B:
+        raise ValueError("Panel B exclusion set changed")
+
+    # C follows the same selection rule as B, with both earlier panels excluded.
+    excluded = excluded | b_keys
+    docs, panels, keys = _select(source, SHA256_C, excluded)
+    earlier_ids = {
+        r["key"] for splits in (a_panels, b_panels) for rows in splits.values() for r in rows
+    }
+    if (
+        keys & excluded
+        or docs.keys() & (a_docs.keys() | b_docs.keys())
+        or any(r["key"] in earlier_ids for rows in panels.values() for r in rows)
+    ):
+        raise ValueError("Cross-panel overlap")
     return docs, panels
 
 
@@ -222,8 +249,9 @@ def prepare(
     *,
     panel: str = "A",
     source_a: Path | None = None,
+    source_b: Path | None = None,
 ):
-    docs, panels = select(source, panel=panel, source_a=source_a)
+    docs, panels = select(source, panel=panel, source_a=source_a, source_b=source_b)
     manifest = _manifest(docs, panels)
     if manifest != _pin(panel):
         raise ValueError("Source rendering, candidate set or question selection changed")
@@ -257,10 +285,19 @@ PIN_B = {
 }
 
 
+PIN_C = {
+    "corpus": "2ed17dfc1251d13aa16a00a52252f3b6b9d93b961bd5e23934f7127c766db172",
+    "panels": {
+        "dev": "0b1fd535cf353dfb08bf38a58252615b7d5356c0acdbad13cac2ab30121ddb38",
+        "test": "f4cc42ed81f26c14d44ed6e0f63eaa692e7bbdf18fa1d048d2b994ac2cdce75a",
+    },
+}
+
+
 def _pin(panel: str) -> dict:
-    if panel not in {"A", "B"}:
-        raise ValueError("Choose panel A or B")
-    return PIN if panel == "A" else PIN_B
+    if panel not in {"A", "B", "C"}:
+        raise ValueError("Choose panel A, B or C")
+    return {"A": PIN, "B": PIN_B, "C": PIN_C}[panel]
 
 
 class ObservedKB(KnowledgeBase):
@@ -490,6 +527,7 @@ def evaluate(
     panel: str = "A",
     source: Path | None = None,
     source_a: Path | None = None,
+    source_b: Path | None = None,
 ):
     pin = _pin(panel)
     if (split != "dev" or panel != "A") and private_trace is not None:
@@ -497,12 +535,13 @@ def evaluate(
     if os.getenv("OMNIMIND_AUDIO_MODE", "off") != "off":
         raise ValueError("Use offline text models only")
     alias = _quote_config(allow_local_quote)
-    if panel == "B":
-        # Keep both B question panels in memory only. Do not emit gold or excerpts.
+    if panel in {"B", "C"}:
+        # Keep B and C questions in memory only. Do not emit gold or excerpts.
         _, sets = select(
-            source or work / SHARD_B,
+            source or work / (SHARD_C if panel == "C" else SHARD_B),
             panel=panel,
             source_a=source_a or work.parent / "grounded-qa" / SHARD,
+            source_b=source_b or work.parent / "grounded-qa-b" / SHARD_B,
         )
         items = sets[split]
     else:
@@ -541,7 +580,7 @@ def evaluate(
     reader = os.getenv("OMNIMIND_ANSWER_READER", "default")
     report = {
         "protocol": 1,
-        "dataset_sha256": SHA256 if panel == "A" else SHA256_B,
+        "dataset_sha256": {"A": SHA256, "B": SHA256_B, "C": SHA256_C}[panel],
         "corpus_sha256": pin["corpus"],
         "split": split,
         "questions_sha256": pin["panels"][split],
@@ -556,8 +595,10 @@ def evaluate(
         "cache_mb": int(os.getenv("OMNIMIND_CACHE_MB", "64")),
         "median_answer_ms": round(statistics.median(durations), 2),
     }
-    if panel == "B":
-        report.update(panel="B", excluded_panel_a_sha256=PIN["corpus"])
+    if panel in {"B", "C"}:
+        report.update(panel=panel, excluded_panel_a_sha256=PIN["corpus"])
+    if panel == "C":
+        report["excluded_panel_b_sha256"] = PIN_B["corpus"]
     if alias is not None:
         from omnimind.quote_reader import _MIN_PROPOSAL
         from omnimind.span_model import verify_span_model
@@ -576,10 +617,11 @@ def evaluate(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--panel", choices=["A", "B"], default="A")
+    parser.add_argument("--panel", choices=["A", "B", "C"], default="A")
     parser.add_argument("--work", type=Path)
     parser.add_argument("--data", type=Path, help="Original local Parquet shard")
     parser.add_argument("--source-a", type=Path, help="Panel A source for cross-panel exclusions")
+    parser.add_argument("--source-b", type=Path, help="Panel B source for panel C exclusions")
     parser.add_argument("--split", choices=PANEL, default="dev")
     parser.add_argument("--index-dir", type=Path)
     action = parser.add_mutually_exclusive_group()
@@ -601,11 +643,13 @@ def main():
         parser.error("Traces are limited to panel A development questions")
     if not (args.index_only or args.prepare):
         _quote_config(args.local_quote)
-    work = args.work or Path("work/grounded-qa-b" if args.panel == "B" else "work/grounded-qa")
-    source = args.data or work / (SHARD_B if args.panel == "B" else SHARD)
+    folders = {"A": "grounded-qa", "B": "grounded-qa-b", "C": "nq-panelc"}
+    work = args.work or Path("work") / folders[args.panel]
+    source = args.data or work / {"A": SHARD, "B": SHARD_B, "C": SHARD_C}[args.panel]
     source_a = args.source_a or work.parent / "grounded-qa" / SHARD
+    source_b = args.source_b or work.parent / "grounded-qa-b" / SHARD_B
     root = args.index_dir or work / "index-local"
-    prepared = work / ("manifest.json" if args.panel == "B" else args.split + ".json")
+    prepared = work / ("manifest.json" if args.panel in {"B", "C"} else args.split + ".json")
     if args.prepare or args.index_only or not prepared.is_file():
         prepare(
             source,
@@ -613,6 +657,7 @@ def main():
             None if args.index_only else args.split,
             panel=args.panel,
             source_a=source_a,
+            source_b=source_b,
         )
     if args.index_only:
         build_index(work, root, panel=args.panel)
@@ -628,6 +673,7 @@ def main():
         panel=args.panel,
         source=source,
         source_a=source_a,
+        source_b=source_b,
     )
     print(json.dumps(report, indent=2))
     if args.output:

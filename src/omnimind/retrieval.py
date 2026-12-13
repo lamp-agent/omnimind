@@ -205,6 +205,8 @@ class Retriever:
         group_by="evidence",
         *,
         snapshot=None,
+        pdf_pages=False,
+        encoded=None,
     ):
         if group_by not in ("evidence", "document"):
             raise ValueError("group_by must be evidence or document")
@@ -226,6 +228,10 @@ class Retriever:
         if evidence_id:
             where += " AND c.id<>?"
             params.append(evidence_id)
+        if pdf_pages:
+            if modalities != ["pdf"] or group_by != "document":
+                raise ValueError("Page ranking requires grouped PDF search")
+            where += " AND c.page IS NOT NULL"
         words = lexical.terms(query)
         grouped = group_by == "document"
         pool = 400 if grouped else min(400, max(60, limit * 5))
@@ -244,15 +250,20 @@ class Retriever:
         expression = " OR ".join('"' + v + '"' for v in words)
         transaction = self.kb.connection() if snapshot is None else nullcontext(snapshot)
         with transaction as db:
-            queries = None
-            if mode != "lexical" and not only_audio:
+            queries = encoded
+            if queries is None and mode != "lexical" and not only_audio:
                 queries = self._queries(db, who, query, file, evidence_id, as_of)
             excluded = set()
             sound_query = {}
             while True:
                 page_where, args = where, list(params)
                 if excluded:
-                    page_where += " AND c.doc NOT IN (SELECT value FROM json_each(?))"
+                    if pdf_pages:
+                        page_where += """ AND (c.doc,c.page) NOT IN (
+                            SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]')
+                            FROM json_each(?))"""
+                    else:
+                        page_where += " AND c.doc NOT IN (SELECT value FROM json_each(?))"
                     args.append(json.dumps(sorted(excluded)))
                 lexical_hits = {}
                 semantic_hits = {}
@@ -295,15 +306,16 @@ class Retriever:
                 if not grouped or max(len(lexical_hits), len(semantic_hits)) < pool:
                     break
                 # A single long book can exhaust both candidate lists. Backfill
-                # from the same authorized snapshot, excluding whole revisions,
+                # from the same authorized snapshot, excluding returned groups,
                 # and fuse scores once so later groups share the original scale.
                 page = sorted(lexical_hits.keys() | semantic_hits.keys())
+                identity = "c.doc,c.page" if pdf_pages else "c.doc"
                 docs = db.execute(
-                    f"""SELECT DISTINCT c.doc FROM {JOIN} WHERE {page_where}
+                    f"""SELECT DISTINCT {identity} FROM {JOIN} WHERE {page_where}
                         AND c.seq IN (SELECT value FROM json_each(?))""",
                     [*args, json.dumps(page)],
                 )
-                new = {r[0] for r in docs} - excluded
+                new = {tuple(r) if pdf_pages else r[0] for r in docs} - excluded
                 if not new:
                     break
                 excluded.update(new)
@@ -333,6 +345,7 @@ class Retriever:
                 self.kb.encoder.name.startswith("local-"),
                 sound,
                 grouped,
+                pdf_pages,
             )
 
 
@@ -356,6 +369,7 @@ def _rank(
     handcrafted=False,
     sound=None,
     grouped=False,
+    pdf_pages=False,
 ):
     dr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(dense)}
     sr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(sparse)}
@@ -402,6 +416,8 @@ def _rank(
             # Keep only the best segment in each source revision. Ties follow
             # c.seq, as in evidence search. Reranking sees distinct documents.
             doc = hit["document_id"]
+            if pdf_pages:
+                doc = (doc, hit["page"])
             if doc not in representatives or hit["score"] > representatives[doc]["score"]:
                 representatives[doc] = hit
         else:

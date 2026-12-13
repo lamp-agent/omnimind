@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.5.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.6.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
 | Tool | Input | Response |
 | --- | --- | --- |
@@ -14,6 +14,14 @@ Give a business Agent access to selected knowledge collections while keeping the
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
 All four tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+
+### Search distinct PDF pages
+
+Use `omnimind_search` with `{"query":"pavilion floor plan","group_by":"page","limit":3}` to return up to three PDF pages. Supply a nonblank text query, optionally with a `collection` and `limit` (1–10 pages, default 5). Omit `evidence_id`, `modalities`, `attachment_limit` and other filters. To upgrade from 1.5.x, deploy the service and refresh the manifest. Existing routes and permissions stay the same.
+
+Each hit cites a real passage on a distinct page. Several pages can come from the same PDF. Use the passage's `evidence_id` with `omnimind_evidence` to verify the text and cite the title, version and `page`.
+
+Read `page_ranks` as three one-based ranks in order of passage retrieval, whole-page word frequencies and the optional image and text index. A `null` entry means that ranking did not contribute. The third ranking is enabled when the indexed page count (`page_views_indexed`) covers all eligible pages (`page_count`) in the requested scope. These counts and ranks do not establish the factual accuracy of a passage.
 
 ### Find media cited anywhere in matching documents
 
@@ -109,7 +117,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 
 ### Cross-language smoke test
 
-The optional [Go client](smoke/main.go) uses the checked-out LampOS identity and HTTP tool implementations to call the [Python fixture](smoke/serve.py). The fixture starts a loopback-only OmniMind server with a temporary SQLite catalog, two manuals, a two-segment guide, three generated images and a six-second clip indexed in two collections. The smoke command generates its own test keys. It does not need a running LampOS service, external model, or real credentials. Keep the checked-in examples unchanged and configure deployments with copies.
+The optional [Go client](smoke/main.go) uses the checked-out LampOS identity and HTTP tool implementations to call the [Python fixture](smoke/serve.py). The fixture starts a loopback-only OmniMind server with a temporary SQLite catalog, two manuals, a two-segment guide, a two-page PDF, three generated images and a six-second clip indexed in two collections. The smoke command generates its own test keys. It does not need a running LampOS service, external model, or real credentials. Keep the checked-in examples unchanged and configure deployments with copies.
 
 Install OmniMind's dependencies in your Python environment and prepare the target LampOS checkout with Go and its module dependencies. From that **LampOS checkout**, set `BRIDGE` to the absolute path of this directory and `PYTHON` to the absolute path to the OmniMind Python interpreter. On Windows, the equivalent environment binary is `.venv\Scripts\python.exe`.
 
@@ -117,7 +125,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces eight PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Success produces nine PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
 
 ### Business acceptance
 

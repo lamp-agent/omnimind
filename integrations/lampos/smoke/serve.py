@@ -66,6 +66,36 @@ def add_guide(kb, who, home: Path, image_id: str):
     return first["id"], binding
 
 
+def add_floor_plan(kb, who, home: Path) -> None:
+    """Generate searchable pages with the same PDF dependencies as the service."""
+    from pypdf import PdfWriter
+    from pypdf.generic import ContentStream, DictionaryObject, NameObject
+
+    from omnimind.page_index import build_page_index
+
+    path = home / "floor-plan.pdf"
+    pdf = PdfWriter()
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    for wing in ("West", "North"):
+        page = pdf.add_blank_page(width=240, height=120)
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+        )
+        stream = ContentStream(None, pdf)
+        stream.set_data(f"BT /F1 14 Tf 24 60 Td ({wing} pavilion) Tj ET".encode("ascii"))
+        page.replace_contents(stream)
+    pdf.write(path)
+    for collection in ("internal", "published-manuals"):
+        kb.ingest(who, path, collection, title=path.name)
+    build_page_index(kb, who, collection="published-manuals")
+
+
 def fixture_app(home: Path):
     from omnimind.core import KnowledgeBase
     from omnimind.server import create_app
@@ -92,6 +122,7 @@ def fixture_app(home: Path):
         if name == "Marine":
             add_guide(kb, who, home, kb.segments(who, doc["id"])[0]["id"])
     add_movie(kb, who, home)
+    add_floor_plan(kb, who, home)
     return create_app(kb)
 
 

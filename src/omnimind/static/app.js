@@ -164,7 +164,7 @@ async function api(path, options = {}, raw = false) {
   const res = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
   if (!res.ok) {
     if (!options.signal?.aborted && (res.status === 401 || res.status === 403)) {
-      if (lastResults?.withAttachments) {
+      if (lastResults?.withAttachments || lastResults?.pages) {
         clearReview();
         $('drawer').close();
         resetSearch();
@@ -866,6 +866,7 @@ function job() {
 }
 function resetSearch() {
   lastResults = null;
+  if (!$('pageNotice').hidden) updatePageNotice();
   searchJob?.abort();
   $('output').replaceChildren();
   $('searchView').classList.remove('active');
@@ -874,6 +875,40 @@ function resetSearch() {
 const isSequence = () => state.action === 'find' && $('mode').value === 'sequence';
 const isMoments = () => state.action === 'find' && $('mode').value === 'moments';
 const isAttachments = () => state.action === 'find' && $('mode').value === 'attachments';
+const isPages = () => state.action === 'find' && $('mode').value === 'pages';
+
+function updatePageNotice() {
+  const scores = lastResults?.pages ? lastResults.result[0]?.scores : null;
+  const { page_views_indexed: indexed, page_count: total } = scores || {};
+  const note = $('pageNotice');
+  if (
+    !Number.isSafeInteger(total) ||
+    total < 1 ||
+    !Number.isSafeInteger(indexed) ||
+    indexed < 0 ||
+    indexed > total
+  ) {
+    note.textContent = t(
+      '每页只显示一条结果。点击结果可查看 PDF 原页。',
+      'Open any result to view the original PDF page. Each page appears only once.',
+    );
+    return;
+  }
+  const coverage = count(indexed) + ' / ' + count(total);
+  note.textContent =
+    indexed === total
+      ? t(
+          '按段落、整页词频和图文向量检索。图文索引已覆盖 ' + coverage + ' 页。',
+          'Searching passages, page keywords and visual embeddings (' + coverage + ' pages indexed).',
+        )
+      : t(
+          '按段落和整页词频检索。图文索引覆盖 ' + coverage + ' 页，全部覆盖后启用。',
+          'Searching passages and page keywords. Visual matching starts at full coverage (' +
+            coverage +
+            ' pages indexed).',
+        );
+}
+
 function focusQuery() {
   $(isSequence() ? 'firstEvent' : 'query').focus();
 }
@@ -902,12 +937,14 @@ function setMedia(file, related = null) {
   }
   $('media').value = '';
   $('modeControl').hidden = state.action !== 'find';
-  for (const mode of ['lexical', 'attachments', 'sequence', 'moments']) $(mode).disabled = attached;
+  for (const mode of ['lexical', 'pages', 'attachments', 'sequence', 'moments'])
+    $(mode).disabled = attached;
   if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
   const sequence = isSequence();
   const moments = isMoments();
   const withAttachments = isAttachments();
-  const textOnly = sequence || moments || withAttachments;
+  const pages = isPages();
+  const textOnly = sequence || moments || withAttachments || pages;
   $('groupControl').hidden = textOnly || state.action !== 'find';
   $('events').disabled = $('events').hidden = !sequence;
   $('query').hidden = sequence;
@@ -915,8 +952,16 @@ function setMedia(file, related = null) {
   $('attach').hidden = textOnly || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
   $('attachmentNotice').hidden = !withAttachments;
+  $('pageNotice').hidden = !pages;
   $('momentScore').disabled = $('momentNotice').hidden = !moments;
-  if (withAttachments) {
+  if (pages) {
+    updatePageNotice();
+    $('query').setAttribute('aria-describedby', 'pageNotice');
+    $('query').placeholder = t(
+      '输入关键词或描述，查找对应的 PDF 页面…',
+      'Type keywords or describe a PDF page…',
+    );
+  } else if (withAttachments) {
     $('query').setAttribute('aria-describedby', 'attachmentNotice');
     $('query').placeholder = t(
       '输入关键词，查找文档和已关联的图片、音频或视频…',
@@ -966,11 +1011,13 @@ $('mode').onchange = () => {
   const wasSequence = !$('events').hidden;
   const wasMoments = !$('momentNotice').hidden;
   const hadAttachments = !$('attachmentNotice').hidden;
+  const wasPages = !$('pageNotice').hidden;
   setMedia(state.media, state.related);
   if (
     isSequence() !== wasSequence ||
     isMoments() !== wasMoments ||
-    isAttachments() !== hadAttachments
+    isAttachments() !== hadAttachments ||
+    isPages() !== wasPages
   ) {
     if (!restricted()) home();
     focusQuery();
@@ -990,6 +1037,11 @@ $('swapEvents').onclick = () => {
 $('attach').onclick = () => $('media').click();
 $('media').onchange = () => setMedia($('media').files[0] || null);
 droppable($('search'), (files) => {
+  if (isPages()) {
+    notify(t('PDF 页面检索只接受文字。', 'Enter text to search PDF pages.'));
+    focusQuery();
+    return;
+  }
   if (isAttachments()) {
     notify(t('文档与附件检索只接受文字。', 'Docs & media accepts text queries only.'));
     focusQuery();
@@ -1048,6 +1100,7 @@ async function submit(filter = '') {
   const sequence = isSequence() ? sequenceQuery() : null;
   const moments = isMoments();
   const withAttachments = isAttachments();
+  const pages = isPages();
   const score = $('momentScore');
   const threshold = moments && !score.disabled && score.value !== '' ? score.valueAsNumber : null;
   if (
@@ -1087,7 +1140,8 @@ async function submit(filter = '') {
     ...collArg(),
     limit: reviewing ? (related ? 1 : 4) : ask ? 6 : moments || withAttachments ? 5 : 20,
   };
-  const grouped = !ask && !sequence && !moments && !withAttachments && $('groupByDocument').checked;
+  const grouped =
+    !ask && !sequence && !moments && !withAttachments && !pages && $('groupByDocument').checked;
   if (grouped) args.group_by = 'document';
   if (threshold !== null) args.min_query_score = threshold;
   output.replaceChildren(
@@ -1108,6 +1162,7 @@ async function submit(filter = '') {
     const req = { method: 'POST', signal: task.signal };
     if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
     else if (moments) result = await api('/api/search/moments', { ...req, json: args });
+    else if (pages) result = await api('/api/search/pages', { ...req, json: { query, ...collArg() } });
     else if (withAttachments)
       result = await api('/api/search/attachments', {
         ...req,
@@ -1143,6 +1198,7 @@ async function submit(filter = '') {
       sequence,
       moments,
       withAttachments,
+      pages,
       grouped,
       threshold,
     };
@@ -1631,14 +1687,27 @@ function documentResult(hit, result, attachments, previews) {
   return group;
 }
 
+function pageRanks(scores) {
+  if (!Array.isArray(scores?.page_ranks)) return null;
+  const labels = [t('段落', 'Passage'), t('整页词频', 'Page keywords'), t('图文', 'Visual')];
+  const ranks = div('page-ranks');
+  labels.forEach((label, index) => {
+    const rank = scores.page_ranks[index];
+    if (Number.isSafeInteger(rank) && rank > 0)
+      ranks.append(el('span', {}, label + ' #' + count(rank)));
+  });
+  return ranks.childElementCount ? ranks : null;
+}
+
 function renderResults(
-  { result, ask, filter, reviewing, sequence, moments, withAttachments, grouped, threshold },
+  { result, ask, filter, reviewing, sequence, moments, withAttachments, pages, grouped, threshold },
   task,
 ) {
   const output = $('output');
   const hits = ask ? result.citations : withAttachments ? result.hits : result;
   const ranges = ask ? verifiedRanges(hits, result.supports) : [];
   output.replaceChildren();
+  if (pages) updatePageNotice();
   if (ask) output.append(answerCard(result, reviewing, (hit, i) => details(hit, true, ranges[i])));
   const title = moments
     ? t('相似时段', 'Similar moments')
@@ -1646,12 +1715,20 @@ function renderResults(
       ? t('顺序匹配', 'Matching sequences')
       : ask
         ? t('引用来源', 'Sources')
-        : t('检索结果', 'Results');
+        : pages
+          ? t('PDF 页面', 'PDF pages')
+          : t('检索结果', 'Results');
   const heading = div(
     'list-heading',
-    el('h2', {}, title + ' · ' + (withAttachments ? fileCount(hits.length) : hits.length)),
+    el(
+      'h2',
+      {},
+      pages && !hits.length
+        ? title
+        : title + ' · ' + (withAttachments ? fileCount(hits.length) : hits.length),
+    ),
   );
-  if (!ask && !sequence && !moments && !withAttachments) {
+  if (!ask && !sequence && !moments && !withAttachments && !pages) {
     const type = el(
       'select',
       { 'aria-label': t('结果类型', 'Result type'), onchange: (e) => submit(e.target.value) },
@@ -1666,6 +1743,22 @@ function renderResults(
   );
   output.append(heading);
   if (!hits.length) {
+    if (pages) {
+      output.append(
+        div(
+          'placeholder',
+          icon('pdf'),
+          el('b', {}, t('没有匹配的 PDF 页面', 'No matching PDF pages')),
+          small(
+            t(
+              '试试其他关键词，或切换到含 PDF 的知识库。',
+              'Try different keywords or a collection with PDFs.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     if (!ask)
       output.append(
         div(
@@ -1731,7 +1824,7 @@ function renderResults(
       output.append(sequenceResult(hit, sequence, previews));
       return;
     }
-    const showSource = grouped || withAttachments;
+    const showSource = grouped || withAttachments || pages;
     const origin =
       showSource && hit.source && hit.source !== hit.title
         ? hit.collection + ' · ' + hit.source
@@ -1742,7 +1835,7 @@ function renderResults(
       t('查看证据 ', 'View source ') + description,
       null,
       () => details(hit, true, ranges[index]),
-      'result',
+      pages ? 'result page-result' : 'result',
     );
     const head = div(
       'row-heading',
@@ -1755,15 +1848,15 @@ function renderResults(
     if (hit.text)
       body.append(quotes?.length ? markedPassage(hit.text, quotes, true) : el('p', {}, hit.text));
     const meta = div(
-      'result-info',
+      pages ? 'page-info' : 'result-info',
       el('span', { class: 'truncate', title: origin }, origin),
-      small(names[typeOf(hit)]),
+      pages ? pageRanks(hit.scores) : small(names[typeOf(hit)]),
     );
     if (quotes?.length) {
       const n = quotes.length;
       meta.append(small(t(n + ' 处高亮', n + (n === 1 ? ' highlight' : ' highlights'))));
     }
-    if (!ask && Number.isFinite(hit.score))
+    if (!ask && !pages && Number.isFinite(hit.score))
       meta.append(small(t('得分 ', 'Score ') + hit.score.toFixed(3)));
     body.append(meta);
     b.append(body);

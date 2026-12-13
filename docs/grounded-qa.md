@@ -1,8 +1,8 @@
 # End-to-end question answering on a fixed document library
 
-This benchmark calls `KnowledgeBase.answer` with an original search query. It checks retrieval, short-answer extraction, the exact coordinates of the cited text and abstention. Two panels use separate libraries of 400 full articles each. Every reader on a panel receives the same library. The task is a balanced retrieval experiment derived from Natural Questions.
+This benchmark calls `KnowledgeBase.answer` with an original search query. It checks retrieval, short-answer extraction, the exact coordinates of the cited text and abstention. Three panels use separate libraries of 400 full articles each. Every reader on a panel receives the same library. The task is a balanced retrieval experiment derived from Natural Questions.
 
-Panel A was the first experiment. Its development questions informed the span threshold and subsequent reader design. We used Panel B for a fresh validation after freezing the methods. Scores should be compared **within one panel** because both the questions and the candidate documents change across panels.
+Panel A was the first experiment. Its development questions informed the span threshold and subsequent reader design. We used Panel B for a fresh validation after freezing the methods. We reserved Panel C for testing subsequent work on unseen articles after checking both earlier panels for overlap. Scores should be compared **within one panel** because both the questions and the candidate documents change across panels.
 
 ## Panel B, independent validation
 
@@ -71,7 +71,15 @@ All 94 answers from the span reader had a reference that could be resolved and a
 
 Google's [Natural Questions](https://ai.google.com/research/NaturalQuestions/download) includes search queries, Wikipedia pages and independent human annotations. We use the original development data with five annotations per question. [Google's format documentation](https://github.com/google-research-datasets/natural-questions) defines the short and long answers and their byte and token offsets. The [dataset card](https://huggingface.co/datasets/google-research-datasets/natural_questions) identifies the [CC BY-SA 3.0 license](https://creativecommons.org/licenses/by-sa/3.0/). Credit goes to the Natural Questions authors and Wikipedia contributors. See [Kwiatkowski et al., 2019](https://aclanthology.org/Q19-1026/).
 
-Both panels use the same pinned `dev` release. [Shard zero for A](https://huggingface.co/datasets/google-research-datasets/natural_questions/blob/e8103d566bef4154c2c12b17c6095ec5275840cc/dev/validation-00000-of-00007.parquet) contains 1,119 examples and occupies 185,560,593 bytes. [Shard one for B](https://huggingface.co/datasets/google-research-datasets/natural_questions/blob/e8103d566bef4154c2c12b17c6095ec5275840cc/dev/validation-00001-of-00007.parquet) contains 1,119 examples and occupies 197,099,510 bytes. Download both files separately to reproduce B. Derived pages, questions, answers, indices and local diagnostics stay out of version control. Preserve attribution and share-alike terms if redistributing adapted materials.
+All three panels use the same pinned `dev` release. Each row lists the input shard for a panel and the earlier shards required to reproduce its exclusions.
+
+| Panel | Original shard | Source questions | Parquet bytes | Earlier shards required |
+| --- | --- | ---: | ---: | --- |
+| A | [Zero](https://huggingface.co/datasets/google-research-datasets/natural_questions/blob/e8103d566bef4154c2c12b17c6095ec5275840cc/dev/validation-00000-of-00007.parquet) | 1,119 | 185,560,593 | None |
+| B | [One](https://huggingface.co/datasets/google-research-datasets/natural_questions/blob/e8103d566bef4154c2c12b17c6095ec5275840cc/dev/validation-00001-of-00007.parquet) | 1,119 | 197,099,510 | Zero |
+| C | [Two](https://huggingface.co/datasets/google-research-datasets/natural_questions/blob/e8103d566bef4154c2c12b17c6095ec5275840cc/dev/validation-00002-of-00007.parquet) | 1,119 | 190,921,063 | Zero and one |
+
+Derived pages, questions, answers, indices and local diagnostics stay out of version control. Preserve attribution and share-alike terms if redistributing adapted materials.
 
 **What “unanswered” means.** All five annotators found no long answer, short answer or yes/no answer on the associated page. Other documents in this collection may still answer the question. An answer sourced elsewhere can therefore count as a false answer here. An all-null annotation does not prove a fact is unknown. Short answers can also occur at other valid locations. Our exact metric only credits annotated locations. These limitations apply to every system in the comparison.
 
@@ -80,9 +88,10 @@ Both panels use the same pinned `dev` release. [Shard zero for A](https://huggin
 * Use one question per distinct page. Order examples by SHA-256 of `nq-v1/` plus the original ID. Deduplicate on normalized page title and question, then on rendered document bytes. Normalization uses Unicode NFKC, case folding and collapsed whitespace. The [selection code](../benchmarks/grounded_qa.py) takes up to 225 candidates per class before mapping offsets, then retains the first 200 valid, distinct documents per class.
 * Exclude every question with a yes/no annotation. For the answerable group require at least two annotators independently selecting the **same single contiguous span**, matching both original token and HTML byte coordinates. Accept all such alternatives that have visible text and no intervening markup token. For the null group require unanimous absence of both long and short answers. Partial agreement and long-answer-only examples are excluded.
 * Render the **whole page** from the supplied non-HTML tokens, preserving their text. Use block boundaries for line breaks, spaces for other markup tokens and gaps with visible bytes, and no separator for adjacent tokens. This is a reproducible plain-text representation. Formatting, table structure and inline markup can differ from an on-screen Wikipedia page. Record both the original byte and token coordinates and the corresponding Unicode code-point coordinates in this rendering.
-* The first 25 retained examples from each class form the 50-question development panel. The remaining 175 from each class form the 350-question held-out panel. Both come from the same public development shard. A page and a query belong to only one panel, and all 400 full pages remain searchable in both. A foundation model may have seen these public materials before. This split does not reproduce Google's private test set.
-* Sort candidate documents by the SHA-256 of each UTF-8 rendering. Use only that opaque digest with a `.txt` suffix as source and title. A totals 12,801,113 Unicode characters and generated 16,599 chunks. B totals 13,912,739 characters and generated 17,939 chunks. The only text supplied at query time is the original question. The retriever never receives the annotated page identity, title, location, candidate answer or answerability label.
+* Within each panel the first 25 retained examples per class form a 50-question development split. The remaining 175 per class form the 350-question held-out split. Both come from the same public development shard. Each page and query belong to one split, and all 400 full pages in a panel remain searchable in both of its splits. A foundation model may have seen these public materials before. This split does not reproduce Google's private test set.
+* Sort candidate documents by the SHA-256 of each UTF-8 rendering. Use only that opaque digest with a `.txt` suffix as source and title. A totals 12,801,113 Unicode characters and generated 16,599 chunks. B totals 13,912,739 characters and generated 17,939 chunks. C totals 14,007,938 characters and generated 18,156 chunks. The only text supplied at query time is the original question. The retriever never receives the annotated page identity, title, location, candidate answer or answerability label.
 * Construct B after reconstructing A and verifying all three A manifest hashes. Exclude any B candidates matching A on normalized page title, page identity from the Wikipedia URL, normalized question or normalized body text. Apply the same selection and rendering rules. Verify both question-panel hashes before publication. Only the 350 held-out B questions enter the comparison. The other 50 B questions were reserved and did not inform model development. Their articles stay in the library.
+* Construct C with the same procedure after rebuilding both A and B and checking each panel's manifest. Exclude the union of both earlier panels' identities, including their reserved questions. Verify that no question ID or exact document digest recurs. Keep the first 50 C questions reserved. Freeze the C library and both split hashes before opening the evaluation to any reader.
 
 | Frozen input for A | SHA-256 |
 | --- | --- |
@@ -98,9 +107,16 @@ Both panels use the same pinned `dev` release. [Shard zero for A](https://huggin
 | Reserved development questions and gold | `58f3f3bcafbae16abf019b72aca1a9f3f01cb388e0346884dd91421ddbf353b5` |
 | Held-out questions and gold | `fb64f867e784f74d270ae07d6a42ec0878bba4748ad70880c88c1ac7b9981de8` |
 
-**Data audit.** We independently joined the selected questions back to the two source shards by original ID hash, checked question text and annotation votes, hashed all 800 rendered files and checked both SQLite catalogs against the expected document digests. For each of six comparisons we found **zero exact matches across panels**. These comparisons used original question IDs, normalized questions, normalized article titles, page identities parsed from Wikipedia URLs, rendered file bytes and normalized article bodies. Related topics, paraphrases, repeated facts, and prior exposure to public Wikipedia or Natural Questions material during model training remain possible.
+| Frozen input for C | SHA-256 |
+| --- | --- |
+| Source Parquet | `d639409b817ceceacf3b2538fed27065ff296793c158707e9e07f3ab2f737a9d` |
+| Sorted library digests | `2ed17dfc1251d13aa16a00a52252f3b6b9d93b961bd5e23934f7127c766db172` |
+| Reserved development questions and gold | `0b1fd535cf353dfb08bf38a58252615b7d5356c0acdbad13cac2ab30121ddb38` |
+| Held-out questions and gold | `f4cc42ed81f26c14d44ed6e0f63eaa692e7bbdf18fa1d048d2b994ac2cdce75a` |
 
-Both panels contain 200 unanimous nulls. The 200 positive questions have 230 accepted alternatives in A and 218 in B. We checked each alternative against the source token and byte coordinates. For A we also stripped HTML tags and decoded entities from each annotated byte slice. Of the 230 normalized slices, 224 matched the text rendering directly. The remaining six differed in quotation marks, dash transcription or spacing. Scoring uses the indexed token rendering.
+**Data audit.** We joined the selected questions back to their source shards by original ID hash, checked question text and annotation votes, hashed all 1,200 rendered files and verified the corresponding originals and text coordinates in the three local catalogs. For A–B, A–C and B–C we found **zero exact matches** on each of six identities. These were the original question ID, normalized question, normalized article title, page identity parsed from the Wikipedia URL, rendered file bytes and normalized article text. Comparing the combined set of titles and URL identities also found no overlap for any pair. Related topics, paraphrases, repeated facts and training exposure to these public materials remain possible.
+
+Each panel contains 200 unanimous nulls. The other 200 questions have 230 accepted alternatives in A, 218 in B and 232 in C, across both splits. We checked each alternative against the source token and byte coordinates. For A we also stripped HTML tags and decoded entities from each annotated byte slice. Of the 230 normalized slices, 224 matched the text rendering directly. The remaining six differed in quotation marks, dash transcription or spacing. Scoring uses the indexed token rendering.
 
 ## Readers and calibration
 
@@ -164,7 +180,7 @@ python -m benchmarks.grounded_qa --split dev --output work/grounded-qa/span-dev.
 python -m benchmarks.grounded_qa --split test --output work/grounded-qa/span-test.json
 ```
 
-For local development only, add `--private-trace` to an A development run. This writes question IDs and retrieved passages to `work/grounded-qa/dev-trace.json`. Keep it private. The runner refuses traces for the A held-out questions and both B panels. Use a separate `--index-dir` for any different encoder.
+For local development only, add `--private-trace` to an A development run. This writes question IDs and retrieved passages to `work/grounded-qa/dev-trace.json`. Keep it private. The runner refuses traces for the A held-out questions and both splits of B and C. Use a separate `--index-dir` for any different encoder.
 
 ### Panel B
 
@@ -185,3 +201,21 @@ python -m benchmarks.grounded_qa --panel B --split test \
 ```
 
 For the third reader, follow the [local quote reader procedure](quote-reader.md#local-reproduction) after indexing. Its explicit `--local-quote` flag authorizes the configured loopback model to process excerpts from this benchmark. Only use a trusted local server. The baseline runs used separate CPU processes restricted to two logical processors and isolated snapshots of the same B catalog while the quote reader was running. Sequential runs can reuse the prepared index.
+
+### Panel C
+
+Keep the A and B Parquet files in place. The C preparation step reads both earlier shards to rebuild the exclusion set and requires PyArrow. It can run without either of their indexes. If the original files live elsewhere, use `--data` for the C shard and `--source-a` and `--source-b` for the earlier shards. Run the following from a clean local shell to prepare the library without asking any questions.
+
+```sh
+mkdir -p work/nq-panelc
+curl -fL -o work/nq-panelc/validation-00002-of-00007.parquet \
+  https://huggingface.co/datasets/google-research-datasets/natural_questions/resolve/e8103d566bef4154c2c12b17c6095ec5275840cc/dev/validation-00002-of-00007.parquet
+export OMNIMIND_ENCODER=local OMNIMIND_AUDIO_MODE=off OMNIMIND_ANN=exact
+export OMNIMIND_CACHE_MB=160 OMNIMIND_ANSWER_HOPS=1
+unset OMNIMIND_RERANK_MODEL OMNIMIND_ANSWER_URL
+python -m benchmarks.grounded_qa --panel C --index-only
+```
+
+Check `work/nq-panelc/manifest.json` against the C values above and confirm 400 documents and 18,156 chunks in the preparation log. The adapter verifies all three source digests and the earlier manifests. It rebuilds the C question splits in memory, keeping both the questions and gold references out of the preparation output. The local index contains full candidate articles. Keep it private.
+
+For a controlled evaluation, fix the reader and settings before scoring. Use `--panel C --split test` in the same environment as the A and B runs. The adapter reports the panel identifier, both exclusion corpus hashes and the C corpus, question and source hashes. Check those identifiers first when comparing multiple runs.

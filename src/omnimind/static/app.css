@@ -698,6 +698,7 @@ main {
   height: 16px;
 }
 #mediaNotice,
+#pageNotice,
 #attachmentNotice,
 #momentNotice {
   margin: 13px 5px 0;
@@ -707,6 +708,7 @@ main {
   line-height: 1.6;
   color: #77501d;
 }
+#pageNotice,
 #attachmentNotice {
   color: var(--soft);
 }
@@ -1280,6 +1282,24 @@ html:lang(en) .file-count {
   content: '·';
   margin-right: 9px;
 }
+.page-info,
+.page-ranks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.page-ranks {
+  color: var(--soft);
+  gap: 3px 10px;
+}
+.page-ranks span {
+  white-space: nowrap;
+}
+.page-result .thumb {
+  object-fit: contain;
+}
 .thumb {
   object-fit: cover;
   width: 105px;
@@ -1830,6 +1850,11 @@ dt {
   }
   .thumb {
     display: none;
+  }
+  .page-result:not(:has(p)) .thumb {
+    display: block;
+    width: 52px;
+    height: 70px;
   }
   .event-link .thumb {
     display: block;

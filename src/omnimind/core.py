@@ -47,9 +47,11 @@ class KnowledgeBase(Catalog):
                 != self.encoder.name
             ):
                 raise ValueError("Encoder mismatch. Reindex into a new OMNIMIND_HOME.")
+        from .page_search import PageSearch
         from .retrieval import Retriever
 
         self._retriever = Retriever(self)
+        self._pages = PageSearch(self)
 
     def encode(self, inputs: list[Segment]) -> np.ndarray:
         with self._model:
@@ -240,6 +242,12 @@ class KnowledgeBase(Catalog):
         return self._retriever.search(
             who, query, media, collection, modalities, limit, mode, as_of, evidence_id, group_by
         )
+
+    def search_pages(
+        self, who: Principal, query: str, *, collection: str | None = None, limit: int = 5
+    ) -> list[dict]:
+        """Return the strongest passage per ranked PDF page in one snapshot."""
+        return self._pages.search(who, query, collection=collection, limit=limit)
 
     def search_with_attachments(
         self,

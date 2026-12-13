@@ -1,5 +1,7 @@
 # Replaying the retrieval and citation experiments
 
+See [PDF page retrieval on ViDoRe V3](vidore.md) for published references and the separate text, image and [combined ranking experiment](vidore-fusion.md).
+
 These are system tests and local measurements. A high score on a generated fixture does not establish a general state-of-the-art result. The public text and audio sets measure different tasks and should never be averaged together.
 
 ## Additional public data evaluations

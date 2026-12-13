@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 from collections import Counter
@@ -12,8 +13,73 @@ from pathlib import Path
 import numpy as np
 
 from .media import SUPPORTED_EXTENSIONS
+from .page_index import _valid as valid_page_vector
+from .page_index import join_page
 from .storage import scope
 from .types import Principal
+
+
+def _page_parts(db, doc, page):
+    # The caller already scoped this immutable document ID. Use the
+    # pdf_chunks_by_page index so each page reads just its own chunks.
+    # Decode here so corrupt UTF-8 is reported for this page alone.
+    for text, meta in db.execute(
+        """SELECT CAST(text AS BLOB), CAST(meta AS BLOB) FROM chunks
+           WHERE doc=? AND page=? AND modality='pdf' ORDER BY pos""",
+        (doc, page),
+    ):
+        info = json.loads(meta.decode("utf8"))
+        if not isinstance(info, dict) or not isinstance(info.get("ocr", ""), str):
+            raise ValueError("Invalid PDF page metadata")
+        yield {"text": text.decode("utf8"), "meta": info}
+
+
+def _verify_pages(db, where, params, quick, issue):
+    # Pages are indexed on demand. Missing rows (or the whole table in an
+    # older library) are valid. Check only rows tied to authorized revisions.
+    if not db.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='page_vectors' AND type='table'"
+    ).fetchone():
+        return 0
+    count = 0
+    for doc, page, first, encoder, expected, size, image, body in db.execute(
+        f"""SELECT c.doc,c.page,
+            d.modality='pdf' AND d.suffix='.pdf' AND c.modality='pdf'
+            AND typeof(c.page)='integer' AND c.page>=1 AND NOT EXISTS (
+                SELECT 1 FROM chunks t WHERE t.doc=c.doc AND t.modality='pdf'
+                AND t.page=c.page AND t.pos<c.pos
+            ), p.encoder, (SELECT value FROM settings WHERE key='encoder'),
+            length(v.vec),p.image,p.body
+            FROM documents d JOIN chunks c ON c.doc=d.id
+            JOIN page_vectors p ON p.seq=c.seq LEFT JOIN vectors v ON v.seq=c.seq
+            WHERE {where}""",
+        params,
+    ):
+        count += 1
+        if not first:
+            issue("invalid_page_reference", doc)
+        elif not quick:
+            try:
+                has_text = bool(join_page(_page_parts(db, doc, page)))
+            except (ValueError, RecursionError):
+                issue("invalid_page_metadata", doc)
+            else:
+                if has_text and body is None:
+                    issue("missing_page_body", doc)
+                elif not has_text and body is not None:
+                    issue("unexpected_page_body", doc)
+        if not isinstance(encoder, str) or not encoder.strip() or encoder != expected:
+            issue("page_encoder", doc)
+        for channel, blob in (("image", image), ("body", body)):
+            if channel == "body" and blob is None:
+                continue
+            if not isinstance(blob, bytes) or not blob or len(blob) % 4:
+                issue(f"invalid_page_{channel}_vector", doc)
+            elif size is not None and len(blob) != size:
+                issue(f"page_{channel}_dimension", doc)
+            elif not quick and not valid_page_vector(blob, len(blob)):
+                issue(f"page_{channel}_vector_norm", doc)
+    return count
 
 
 def verify(root: Path, who: Principal, collection: str | None = None, *, quick=False) -> dict:
@@ -44,6 +110,7 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
             if db.execute("PRAGMA user_version").fetchone()[0] != 1:
                 raise ValueError("Unsupported catalog version")
             # Older base libraries need no migration for read-only verification.
+            page_rows = _verify_pages(db, where, params, quick, issue)
             has_sound = db.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name='audio_vectors' AND type='table'"
             ).fetchone()
@@ -158,6 +225,7 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
         "segments": chunks,
         "dimension": dimension,
         "media_bindings": bindings,
+        "page_indexed": page_rows,
         "audio_indexed": sound_rows,
         "audio_audible": audible,
         "issues": dict(failures),

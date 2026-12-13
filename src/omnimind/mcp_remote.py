@@ -115,8 +115,8 @@ class Remote:
                 del arguments["group_by"]
             if arguments.get("attachment_limit") is None:
                 arguments.pop("attachment_limit", None)
-            else:
-                # Attachment search accepts no media filters, even null defaults.
+            if arguments.get("attachment_limit") is not None or arguments.get("group_by") == "page":
+                # Text-only searches reject media filters, even null defaults.
                 arguments.pop("modalities", None)
         if name == "kb_search_moments" and arguments.get("min_query_score") is None:
             arguments.pop("min_query_score", None)

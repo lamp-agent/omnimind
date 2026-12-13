@@ -291,6 +291,10 @@ class SequenceQuery(BaseModel):
     as_of: str | None = Field(default=None, max_length=64)
 
 
+class PageRequest(Question):
+    limit: int = Field(default=5, ge=1, le=100, strict=True)
+
+
 class AttachmentRequest(Question):
     limit: int = Field(default=5, ge=1, le=20, strict=True)
     attachment_limit: int = Field(default=5, ge=1, le=10, strict=True)
@@ -517,6 +521,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     def search(who: Who, body: Search):
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
         return kb.search(who, **body.model_dump())
+
+    @api.post("/search/pages", response_model=list[Hit])
+    def search_pages(who: Who, body: PageRequest):
+        """Search PDF pages using passage and whole-page rankings."""
+        return kb.search_pages(who, **body.model_dump())
 
     @api.post("/search/attachments", response_model=AttachmentResults)
     def search_with_attachments(who: Who, body: AttachmentRequest):

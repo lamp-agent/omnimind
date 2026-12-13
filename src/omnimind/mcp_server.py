@@ -59,8 +59,13 @@ class _Filter(_Args):
 class _Search(_Filter):
     query: str = Field(min_length=1, max_length=2048)
     limit: int = Field(5, ge=1, le=20, description="At most 10, or 20 with attachment_limit.")
-    group_by: Literal["evidence", "document"] = Field(
-        "evidence", description="Use document to return at most one citable hit per document."
+    group_by: Literal["evidence", "document", "page"] = Field(
+        "evidence",
+        description=(
+            "Use document for one hit per document. Use page to rank distinct PDF pages "
+            "with a citable passage on each. Page search accepts only a nonblank query, "
+            "optional collection and limit (1 to 10)."
+        ),
     )
     attachment_limit: Annotated[int, Field(ge=1, le=10)] | SkipJsonSchema[None] = Field(
         default_factory=lambda: None,
@@ -76,13 +81,14 @@ class _Search(_Filter):
         if "attachment_limit" not in self.model_fields_set:
             if self.limit > 10:
                 raise ValueError("Expected at most 10 ordinary search results")
-        elif (
-            self.attachment_limit is None
-            or not self.query.strip()
-            or "modalities" in self.model_fields_set
-            or ("group_by" in self.model_fields_set and self.group_by != "document")
+        elif self.attachment_limit is None or (
+            "group_by" in self.model_fields_set and self.group_by != "document"
         ):
-            raise ValueError("Expected a text query grouped by document")
+            raise ValueError("Expected a positive attachment limit grouped by document")
+        if (self.attachment_limit is not None or self.group_by == "page") and (
+            not self.query.strip() or "modalities" in self.model_fields_set
+        ):
+            raise ValueError("Expected a text query without modality filters")
         return self
 
 
@@ -295,6 +301,17 @@ def _results(hits: list[dict]) -> dict:
     return {"hits": [dict(_citation(hit), score=hit["score"]) for hit in hits]}
 
 
+def _page_citation(hit: dict) -> dict:
+    scores = hit["scores"]
+    return dict(
+        _citation(hit),
+        score=hit["score"],
+        page_ranks=scores["page_ranks"],
+        page_views_indexed=scores["page_views_indexed"],
+        page_count=scores["page_count"],
+    )
+
+
 def _related_citation(hit: dict, *, include_anchor: bool = False) -> dict:
     scores = hit.get("scores", {})
     citation = dict(
@@ -373,6 +390,9 @@ def _invoke(kb: KnowledgeBase, who: Principal, args: _Args) -> tuple[list, dict]
                 hits = [hit for hit in hits if hit["id"] != args.evidence_id]
                 return [], _results(hits[: args.limit])
         assert isinstance(args, _Search)
+        if args.group_by == "page":
+            hits = kb.search_pages(who, args.query, collection=args.collection, limit=args.limit)
+            return [], {"hits": [_page_citation(hit) for hit in hits[: args.limit]]}
         if args.attachment_limit is not None:
             found = kb.search_with_attachments(
                 who,

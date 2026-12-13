@@ -351,7 +351,11 @@ async def test_document_grouping_is_opt_in(bridge):
 
     spec = next(tool for tool in _TOOLS if tool["name"] == "omnimind_search")
     field = spec["parameters_schema"]["properties"]["group_by"]
-    assert field == {"type": "string", "enum": ["evidence", "document"], "default": "evidence"}
+    assert field == {
+        "type": "string",
+        "enum": ["evidence", "document", "page"],
+        "default": "evidence",
+    }
     catalog = Recorder()
     ref = {"evidence_id": "clip01", "query": "blue", "modalities": ["video"]}
     async with bridge(catalog) as call:
@@ -364,6 +368,95 @@ async def test_document_grouping_is_opt_in(bridge):
         assert (await call("search", forbidden)).status_code == 403
     legacy = {**ref, "collection": None, "limit": 5}
     assert catalog.calls == [legacy, legacy, {**legacy, "group_by": "document"}]
+
+
+@pytest.mark.asyncio
+async def test_lamp_page_search_contract(bridge):
+    ranks = {"page_ranks": [4, None, 1], "page_views_indexed": 13, "page_count": 13}
+
+    class Catalog(_Catalog):
+        def search_pages(self, who, query, **kwargs):
+            assert who == self.expected and query == "pavilion"
+            assert kwargs == {"collection": None, "limit": 5}
+            return [
+                dict(
+                    self.record,
+                    modality="pdf",
+                    page=2,
+                    start=None,
+                    end=None,
+                    scores={**ranks, "other": "internal-only"},
+                )
+            ] * 8
+
+    query = {"query": "pavilion", "group_by": "page"}
+    async with bridge(Catalog()) as call:
+        result = await call("search", query)
+        assert set(result.json()) == {"hits"} and len(result.json()["hits"]) == 5
+        hit = result.json()["hits"][0]
+        assert {key: hit[key] for key in ranks} == ranks
+        assert hit["page"] == 2 and hit["evidence_id"] == _Catalog.record["id"]
+        assert len(hit["text"]) == hit["next_offset"] == 450
+        assert not {"source", "meta", "scores"}.intersection(hit)
+        assert "internal-only" not in result.text
+        for bad in (
+            {"query": "  "},
+            {"limit": 11},
+            {"limit": 0},
+            {"attachment_limit": 1},
+            {"attachment_limit": None},
+            {"modalities": ["pdf"]},
+            {"modalities": None},
+            {"evidence_id": "page"},
+            {"evidence_id": None},
+            {"as_of": "2025-12-12"},
+            {"media": "photo.png"},
+        ):
+            assert (await call("search", {**query, **bad})).status_code == 422
+        assert (
+            await call("search", {"group_by": "page", "evidence_id": "clip01"})
+        ).status_code == 422
+        assert (await call("search", {**query, "collection": "internal"})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_lamp_page_search_cites_distinct_pages_and_rechecks_access(bridge, tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    writer = Principal("helpdesk", frozenset({"*"}), True)
+    path = tmp_path / "pavilion.pdf"
+    pdf = Canvas(str(path))
+    # Multiple segments on the first page must yield a single page citation.
+    for line in range(48):
+        pdf.drawString(60, 750 - line * 14, f"Western pavilion floor plan, gallery section {line}")
+    pdf.showPage()
+    pdf.drawString(60, 730, "Eastern pavilion floor plan")
+    pdf.save()
+    doc = kb.ingest(writer, path, "published-manuals")
+    kb.ingest(writer, path, "internal")
+    assert len(kb.segments(writer, doc["id"])) > 2
+    query = {"query": "pavilion floor plan", "group_by": "page", "limit": 10}
+    async with bridge(kb) as call:
+        response = await call("search", query)
+        assert response.status_code == 200, response.text
+        hits = response.json()["hits"]
+        assert len(hits) == 2 and {hit["page"] for hit in hits} == {1, 2}
+        for hit in hits:
+            assert hit["document_id"] == doc["id"] and hit["modality"] == "pdf"
+            assert hit["page_count"] == 2 and hit["page_views_indexed"] == 0
+            assert len(hit["page_ranks"]) == 3 and hit["page_ranks"][2] is None
+            read = await call("evidence", {"evidence_id": hit["evidence_id"]})
+            evidence = read.json()["evidence"]
+            assert evidence["page"] == hit["page"] and evidence["text"].startswith(hit["text"])
+        policy = tmp_path / "bridge.json"
+        policy.write_text(
+            json.dumps({**json.loads(policy.read_bytes()), "grants": []}), encoding="utf8"
+        )
+        revoked = await call("search", query)
+        assert revoked.status_code == 403 and doc["id"] not in revoked.text
 
 
 @pytest.mark.asyncio
@@ -640,7 +733,7 @@ async def test_moments_retain_real_video_evidence(bridge, tmp_path):
 @pytest.mark.asyncio
 async def test_related_is_opt_in_and_range_checked(bridge):
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.5.0"
+    assert manifest["version"] == "1.6.0"
     spec = next(t for t in _TOOLS if t["name"] == "omnimind_evidence")
     schema = spec["parameters_schema"]
     assert schema["required"] == ["evidence_id"]

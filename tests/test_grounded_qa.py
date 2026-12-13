@@ -301,3 +301,83 @@ def test_panel_b_preparation_never_writes_question_file(monkeypatch, tmp_path):
     qa.prepare(tmp_path / qa.SHARD_B, tmp_path, panel="B")
     assert {p.name for p in tmp_path.iterdir()} == {"corpus", "manifest.json"}
     assert "Private dummy" not in (tmp_path / "manifest.json").read_text()
+
+
+@pytest.mark.parametrize("split", ["dev", "test"])
+def test_panel_c_disallows_private_trace_before_loading(tmp_path, split):
+    with pytest.raises(ValueError, match="panel A development"):
+        qa.evaluate(tmp_path, tmp_path, split, tmp_path / "trace.json", panel="C")
+
+
+@pytest.mark.parametrize(
+    "overlap", ["page-a", "page-b", "file-a", "file-b", "id-a", "id-b", "none"]
+)
+def test_panel_c_excludes_both_controls(tmp_path, monkeypatch, overlap):
+    source_a = tmp_path / "a"
+    source_b = tmp_path / "b"
+    source_c = tmp_path / "c"
+
+    def rows(label):
+        return {"dev": [{"key": label}], "test": []}
+
+    def docs(label):
+        return {qa._sha(label): label}
+
+    def pages(label):
+        return {("page", label)}
+
+    monkeypatch.setattr(qa, "PIN", qa._manifest(docs("a"), rows("a")))
+    monkeypatch.setattr(qa, "PIN_B", qa._manifest(docs("b"), rows("b")))
+
+    def mock(source, digest, excluded):
+        if source == source_a:
+            assert not excluded and digest == qa.SHA256
+            return docs("a"), rows("a"), pages("a")
+        if source == source_b:
+            assert excluded == pages("a") and digest == qa.SHA256_B
+            return docs("b"), rows("b"), pages("b")
+        assert source == source_c and digest == qa.SHA256_C
+        assert excluded == pages("a") | pages("b")
+        return (
+            docs(overlap[-1] if overlap.startswith("file") else "c"),
+            rows(overlap[-1] if overlap.startswith("id") else "c"),
+            pages(overlap[-1] if overlap.startswith("page") else "c"),
+        )
+
+    monkeypatch.setattr(qa, "_select", mock)
+    if overlap == "none":
+        assert qa.select(source_c, panel="C", source_a=source_a, source_b=source_b) == (
+            docs("c"),
+            rows("c"),
+        )
+    else:
+        with pytest.raises(ValueError, match="Cross-panel overlap"):
+            qa.select(source_c, panel="C", source_a=source_a, source_b=source_b)
+
+
+def test_panel_c_checks_preceding_exclusion_pin(monkeypatch, tmp_path):
+    data = {"d": "source"}
+    rows = {"dev": [], "test": []}
+
+    def mock(source, digest, excluded):
+        if digest == qa.SHA256:
+            return data, rows, {("page", "original")}
+        assert digest == qa.SHA256_B
+        return {"d2": "changed"}, rows, {("page", "new")}
+
+    monkeypatch.setattr(qa, "_select", mock)
+    monkeypatch.setattr(qa, "PIN", qa._manifest(data, rows))
+    with pytest.raises(ValueError, match="Panel B exclusion set changed"):
+        qa.select(tmp_path / qa.SHARD_C, panel="C")
+
+
+def test_panel_c_stores_only_corpus_and_manifest(monkeypatch, tmp_path):
+    text = "An invented selection"
+    docs = {qa._sha(text): text}
+    rows = {"dev": [{"question": "SYNTHETIC_DEV"}], "test": [{"question": "SYNTHETIC_TEST"}]}
+    monkeypatch.setattr(qa, "_select", lambda *a, **kw: pytest.fail("Selection patched"))
+    monkeypatch.setattr(qa, "select", lambda *a, **kw: (docs, rows))
+    monkeypatch.setattr(qa, "PIN_C", qa._manifest(docs, rows))
+    qa.prepare(tmp_path / qa.SHARD_C, tmp_path, "test", panel="C")
+    assert {p.name for p in tmp_path.iterdir()} == {"corpus", "manifest.json"}
+    assert "SYNTHETIC" not in (tmp_path / "manifest.json").read_text(encoding="utf8")

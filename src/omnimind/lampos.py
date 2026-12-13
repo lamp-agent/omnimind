@@ -70,7 +70,7 @@ class _Search(_Strict):
     evidence_id: str | None = Field(None, min_length=1, max_length=256)
     collection: str | None = Field(None, min_length=1, max_length=80)
     modalities: list[_MODALITY] | None = Field(None, min_length=1, max_length=5)
-    group_by: Literal["evidence", "document"] = "evidence"
+    group_by: Literal["evidence", "document", "page"] = "evidence"
     limit: int = Field(5, ge=1, le=20)
     attachment_limit: int | None = Field(None, ge=1, le=10)
 
@@ -79,13 +79,15 @@ class _Search(_Strict):
         if "attachment_limit" not in self.model_fields_set:
             if self.limit > 10:
                 raise ValueError("Expected at most 10 ordinary search results")
-        elif (
-            self.attachment_limit is None
-            or not self.query.strip()
-            or self.model_fields_set.intersection({"modalities", "evidence_id"})
-            or ("group_by" in self.model_fields_set and self.group_by != "document")
+        elif self.attachment_limit is None or (
+            "group_by" in self.model_fields_set and self.group_by != "document"
         ):
-            raise ValueError("Expected a text query grouped by document")
+            raise ValueError("Expected a positive attachment limit grouped by document")
+        if (self.attachment_limit is not None or self.group_by == "page") and (
+            not self.query.strip()
+            or self.model_fields_set.intersection({"modalities", "evidence_id"})
+        ):
+            raise ValueError("Expected a text query without media filters")
         return self
 
 
@@ -304,6 +306,16 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
     }
 
 
+def _page_reference(hit: dict) -> dict:
+    scores = hit["scores"]
+    return dict(
+        _project(hit, 450),
+        page_ranks=scores["page_ranks"],
+        page_views_indexed=scores["page_views_indexed"],
+        page_count=scores["page_count"],
+    )
+
+
 def _related_reference(hit: dict, *, include_anchor: bool = False) -> dict:
     """Keep graph witnesses separate from manually recorded text ranges."""
     scores = hit.get("scores", {})
@@ -341,6 +353,11 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 raise ValueError
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
+            if q.group_by == "page":
+                hits = await run_in_threadpool(
+                    kb.search_pages, who, q.query, collection=q.collection, limit=q.limit
+                )
+                return {"hits": [_page_reference(hit) for hit in hits[: q.limit]]}
             if q.attachment_limit is not None:
                 found = await run_in_threadpool(
                     kb.search_with_attachments,

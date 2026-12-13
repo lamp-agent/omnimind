@@ -121,6 +121,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
 | `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed. Optional `group_by` is `evidence` (default) or `document` |
+| `POST /search/pages` | [One result per PDF page](pages.md) for a text `query`, optional `collection` and `limit` (1–100, default 5). Each hit includes the matching revision and page, component ranks and vector indexing coverage. |
 | `POST /search/attachments` | [Document search with original attachments](bindings.md#find-attachments-across-a-document). Text `query`, optional `collection`, `limit` (1–20) and `attachment_limit` (1–10). Both limits default to 5. Returns `hits` and `attachments` |
 | `POST /search/moments` | Free-text `query`, optional `collection`, `limit`, `max_gap` (default 3 seconds), `min_query_score` and `as_of`. Returns a time range with one to four contributing `segments` |
 | `POST /search/sequence` | Two text events `first` and `then`, optional `collection`, `as_of`, `limit` and `max_gap` seconds. One ordered pair of evidence windows per source revision. |
@@ -170,6 +171,8 @@ Send `Authorization: Bearer <token>` on each data request, including media playb
 Keep client tokens out of URLs, logs, source files and manifests. Serve the UI and API from the same origin. An external deployment needs authenticated access, TLS, correctly forwarded host and scheme, trusted proxy settings, capacity limits and a dedicated data directory. The [LampOS bridge](../integrations/lampos/README.md) uses its own signed requests and mappings when enabled. Local-only mode also limits that bridge to loopback.
 
 ## 中文说明
+
+按页检索 PDF 使用 `POST /api/search/pages`。发送 `{"query":"租金支出","limit":5}`，可返回最多 5 页，每页一个真实片段。需要额外的整页图文向量时，见[页面索引说明](pages.md#中文说明)。
 
 可用 `POST /api/search/attachments` 在一次请求中查找文档及其明确关联的附件。请求示例为 `{"query":"展厅","limit":5,"attachment_limit":3}`。返回的 `hits` 为主结果，`attachments` 最多包含三份其他原件。已有片段 ID 时用 `GET /api/evidence/{id}/attachments` 查看所在文档的关联原件。[原文范围和版本规则](bindings.md#中文说明)。
 

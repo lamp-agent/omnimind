@@ -11,6 +11,7 @@ from pathlib import Path
 
 from filelock import FileLock
 
+from .page_index import SCHEMA as PAGE_SCHEMA
 from .types import Principal
 
 SCHEMA = """
@@ -184,7 +185,7 @@ class Catalog:
         with self._writer, self.connection() as db:
             if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
                 raise RuntimeError("Unsupported catalog version")
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + PAGE_SCHEMA)
 
     @contextlib.contextmanager
     def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:

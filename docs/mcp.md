@@ -199,6 +199,26 @@ for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
 
+### Search distinct PDF pages
+
+Call `kb_search` with `{"query":"pavilion floor plan","group_by":"page","limit":3}`.
+Use a nonblank text query, optionally narrowed to one `collection`. The
+default `limit` is 5 pages (1–10). Omit `modalities`, `attachment_limit` and
+other filters. Upgrade both client and HTTP service before using this mode.
+
+Each item in `hits` identifies a different PDF page and a real passage
+on that page. Two pages from the same PDF can both match. Cite the title,
+version and `page`, then use `id` with `kb_evidence` to check the passage or
+`kb_preview` to inspect the page. Search itself returns no image bytes.
+
+The three positions of `page_ranks` correspond to passage retrieval,
+whole-page word frequencies and the optional image and text index, in that
+order. Ranks start at 1. A `null` entry means that ranking did not contribute.
+`page_views_indexed` counts pages with the additional index and `page_count`
+counts all eligible pages in the requested scope. The third ranking is used
+only when the index covers the entire scope. A rank is a retrieval signal
+and gives no probability that a statement is true.
+
 ### Find attachments anywhere in a matching document
 
 For example, the guide's opening paragraph may match a search even though its
@@ -337,6 +357,15 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**按 PDF 页查找。** 向 `kb_search` 传入
+`{"query":"展馆平面图","group_by":"page","limit":3}`。查询文字不能为空，
+可另设 `collection` 和 `limit`（1 至 10 页，默认 5），请省略 `modalities`、
+`attachment_limit` 等其他筛选。同一 PDF 可命中多页，每页只返回一个真实片段。
+用 `id` 调用 `kb_evidence` 核实原文或 `kb_preview` 查看页面，引用时注明页码和版本。
+`page_ranks` 依次给出段落、整页词频、额外图文索引的排名，排名从 1 开始，
+`null` 表示该项没有提供排名。`page_views_indexed` 为完成额外索引的页数，
+`page_count` 为本次授权范围内可检索的总页数。额外索引覆盖全部页面后才参与排序。
 
 **从全文查附件。** 调用 `kb_search` 并传入
 `{"query":"石英展","limit":1,"attachment_limit":3}`，首段命中也能找到后文明确绑定的图片。

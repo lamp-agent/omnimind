@@ -168,6 +168,47 @@ def test_attachment_search_arguments(monkeypatch):
             _Search(**{**params, "limit": 5, **bad})
 
 
+def test_page_search_arguments_and_projection(monkeypatch):
+    scope = Principal("team", frozenset({"manuals"}))
+    params = {"query": "pavilion", "group_by": "page", "collection": "manuals", "limit": 1}
+    args = _Search(**params)
+    # Omitting default filters matters when the bridge revalidates text-only arguments.
+    assert _bridge_arguments(monkeypatch, scope, "kb_search", args) == params
+    kb = Mock()
+    ranks = {"page_ranks": [4, None, 1], "page_views_indexed": 13, "page_count": 13}
+    hit = {
+        "id": "passage",
+        "document_id": "guide",
+        "modality": "pdf",
+        "title": "Guide",
+        "text": "北" * 700,
+        "page": 2,
+        "score": 0.91,
+        "scores": {**ranks, "other": "internal-only"},
+        "source": "internal-only",
+    }
+    kb.search_pages.return_value = [hit, hit]
+    blocks, result = _invoke(kb, scope, args)
+    kb.search_pages.assert_called_once_with(scope, "pavilion", collection="manuals", limit=1)
+    kb.search.assert_not_called()
+    assert not blocks and result == {"hits": [dict(_citation(hit), score=0.91, **ranks)]}
+    assert "internal-only" not in json.dumps(result)
+    for bad in (
+        {"query": "  "},
+        {"limit": 11},
+        {"limit": 0},
+        {"attachment_limit": 1},
+        {"attachment_limit": None},
+        {"modalities": ["pdf"]},
+        {"modalities": None},
+        {"evidence_id": "page"},
+        {"as_of": "2025-12-12"},
+        {"media": "photo.png"},
+    ):
+        with pytest.raises(ValidationError):
+            _Search(**{**params, **bad})
+
+
 def _bridge_arguments(monkeypatch, scope, name, args):
     monkeypatch.setenv("OMNIMIND_MCP_TOKEN", "test-only")
     remote = Remote("https://kb.example")
@@ -481,6 +522,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         field = schemas["kb_search"]["attachment_limit"]
         assert (field["type"], field["minimum"], field["maximum"]) == ("integer", 1, 10)
         assert schemas["kb_search"]["group_by"]["default"] == "evidence"
+        assert schemas["kb_search"]["group_by"]["enum"] == ["evidence", "document", "page"]
         assert set(schemas["kb_search_moments"]) == {
             "query",
             "collection",
@@ -626,6 +668,9 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         reversed_events = await request("kb_search_sequence", first="blue", then="red")
         assert reversed_events.structuredContent == {"pairs": []}
         await _check_moments(client, request, pair, home)
+        page_query = await _check_page_search(request, home, tmp_path)
+        denied = await client.call_tool("kb_search", {**page_query, "collection": "private"})
+        assert denied.isError and "pavilion" not in denied.content[0].text
         lookup = await _check_document_attachment(request, home, tmp_path, top)
         denied = await client.call_tool("kb_search", {**lookup, "collection": "private"})
         assert denied.isError and top["id"] not in denied.content[0].text
@@ -656,6 +701,8 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
                 denied = await client.call_tool("kb_collections", {})
                 assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
+        revoked = await client.call_tool("kb_search", page_query)
+        assert revoked.isError and "pavilion" not in revoked.content[0].text
         revoked = await client.call_tool("kb_search", lookup)
         assert revoked.isError and top["id"] not in revoked.content[0].text
         revoked = await client.call_tool("kb_search_sequence", prompts)
@@ -665,6 +712,45 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text
+
+
+async def _check_page_search(request, home, tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.page_index import build_page_index
+
+    db = KnowledgeBase(home)
+    owner = Principal("team", frozenset({"*"}), True)
+    path = tmp_path / "museum.pdf"
+    pdf = Canvas(str(path))
+    for wing in ("North", "West"):
+        pdf.drawString(60, 730, f"{wing} pavilion")
+        pdf.showPage()
+    pdf.save()
+    doc = db.ingest(owner, path, "manuals", source="internal-path")
+    db.ingest(owner, path, "private")
+    params = {"query": "West pavilion", "group_by": "page"}
+    initial = await request("kb_search", **params)
+    assert len(initial.content) == 1 and "internal-path" not in initial.content[0].text
+    hits = initial.structuredContent["hits"]
+    assert {hit["page"] for hit in hits} == {1, 2} and len(hits) == 2
+    for hit in hits:
+        assert hit["document_id"] == doc["id"] and hit["modality"] == "pdf"
+        assert hit["page_views_indexed"] == 0 and hit["page_count"] == 2
+        assert len(hit["page_ranks"]) == 3 and hit["page_ranks"][2] is None
+        evidence = await request("kb_evidence", evidence_id=hit["id"])
+        assert evidence.structuredContent["page"] == hit["page"]
+        assert evidence.structuredContent["text"] == hit["text"]
+
+    build_page_index(db, owner, collection="manuals")
+    ready = await request("kb_search", **params, collection="manuals", limit=1)
+    (hit,) = ready.structuredContent["hits"]
+    assert hit["page_views_indexed"] == hit["page_count"] == 2
+    assert hit["page_ranks"][2] in (1, 2)
+    preview = await request("kb_preview", evidence_id=hit["id"])
+    assert preview.content[1].type == "image" and preview.structuredContent["page"] == hit["page"]
+    return params
 
 
 async def _check_document_attachment(request, home, tmp_path, photo):

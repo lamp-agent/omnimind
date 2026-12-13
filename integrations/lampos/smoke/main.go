@@ -34,6 +34,7 @@ type result struct {
 	Collection string
 	Text       string
 	Title      string
+	Page       int
 	Start      float64 `json:"start_seconds"`
 	End        float64 `json:"end_seconds"`
 }
@@ -109,6 +110,36 @@ func checkDocumentAttachment(call func(string, map[string]any) []byte) {
 		panic("attachment quote did not resolve in the same document")
 	}
 	fmt.Println("PASS document search found the image bound to a later passage and verified its quote")
+}
+
+func checkPages(call func(string, map[string]any) []byte) {
+	var response struct {
+		Hits []struct {
+			result
+			Ranks   []*int `json:"page_ranks"`
+			Indexed int    `json:"page_views_indexed"`
+			Count   int    `json:"page_count"`
+		}
+	}
+	args := map[string]any{"query": "pavilion", "group_by": "page"}
+	check(json.Unmarshal(call("search", args), &response))
+	if len(response.Hits) != 2 || response.Hits[0].Page == response.Hits[1].Page ||
+		response.Hits[0].DocumentID != response.Hits[1].DocumentID {
+		panic("expected distinct pages of the same PDF")
+	}
+	for _, hit := range response.Hits {
+		if hit.Collection != "published-manuals" || hit.Title != "floor-plan.pdf" ||
+			hit.Indexed != 2 || hit.Count != 2 || len(hit.Ranks) != 3 || hit.Ranks[2] == nil ||
+			hit.Page < 1 || hit.Page > 2 || hit.Text != []string{"West pavilion", "North pavilion"}[hit.Page-1] {
+			panic("unexpected page citation or index coverage")
+		}
+		var read struct{ Evidence result }
+		check(json.Unmarshal(call("evidence", map[string]any{"evidence_id": hit.EvidenceID}), &read))
+		if read.Evidence != hit.result {
+			panic("page evidence did not resolve")
+		}
+	}
+	fmt.Println("PASS two authorized PDF pages retained the indexed ranks and original passage IDs")
 }
 
 // Start the fixture with test-only material sent over an anonymous pipe.
@@ -266,6 +297,7 @@ func main() {
 	fmt.Println("PASS similar-image search ranked the second red image above blue")
 	checkAttachment(call, hit, red)
 	checkDocumentAttachment(call)
+	checkPages(call)
 
 	var ordered struct {
 		Pairs []struct {

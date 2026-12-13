@@ -168,6 +168,26 @@ def search(
 
 
 @app.command()
+def page_index(collection: Library = None):
+    """Add separate PDF page image and text vectors. Safe to resume."""
+    from .page_index import build_page_index
+
+    who = _who()
+    if not who.write:
+        raise PermissionError("A write grant is required to index PDF pages")
+    if not (home() / "catalog.sqlite3").is_file():
+        raise ValueError("Library not found")
+    output(build_page_index(_kb(), who, collection=collection))
+
+
+@app.command()
+def search_pages(query: str, collection: Library = None, limit: Count = 5):
+    """Search authorized PDFs and return at most one passage per page."""
+    who = _who()
+    output(_kb().search_pages(who, query, collection=collection, limit=limit))
+
+
+@app.command()
 def search_attachments(
     query: str,
     collection: Library = None,
