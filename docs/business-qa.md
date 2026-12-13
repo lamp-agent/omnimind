@@ -10,6 +10,19 @@ This [fixture](../benchmarks/fixtures/business-qa.json) contains 22 short, ficti
 
 The original UTF-8 file uses LF line endings. The [runner](../benchmarks/business_qa.py) checks its SHA-256, `77ac1e773d81d925acf43bc3aa285ba00037f0db104e036ed07040e06b2ac46c`, the class counts and every annotated substring before ingest.
 
+## Measured results
+
+The [local run](../benchmarks/results/business-qa.json) used the same 22 documents, six-result limit and exact local retrieval for all four readers. The 32 cases were authored separately from model development. We fixed the fixture and the product reader before scoring. Both chat modes used the [same 9B model](fact-reader.md#local-setup) with the same sampling controls. Span and quote used the same TinyRoBERTa weights.
+
+| Reader | Exact with location / 16 | Correct refusals / 16 | Passed / 32 | Chinese / 20 | English / 12 | Exact / attempted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default passages | 0 | 11 | 11 | 7 | 4 | 0/15 |
+| Span | 2 | 15 | 17 | 10 | 7 | 2/6 |
+| Quote + 9B | 3 | 16 | 19 | 10 | 9 | 3/3 |
+| Fact + 9B | 12 | 15 | 27 | 16 | 11 | 12/14 |
+
+The fact reader returned 13 answers on the 16 positives. Twelve matched both text and location. It declined three positives and answered one null incorrectly. Quote answered only three questions and got all three right. The sample is too small for a business accuracy guarantee. The [independent article test](grounded-qa.md#panel-c-paired-comparison) gives a different estimate on different material.
+
 ## Reproduce
 
 Use a dedicated process from the repository root. The default reader needs only the base installation and the bundled data. It works offline.

@@ -204,6 +204,21 @@ snapshot stops startup. Keep your original library and authorization settings.
 The launcher sets `OMNIMIND_ANSWER_READER=span` and `OMNIMIND_SPAN_PATH` only
 for the selected child process. Neither shortcut enables the reader automatically.
 
+## 短答与原文核对 · Checked short answers
+
+先按[本机模型说明](fact-reader.md#local-setup)启动支持严格 JSON Schema 的服务。用当前 PowerShell 会话设置本机地址、模型别名和匹配的 `OMNIMIND_ANSWER_API_KEY`。请通过本机密钥管理工具配置密钥。工作台和模型要使用不同端口。
+
+~~~powershell
+$env:OMNIMIND_ANSWER_URL = 'http://127.0.0.1:8181/v1/chat/completions'
+$env:OMNIMIND_ANSWER_MODEL = 'Qwen3.5-9B-Q4_K_M'
+.\scripts\start-local.ps1 -FactReader -CheckOnly
+.\scripts\start-local.ps1 -FactReader -OpenBrowser
+~~~
+
+`-CheckOnly` 检查配置格式，不会联系模型。启动后可在工作台确认“短答与原文核对”，再用已知资料测试答案和拒答。新模式会把问题、部分原文和复核所需的上下文发给指定的本机服务。确认服务的日志和转发设置符合资料使用要求。重新启动时省略开关即可恢复原配置。
+
+Use `-FactReader` with a configured local chat endpoint. The launcher accepts only the numeric loopback URL shown above with a port between 1 and 65535 distinct from the desk port. `-CheckOnly` validates configuration without contacting the model. Preserve your original encoder, data directory and enrichment switches when reopening a library. Use either `-FactReader` or `-SpanPath`. The ordinary launch shortcuts continue to ignore inherited answer settings.
+
 ## Verify one local process end to end
 
 Install the `dev`, `gemma`, `ocr` and `asr` extras in the same environment. Set `OMNIMIND_GEMMA_TEST_PATH` to a local snapshot and the `OMNIMIND_TEST_OCR_*` and `OMNIMIND_TEST_ASR_*` test variables from [the enrichment guide](enrich.md). Use a short recording and a clear image with a known phrase. Then run the optional CPU test.
@@ -273,6 +288,7 @@ Paths with spaces are supported. For example:
 | `-RgbImages` | Use RGB input for image files in the local Gemma profile. Defaults to JPEG. Reimport existing images to apply the change. |
 | `-Device` | Gemma device. Defaults to `cpu`. Use `cuda` or `cuda:N` with compatible hardware and PyTorch. |
 | `-WhisperPath` | Local faster-whisper model directory with `model.bin`, `tokenizer.json` and `config.json`. CPU int8 transcription. |
+| `-FactReader` | Use the specified local chat endpoint for an exact quotation and a separate support check. No reindexing required. |
 | `-SpanPath` | Local short-answer reader directory with a pinned tokenizer and INT8 ONNX model. Works with either base encoder and needs no reindexing. |
 | `-ClapPath` | Local CLAP snapshot. Sets `OMNIMIND_AUDIO_MODE=hybrid` and `OMNIMIND_CLAP_PATH`. Works with either base encoder. |
 | `-TranslationPath` | Local OPUS-MT directory. Sets `OMNIMIND_TRANSLATION_PATH` for Chinese sound queries. Requires `-ClapPath`. |

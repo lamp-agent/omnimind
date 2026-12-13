@@ -151,8 +151,10 @@ data off the machine. Leave the URL unset for extractive mode.
 | `OMNIMIND_ANSWER_URL` | Full OpenAI-compatible chat completions endpoint, for example `http://127.0.0.1:8000/v1/chat/completions`. Non-loopback services require HTTPS. |
 | `OMNIMIND_ANSWER_MODEL` | Model name registered at that endpoint. Required when the URL is set. |
 | `OMNIMIND_ANSWER_API_KEY` | Optional bearer key supplied through your local secret manager. |
-| `OMNIMIND_ANSWER_READER` | `default` for standard selection, `context` for related passages, `span` for local extraction or `quote` for independent agreement. |
+| `OMNIMIND_ANSWER_READER` | `default` for standard selection, `context` for related passages, `span` for local extraction, `quote` for independent agreement or `fact` for checked short answers. |
 | `OMNIMIND_ANSWER_HOPS` | `1` for direct search or `2` for graph expansion. |
+
+The [fact](fact-reader.md) and [quote](quote-reader.md) readers require strict JSON Schema. The remaining synthesis instructions describe the standard claim format.
 
 The endpoint must accept `response_format={"type":"json_object"}` and return
 a JSON string in `choices[0].message.content`. The request contains a question

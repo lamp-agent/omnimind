@@ -35,7 +35,7 @@ omnimind status
 omnimind ask "Which order number appears on the March replacement notice?"
 ~~~
 
-Ask about a document that you have ingested. The same settings apply when starting `omnimind serve`. The workbench displays the active mode. For offline defaults, unset the reader, URL, model and key in the client shell before restarting.
+Ask about a document that you have ingested. The same settings apply when starting `omnimind serve`. The [Windows launcher](local.md) requires an explicit `-FactReader` flag and accepts only a local endpoint. The workbench displays the active mode. For offline defaults, unset the reader, URL, model and key in the client shell before restarting.
 
 ## Development evidence
 

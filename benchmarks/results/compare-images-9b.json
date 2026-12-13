@@ -1,0 +1,124 @@
+{
+  "repo": "unsloth/Qwen3.5-9B-GGUF",
+  "commit": "3885219b6810b007914f3a7950a8d1b469d598a5",
+  "projector_sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+  "model_sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "trial_sha256": "c9b43c5689fb6359d920838080a584dd7fe01564cfd7063a833fe6ddad0a785c",
+  "perception_sha256": "b4072a23e50be8bac31ce43fa7ef15da37d04bfebeb8a764b796b233d3a353d7",
+  "json_schema": true,
+  "temperature": 0,
+  "seed": 42,
+  "reasoning": false,
+  "n_ctx": 8192,
+  "actual_calls": 112,
+  "reports": [
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 5,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 2,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 8,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 3,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        }
+      },
+      "calls": 28,
+      "median_ms": 479.8,
+      "choice_constraint": false,
+      "probe": "count"
+    },
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 11,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 5,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 9,
+          "both_cited": 10,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 3,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        }
+      },
+      "calls": 28,
+      "median_ms": 737.6,
+      "choice_constraint": true,
+      "probe": "count"
+    },
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 10,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 4,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 8,
+          "both_cited": 10,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 3,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        }
+      },
+      "calls": 28,
+      "median_ms": 485.7,
+      "choice_constraint": false,
+      "probe": "size"
+    },
+    {
+      "protocol": 1,
+      "results": {
+        "en": {
+          "comparisons": 12,
+          "exact_and_both_cited": 10,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 4,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        },
+        "zh": {
+          "comparisons": 12,
+          "exact_and_both_cited": 9,
+          "both_cited": 12,
+          "other_output": 0,
+          "pairs_correct_in_both_orders": 4,
+          "unobservable": 2,
+          "refused_unobservable": 2
+        }
+      },
+      "calls": 28,
+      "median_ms": 751.0,
+      "choice_constraint": true,
+      "probe": "size"
+    }
+  ]
+}

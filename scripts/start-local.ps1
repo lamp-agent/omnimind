@@ -14,6 +14,8 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .\scripts\start-local.ps1 -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -ClapPath models\clap-htsat-unfused -TranslationPath models\opus-mt-zh-en -CheckOnly
 .EXAMPLE
 .\scripts\start-local.ps1 -Environment .venv-neural -SpanPath models\tinyroberta-squad2 -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -FactReader -CheckOnly
 #>
 [CmdletBinding()]
 param(
@@ -37,7 +39,8 @@ param(
     [ValidateNotNullOrEmpty()]
     [string] $SpanPath,
     [switch] $IndexPages,
-    [switch] $RgbImages
+    [switch] $RgbImages,
+    [switch] $FactReader
 )
 
 Set-StrictMode -Version Latest
@@ -45,6 +48,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $source = Join-Path $root 'src'
 if (-not $Environment) { $Environment = Join-Path $root '.venv' }
+if ($FactReader -and $SpanPath) { throw 'Choose either -FactReader or -SpanPath.' }
 
 function Resolve-OmniMindDirectory([string] $Path, [string] $Label) {
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
@@ -101,8 +105,10 @@ if (Test-Path -LiteralPath $data -PathType Leaf) { throw 'DataDirectory must be 
 $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerInvariant(),
     $gemma, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
     $clap, $translation, $fill, $span, $pages, $images)
+if ($FactReader) { $parameters += '--fact-reader' }
 @'
 import os
+import re
 import socket
 import sqlite3
 import sys
@@ -112,10 +118,28 @@ from pathlib import Path
 if sys.version_info < (3, 11):
     sys.exit("OmniMind needs Python 3.11 or later.")
 (source, data, encoder, gemma, device, whisper, ocr, port, action,
- clap, translation, fill, span, pages, images) = sys.argv[1:]
+ clap, translation, fill, span, pages, images, *options) = sys.argv[1:]
 sys.path.insert(0, source)
 token = os.environ.pop("OMNIMIND_TOKEN", None)
 keep = {"OMNIMIND_ACCESS_FILE", "OMNIMIND_TENANT", "OMNIMIND_MAX_UPLOAD_MB"}
+fact = options == ["--fact-reader"]
+if options and not fact:
+    sys.exit("Unexpected launcher options.")
+if fact:
+    if span != "-":
+        sys.exit("Choose either -FactReader or -SpanPath.")
+    endpoint = re.fullmatch(
+        r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/v1/chat/completions",
+        os.environ.get("OMNIMIND_ANSWER_URL", ""),
+    )
+    if not endpoint or int(endpoint[1]) > 65535:
+        sys.exit("Set OMNIMIND_ANSWER_URL to http://127.0.0.1:<port>/v1/chat/completions (port 1..65535).")
+    if int(endpoint[1]) == int(port):
+        sys.exit("OMNIMIND_ANSWER_URL must use a different port from -Port.")
+    if not os.environ.get("OMNIMIND_ANSWER_MODEL", "").strip():
+        sys.exit("Set OMNIMIND_ANSWER_MODEL to the local model alias.")
+    # Model settings stay in the child environment, never in argv or startup logs.
+    keep.update({"OMNIMIND_ANSWER_URL", "OMNIMIND_ANSWER_MODEL", "OMNIMIND_ANSWER_API_KEY"})
 for name in list(os.environ):
     if name.startswith("OMNIMIND_") and name not in keep:
         del os.environ[name]
@@ -133,6 +157,8 @@ if translation != "-":
     os.environ["OMNIMIND_TRANSLATION_PATH"] = translation
 if span != "-":
     os.environ.update(OMNIMIND_ANSWER_READER="span", OMNIMIND_SPAN_PATH=span)
+elif fact:
+    os.environ["OMNIMIND_ANSWER_READER"] = "fact"
 
 
 def missing_audio(conn, who, fingerprint):
@@ -215,6 +241,10 @@ try:
 
         # Check imports and pinned files without opening an inference session.
         print(f"Answer reader: {reader_mode()} | {verify_span_model()} | {span}", flush=True)
+    elif fact:
+        from omnimind.answer import reader_mode
+
+        print(f"Answer reader: {reader_mode()} | Local model connectivity not checked.", flush=True)
     model, enrichment = Encoder(), Enricher()  # Validate and hash checkpoints once.
     if gemma != "-":
         import torch

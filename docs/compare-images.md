@@ -81,7 +81,22 @@ label-constrained reader was correct in both orders for zero of six English
 pairs and three of six Chinese pairs. It still answered two unobservable
 questions. Inspect originals before relying on a comparison.
 
+## Same pictures with a 9B reviewer
+
+We reran the [112 original calls](../benchmarks/results/compare-images-9b.json) using the [Qwen3.5-9B Q4_K_M runtime](fact-reader.md#local-setup) with the [matching F16 visual projection](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf). The projection SHA-256 is `f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f`. For this run add `--mmproj mmproj-F16.gguf` to the 9B model command. Set `OMNIMIND_PERCEPTION_MODEL=Qwen3.5-9B-Q4_K_M`, the perception URL and matching perception key. Repeat the four commands above with the same strict schema setting. Each task uses six image pairs twice per language. Repetitions share both the evidence and the question templates.
+
+| Task | Response | Both cited / 24 | Exact / 24 | Both orders / 12 | Other text | Correct refusals / 4 | Median ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Count | Prose | 24 | 13 | 5 | 0 | 4 | 480 |
+| Count | Choices | 22 | 20 | 8 | 0 | 4 | 738 |
+| Size | Prose | 22 | 18 | 7 | 0 | 4 | 486 |
+| Size | Choices | 24 | 19 | 8 | 0 | 4 | 751 |
+
+With choices, exact count judgments rose from 17 to 20 and exact size judgments from 12 to 19. Count citation coverage fell from 24 to 22. The reviewer refused all four missing-fact probes in each configuration. Even with choices, only eight of twelve pair-language cases per task survived a reversal of the images. Model weights, projector and context capacity differ from the earlier run. These reused synthetic cases cannot measure transfer to new photographs or establish a ranking.
+
 ## 中文说明
+
+换用 9B 模型和对应的图像投影后，相同的限定选项题中，计数答对 20/24，大小答对 19/24。两类题分别有 8/12 组在交换顺序后仍然两次答对。以下为早期 2B 模型的结果。
 
 在配置好的多原件复核接口中，传入 `choices` 可限制答案类别。命令行可重复传入
 `--choice`。这项合成测试把每对图片交换次序再问一次。新尺寸题的 24 次比较中，

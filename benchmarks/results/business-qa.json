@@ -1,0 +1,300 @@
+{
+  "default": {
+    "answerable": {
+      "answer_em": 0.0,
+      "answered": 0.625,
+      "grounded_em": 0.0,
+      "n": 16,
+      "verified_support": 0.625
+    },
+    "answered_count": 15,
+    "by_language": {
+      "en": {
+        "answerable": {
+          "answer_em": 0.0,
+          "answered": 0.5,
+          "grounded_em": 0.0,
+          "n": 6,
+          "verified_support": 0.5
+        },
+        "answered_count": 5,
+        "correct_abstention_count": 4,
+        "correct_span_count": 0,
+        "grounded_precision": 0.0,
+        "null": {
+          "correct_abstention": 0.666667,
+          "false_answer": 0.333333,
+          "n": 6
+        },
+        "primary": 0.333333,
+        "questions": 12
+      },
+      "zh": {
+        "answerable": {
+          "answer_em": 0.0,
+          "answered": 0.7,
+          "grounded_em": 0.0,
+          "n": 10,
+          "verified_support": 0.7
+        },
+        "answered_count": 10,
+        "correct_abstention_count": 7,
+        "correct_span_count": 0,
+        "grounded_precision": 0.0,
+        "null": {
+          "correct_abstention": 0.7,
+          "false_answer": 0.3,
+          "n": 10
+        },
+        "primary": 0.35,
+        "questions": 20
+      }
+    },
+    "chunks": 22,
+    "correct_abstention_count": 11,
+    "correct_span_count": 0,
+    "dataset_sha256": "77ac1e773d81d925acf43bc3aa285ba00037f0db104e036ed07040e06b2ac46c",
+    "documents": 22,
+    "encoder": "local-v2",
+    "grounded_precision": 0.0,
+    "hops": 1,
+    "limit": 6,
+    "median_answer_ms": 5.0,
+    "null": {
+      "correct_abstention": 0.6875,
+      "false_answer": 0.3125,
+      "n": 16
+    },
+    "omnimind": "0.10.0",
+    "primary": 0.34375,
+    "protocol": "omnimind-business-qa-v1",
+    "questions": 32,
+    "reader": "default",
+    "reranker": false
+  },
+  "fact": {
+    "answer_model": "Qwen3.5-9B-Q4_K_M",
+    "answerable": {
+      "answer_em": 0.75,
+      "answered": 0.8125,
+      "grounded_em": 0.75,
+      "n": 16,
+      "verified_support": 0.8125
+    },
+    "answered_count": 14,
+    "by_language": {
+      "en": {
+        "answerable": {
+          "answer_em": 0.833333,
+          "answered": 0.833333,
+          "grounded_em": 0.833333,
+          "n": 6,
+          "verified_support": 0.833333
+        },
+        "answered_count": 5,
+        "correct_abstention_count": 6,
+        "correct_span_count": 5,
+        "grounded_precision": 1.0,
+        "null": {
+          "correct_abstention": 1.0,
+          "false_answer": 0.0,
+          "n": 6
+        },
+        "primary": 0.916667,
+        "questions": 12
+      },
+      "zh": {
+        "answerable": {
+          "answer_em": 0.7,
+          "answered": 0.8,
+          "grounded_em": 0.7,
+          "n": 10,
+          "verified_support": 0.8
+        },
+        "answered_count": 9,
+        "correct_abstention_count": 9,
+        "correct_span_count": 7,
+        "grounded_precision": 0.777778,
+        "null": {
+          "correct_abstention": 0.9,
+          "false_answer": 0.1,
+          "n": 10
+        },
+        "primary": 0.8,
+        "questions": 20
+      }
+    },
+    "chunks": 22,
+    "correct_abstention_count": 15,
+    "correct_span_count": 12,
+    "dataset_sha256": "77ac1e773d81d925acf43bc3aa285ba00037f0db104e036ed07040e06b2ac46c",
+    "documents": 22,
+    "encoder": "local-v2",
+    "grounded_precision": 0.857143,
+    "hops": 1,
+    "limit": 6,
+    "median_answer_ms": 602.97,
+    "null": {
+      "correct_abstention": 0.9375,
+      "false_answer": 0.0625,
+      "n": 16
+    },
+    "omnimind": "0.10.0",
+    "primary": 0.84375,
+    "protocol": "omnimind-business-qa-v1",
+    "questions": 32,
+    "reader": "fact",
+    "reranker": false
+  },
+  "quote": {
+    "answer_model": "Qwen3.5-9B-Q4_K_M",
+    "answerable": {
+      "answer_em": 0.1875,
+      "answered": 0.1875,
+      "grounded_em": 0.1875,
+      "n": 16,
+      "verified_support": 0.1875
+    },
+    "answered_count": 3,
+    "by_language": {
+      "en": {
+        "answerable": {
+          "answer_em": 0.5,
+          "answered": 0.5,
+          "grounded_em": 0.5,
+          "n": 6,
+          "verified_support": 0.5
+        },
+        "answered_count": 3,
+        "correct_abstention_count": 6,
+        "correct_span_count": 3,
+        "grounded_precision": 1.0,
+        "null": {
+          "correct_abstention": 1.0,
+          "false_answer": 0.0,
+          "n": 6
+        },
+        "primary": 0.75,
+        "questions": 12
+      },
+      "zh": {
+        "answerable": {
+          "answer_em": 0.0,
+          "answered": 0.0,
+          "grounded_em": 0.0,
+          "n": 10,
+          "verified_support": 0.0
+        },
+        "answered_count": 0,
+        "correct_abstention_count": 10,
+        "correct_span_count": 0,
+        "grounded_precision": null,
+        "null": {
+          "correct_abstention": 1.0,
+          "false_answer": 0.0,
+          "n": 10
+        },
+        "primary": 0.5,
+        "questions": 20
+      }
+    },
+    "chunks": 22,
+    "correct_abstention_count": 16,
+    "correct_span_count": 3,
+    "dataset_sha256": "77ac1e773d81d925acf43bc3aa285ba00037f0db104e036ed07040e06b2ac46c",
+    "documents": 22,
+    "encoder": "local-v2",
+    "grounded_precision": 1.0,
+    "hops": 1,
+    "limit": 6,
+    "median_answer_ms": 276.27,
+    "min_proposal": -5.0,
+    "null": {
+      "correct_abstention": 1.0,
+      "false_answer": 0.0,
+      "n": 16
+    },
+    "omnimind": "0.10.0",
+    "primary": 0.59375,
+    "protocol": "omnimind-business-qa-v1",
+    "questions": 32,
+    "reader": "quote",
+    "reranker": false,
+    "span_model": "tinyroberta-squad2-int8"
+  },
+  "span": {
+    "answerable": {
+      "answer_em": 0.125,
+      "answered": 0.3125,
+      "grounded_em": 0.125,
+      "n": 16,
+      "verified_support": 0.3125
+    },
+    "answered_count": 6,
+    "by_language": {
+      "en": {
+        "answerable": {
+          "answer_em": 0.333333,
+          "answered": 0.833333,
+          "grounded_em": 0.333333,
+          "n": 6,
+          "verified_support": 0.833333
+        },
+        "answered_count": 6,
+        "correct_abstention_count": 5,
+        "correct_span_count": 2,
+        "grounded_precision": 0.333333,
+        "null": {
+          "correct_abstention": 0.833333,
+          "false_answer": 0.166667,
+          "n": 6
+        },
+        "primary": 0.583333,
+        "questions": 12
+      },
+      "zh": {
+        "answerable": {
+          "answer_em": 0.0,
+          "answered": 0.0,
+          "grounded_em": 0.0,
+          "n": 10,
+          "verified_support": 0.0
+        },
+        "answered_count": 0,
+        "correct_abstention_count": 10,
+        "correct_span_count": 0,
+        "grounded_precision": null,
+        "null": {
+          "correct_abstention": 1.0,
+          "false_answer": 0.0,
+          "n": 10
+        },
+        "primary": 0.5,
+        "questions": 20
+      }
+    },
+    "chunks": 22,
+    "correct_abstention_count": 15,
+    "correct_span_count": 2,
+    "dataset_sha256": "77ac1e773d81d925acf43bc3aa285ba00037f0db104e036ed07040e06b2ac46c",
+    "documents": 22,
+    "encoder": "local-v2",
+    "grounded_precision": 0.333333,
+    "hops": 1,
+    "limit": 6,
+    "median_answer_ms": 219.43,
+    "min_margin": 8.0,
+    "null": {
+      "correct_abstention": 0.9375,
+      "false_answer": 0.0625,
+      "n": 16
+    },
+    "omnimind": "0.10.0",
+    "primary": 0.53125,
+    "protocol": "omnimind-business-qa-v1",
+    "questions": 32,
+    "reader": "span",
+    "reranker": false,
+    "span_model": "tinyroberta-squad2-int8"
+  }
+}

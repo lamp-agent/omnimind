@@ -20,7 +20,7 @@ These are system tests and local measurements. A high score on a generated fixtu
 - [Attachment order](attachment-ranking.md) compares eight ways to spend five extra result slots. It reports recall, source-order effects and the cost in additional media on unanswerable questions.
 - [Earlier user questions](dialogue-history.md) compares eight retrieval policies for the same 3,269 English follow-ups, including queries where the relevant document changes.
 - [MultiDoc2Dial](dialogue-retrieval.md) evaluates the source of the previous turn as a retrieval cue and measures the losses when the supporting document changes.
-- [Natural Questions](grounded-qa.md) compares short answers, evidence offsets and abstention on two separate panels. [Bilingual reader checks](reader-checks.md) test complementary facts, distractors and omissions in synthetic documents.
+- [Natural Questions](grounded-qa.md) compares short answers, evidence offsets and abstention across three separate panels. Run the [four-reader comparison](fact-reader.md#reproduce-the-paired-test) on panel C or the [business diagnostic](business-qa.md) on 22 short fictional records. [Bilingual reader checks](reader-checks.md) test complementary facts, distractors and omissions in synthetic documents.
 
 ## Comparing selected images
 

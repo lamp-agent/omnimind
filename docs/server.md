@@ -119,7 +119,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 
 | Method and path | Input and result |
 | --- | --- |
-| `GET /status` | Encoder, version, tenant, write permission, `allowed_collections` (null means all), authorized counts, `answer_reader` (default, context, span or quote), `sound_index` and `perception` configuration |
+| `GET /status` | Encoder, version, tenant, write permission, `allowed_collections` (null means all), authorized counts, `answer_reader` (default, context, span, quote or [fact](fact-reader.md)), `sound_index` and `perception` configuration |
 | `GET /collections` | Per-collection file and evidence counts |
 | `GET /documents` | Current documents, optionally filtered by `?collection=` |
 | `POST /documents` | Multipart `file`, `collection`, optional `title`, `source` and comma-separated `tags`. Returns document metadata |

@@ -2,7 +2,46 @@
 
 This benchmark calls `KnowledgeBase.answer` with an original search query. It checks retrieval, short-answer extraction, the exact coordinates of the cited text and abstention. Three panels use separate libraries of 400 full articles each. Every reader on a panel receives the same library. The task is a balanced retrieval experiment derived from Natural Questions.
 
-Panel A was the first experiment. Its development questions informed the span threshold and subsequent reader design. We used Panel B for a fresh validation after freezing the methods. We reserved Panel C for testing subsequent work on unseen articles after checking both earlier panels for overlap. Scores should be compared **within one panel** because both the questions and the candidate documents change across panels.
+Panel A was the first experiment. Its development questions informed the span threshold and subsequent reader design. We used Panel B for a fresh validation after freezing the methods. Panel C tests four readers on articles disjoint from both earlier panels under the documented identity checks. Scores should be compared **within one panel** because both the questions and the candidate documents change across panels.
+
+## Panel C paired comparison
+
+**The fact reader passed 204 of 350 questions (58.29%).** It returned 44 answers with an exactly matching location and correctly declined 160 questions. The [quote reader](quote-reader.md) with the same 9B model passed 190 (54.29%). Their four-point difference is inconclusive. The paired 95% interval runs from −0.57 to +8.57 percentage points. The fact reader stays opt-in.
+
+[Aggregate results](../benchmarks/results/grounded-qa/panel-c.json) · [Locked settings](../benchmarks/results/grounded-qa/panel-c-settings.json) · [Tested code](https://github.com/lamp-agent/omnimind/commit/55cf790f65b5728530d188a4dd49f6da42dfe5bb) · [Reproduction](fact-reader.md#reproduce-the-paired-test)
+
+| Measurement | Default passages | Span | Quote + 9B | Fact + 9B |
+| --- | ---: | ---: | ---: | ---: |
+| Strict passes / 350 | 43 | 162 | 190 | **204** |
+| Primary score | 12.29% | 46.29% | 54.29% | **58.29%** |
+| Stratified bootstrap 95% interval | 9.14–15.71% | 42.57–50.00% | 50.86–58.00% | 54.57–62.00% |
+| Answered among the 175 positives | 145 | 69 | 71 | 87 |
+| Answer text matches | 0 | 26 | 51 | 58 |
+| Answer text and source position match | 0 | 18 | 31 | 44 |
+| Answer contains reference and citation covers it | 27 | 20 | 32 | 53 |
+| Mean token F1 on positives | 0.0445 | 0.2034 | 0.3380 | 0.3994 |
+| Correct refusals / 175 nulls | 43 | 144 | 159 | 160 |
+| False answers on nulls | 132 | 31 | 16 | 15 |
+| Strict matches / all answers returned | 0/277 | 18/100 | 31/87 | 44/102 |
+| Median answer time in this run | 33 ms | 311 ms | 598 ms | 598 ms |
+
+Refusing every question passes 175/350 by construction. All readers put the right article first on 155/175 positives and retrieved an accepted answer span in the first ten chunks on 113/175. The latter counts only the first search. The fact reader can also read introductory text from the first article. Fourteen of its 58 exact text matches missed the annotated position. Of its 102 responses, 44 passed the strict test, 14 matched the text alone, 29 missed the text on a positive question and 15 answered a null. Each response had resolvable, literal support under the mechanical checks. That check cannot establish that the cited text answered the question.
+
+### What changed on the same questions
+
+In the following table, wins count questions only the fact reader passed. Losses count questions only the other reader passed. Pairing matters because the readers often pass the same questions.
+
+| Control | Wins / losses | Both pass / both fail | Fact minus control | Paired 95% interval | Two-sided exact p | Holm-adjusted p |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default passages | 164 / 3 | 40 / 143 | +46.00 pp | +41.14 to +50.86 pp | 8.30 × 10⁻⁴⁵ | 2.49 × 10⁻⁴⁴ |
+| Span | 65 / 23 | 139 / 123 | +12.00 pp | +6.86 to +17.14 pp | 0.00000850 | 0.0000170 |
+| Quote + 9B | 41 / 27 | 163 / 119 | +4.00 pp | −0.57 to +8.57 pp | 0.1143 | 0.1143 |
+
+The fact and quote readers differ on 41 positives (27 wins, 14 losses) and 27 nulls (14 wins, 13 losses). The extra 14 passes comprise 13 more exact positive answers and one more correct refusal. Since both the context selection and the answering method change, this comparison cannot attribute gains to the second check alone. Passage extraction is a particularly weak control for exact short answers. The broader containment measure credits some longer, useful answers.
+
+We fixed the product, settings, weights and analysis before selection. The 350 C test questions come from distinct articles. The 50 reserved questions received no model queries. We resampled whole question pairs within the two answerability classes, with replacement, 10,000 times using seed 42. The intervals use sorted draws at zero-based positions 250 and 9,750. Two-sided exact McNemar tests use only discordant pairs. Holm correction covers the three comparisons above. The displayed confidence intervals are individual intervals. The intervals and tests describe this custom task under its sampling assumptions. No external system entered this test.
+
+The same local encoder, one-hop exact search and initial catalog snapshot served all four conditions. The [fact reader](fact-reader.md) and quote reader both used Qwen3.5-9B Q4_K_M with an 8,192-token context. The span and quote readers used the pinned TinyRoBERTa weights. The run measured wall time inside the answer call, excluding server startup and scoring. Other local checks sometimes shared the machine. Treat timings as descriptive. The settings file lists source digests with LF line endings and separately records the four files that had CRLF on the test machine.
 
 ## Panel B, independent validation
 

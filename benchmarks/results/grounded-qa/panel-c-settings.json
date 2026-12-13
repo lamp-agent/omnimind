@@ -2,6 +2,7 @@
   "answer_limit": 6,
   "catalog_sha256": "cbb83530382001edc7b2c2bc594d3e1e39a1fc87f06054debb5b0f3acd168bd1",
   "chunks": 18156,
+  "code_commit": "55cf790f65b5728530d188a4dd49f6da42dfe5bb",
   "common": {
     "CUDA_VISIBLE_DEVICES": "-1",
     "HF_HUB_OFFLINE": "1",
@@ -40,6 +41,12 @@
     "temperature": 0,
     "weights_sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
   },
+  "local_crlf_sha256": {
+    "benchmarks/__init__.py": "80232fbbeb7ea5f9d5ecbc8d40f7695d48c0e9d49f893857ce060ac1914aa44b",
+    "src/omnimind/_embeddings/__init__.py": "cd0ce665284341ef000b6453f5bf4ee64cf006b4537b21584739b5f59c00088f",
+    "src/omnimind/_media/__init__.py": "e74e6116b564580192a77edee738f5de1fb3713e99011a1243894d1b042a62af",
+    "src/omnimind/gemma.py": "33179e4d396dfa6ff9415d1537bfb67f15290e7f0c423381b546320db2dd03d1"
+  },
   "local_freeze_sha256": "c20a8c5a05cf0f27e75babd60c8cc298bd0c3dc9de9c8ef289eee79770ac16d8",
   "order": [
     "fact",
@@ -68,16 +75,16 @@
     "tokenizers": "0.23.3"
   },
   "source_sha256": {
-    "benchmarks/__init__.py": "80232fbbeb7ea5f9d5ecbc8d40f7695d48c0e9d49f893857ce060ac1914aa44b",
+    "benchmarks/__init__.py": "5a358516084d71b10a2e5ecd0471cbf4a8c49de45feb214d28d9aea2810735a4",
     "benchmarks/grounded_qa.py": "dcf61905f56e7cb601243a1331a39ad81e5cdbbab6e547c9f1a6c4bcbe1a304d",
     "src/omnimind/__init__.py": "31a8c01e7a8e222a9d2c57f09b119ea629b257f976df298bcc8ab331d52acbc1",
     "src/omnimind/__main__.py": "6d8b7d7846a845059d7a3107143f11131f63c5511d669b44085b15ec5e3d2279",
-    "src/omnimind/_embeddings/__init__.py": "cd0ce665284341ef000b6453f5bf4ee64cf006b4537b21584739b5f59c00088f",
+    "src/omnimind/_embeddings/__init__.py": "3b53136d1c70498635a53a99a36dd2cc622bbb1b22b077919909e99c2e81d7a3",
     "src/omnimind/_embeddings/common.py": "49f4aef9321c52aa946a795d7b6eb6fe4e499f3095ea0fb96f8562b7c566b38a",
     "src/omnimind/_embeddings/fusion.py": "01a9663c4102e9bfb50ba62a5ec61847dbd93570ba920c23ad046f1cfa81026c",
     "src/omnimind/_embeddings/local.py": "99c0a2b6feed8907c463bec2185a9326dbd74a0376380d952221103f9e8013ec",
     "src/omnimind/_embeddings/wemm.py": "c0e99257e20f07ee94b0f679b7e7400dbc4e22bafe23bbe5a2886b6843727ab5",
-    "src/omnimind/_media/__init__.py": "e74e6116b564580192a77edee738f5de1fb3713e99011a1243894d1b042a62af",
+    "src/omnimind/_media/__init__.py": "3dc464b27cad671581056846da63f74bd7848531eb3d3a1ad76eec2aff022ac8",
     "src/omnimind/_media/av.py": "093bb76feec57a2bb0e6a9cc5f3453d3d1229e8393003cb2191f66cbf535cce8",
     "src/omnimind/_media/common.py": "c28c0d20ca7236d3e02b5f890250195ff621b565d6f13078d052881ebe0cc0a7",
     "src/omnimind/_media/documents.py": "222a12b177236940409447edda67520a9cc1f14469dad81bdc900f3b03eb15ac",
@@ -95,7 +102,7 @@
     "src/omnimind/enrich.py": "7af110436d60514b0b3fa32e419959f0064e206fc84a3cd0864e2026a1cd709b",
     "src/omnimind/fact_reader.py": "aa86517c29238d2a9953f67729f25bac8d78e10872269e80faceb342b66e54b6",
     "src/omnimind/followup.py": "5cc1babbd857b3000a9388c726d520fa45e0a52ee32ffb2d67b508e81eba854a",
-    "src/omnimind/gemma.py": "33179e4d396dfa6ff9415d1537bfb67f15290e7f0c423381b546320db2dd03d1",
+    "src/omnimind/gemma.py": "8f07beff319399a9e2ca29027b893132fea4ffefada61d541b7cf754bb801857",
     "src/omnimind/lampos.py": "a1d8bad001fbd9918ab6ffec979f7deacd320c194b70e4d56b1cca6df1919bed",
     "src/omnimind/lexical.py": "44c51e7f9aaa196ee38d3dfc269fea4ea20c4ec5c13c9889df5ea59012773c00",
     "src/omnimind/mcp_remote.py": "601ba10093174773507a5aa777e17998e4314b6c64da1652577f343947fc159c",
