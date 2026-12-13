@@ -2,6 +2,12 @@
 
 [Google's model](https://huggingface.co/google/embeddinggemma-2) projects text, images, video and audio into the same retrieval space. Use this backend when you need cross-modal meaning, for example a text query for an image or an environmental sound. The default lightweight encoder does not load these weights.
 
+## Photo input
+
+Keep the default `OMNIMIND_IMAGE_INPUT=jpeg` for compatibility, or set `OMNIMIND_IMAGE_INPUT=rgb` before starting a `gemma` or `gemma+signal` process. The latter gives the local encoder the decoded pixels of image files without another lossy encode. This also applies to queries by image file. Orientation, alpha compositing onto white, the 1,280-pixel bound, JPEG previews, enrichment inputs and other file types retain the original processing. Pixels for the local model are passed as a metadata-free, uncompressed RGB raster in memory. At the configured size limit this costs up to about 4.7 MiB per image in addition to decoding, staging and model workspace.
+
+A switch changes future inputs. Old vectors keep their original representation. Reimport an image under the same collection and source to create a new revision. Existing citations and explicit media bindings still target the original revision. Check [the Chinese photo comparison](xm3600-catalog.md) for the measured effect and its limits.
+
 ## Explicit setup
 
 Start from a checkout with Python 3.12. Install a PyTorch build appropriate for your machine using the [PyTorch installer](https://pytorch.org/get-started/locally/). A CPU-only example follows.

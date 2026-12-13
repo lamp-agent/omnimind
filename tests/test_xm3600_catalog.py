@@ -51,6 +51,26 @@ def test_real_catalog_checks_the_exact_input_and_order(tmp_path, samples):
     assert not (tmp_path / "photo.jpg").is_symlink()
 
 
+def test_rgb_replay_compares_decoded_input_and_checks_stored_jpeg(tmp_path, samples, monkeypatch):
+    monkeypatch.setenv("OMNIMIND_IMAGE_INPUT", "rgb")
+    _, rows = ingestion._extract(samples, tmp_path)
+    blobs = [blob for _, blob in samples]
+    images = np.eye(3, 768, dtype=np.float32)
+    questions = ["one", "two"]
+    vectors = np.array([[0.9, 0.1, 0.3], [0.1, 0.5, 0.8]], dtype=np.float32) @ images
+    assert catalog._catalog(
+        tmp_path, blobs, rows, images, questions, vectors, limit=3, rgb=True
+    ) == [[0, 2, 1], [2, 1, 0]]
+    recorded = catalog._Recorded(rows, images, questions, vectors, originals=blobs)
+    with pytest.raises(ValueError, match="pixels differ"):
+        recorded.encode([Segment(modality="image", image=blobs[1])])
+    altered = [dict(rows[0], jpeg_sha256="incorrect"), *rows[1:]]
+    fresh = tmp_path / "reject"
+    fresh.mkdir()
+    with pytest.raises(ValueError, match="Stored JPEG"):
+        catalog._catalog(fresh, blobs, altered, images, questions, vectors, limit=3, rgb=True)
+
+
 def test_extraction_rejects_duplicate_nonjpeg_and_reordered_inputs(tmp_path, samples):
     for bad in (
         samples[::-1],

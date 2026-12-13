@@ -243,7 +243,14 @@ class SoundStatus(BaseModel):
     pending: int
 
 
+class PhotoInput(BaseModel):
+    mode: Literal["jpeg", "rgb"]
+    jpeg: int
+    rgb: int
+
+
 class Status(BaseModel):
+    photo_input: PhotoInput | None
     answer_reader: Literal["default", "context", "span", "quote"]
     sound_index: SoundStatus | None
     version: str
@@ -464,6 +471,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
 
         return {
             "version": __version__,
+            "photo_input": kb.photo_status(who) if hasattr(kb, "photo_status") else None,
             "perception": is_configured(),
             "answer_reader": reader_mode(),
             "sound_index": kb.sound.status(kb, who) if hasattr(kb, "sound") else None,

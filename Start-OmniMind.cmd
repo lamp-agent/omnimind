@@ -8,6 +8,7 @@ set "PYTHONUTF8=1"
 set "MODE=-OpenBrowser"
 set "SOUND="
 set "PAGES="
+set "IMAGES="
 :options
 if "%~1"=="" goto profile
 if /i "%~1"=="--check" (
@@ -16,8 +17,10 @@ if /i "%~1"=="--check" (
   set "SOUND=-ClapPath models\clap-htsat-unfused -TranslationPath models\opus-mt-zh-en"
 ) else if /i "%~1"=="--index-pages" (
   set "PAGES=-IndexPages"
+) else if /i "%~1"=="--rgb-images" (
+  set "IMAGES=-RgbImages"
 ) else (
-  echo Usage: Start-OmniMind.cmd [--check] [--audio] [--index-pages]
+  echo Usage: Start-OmniMind.cmd [--check] [--audio] [--index-pages] [--rgb-images]
   exit /b 2
 )
 shift
@@ -33,9 +36,13 @@ if not exist ".omnimind-gemma-signal\catalog.sqlite3" if exist ".omnimind-local\
   echo Use scripts\start-local.ps1 to reopen that library.
 )
 if defined SOUND echo Optional sound search: hybrid CLAP and Chinese query translation.
-powershell.exe -NoLogo -NoProfile -File "scripts\start-local.ps1" -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -Ocr %AUDIO% %SOUND% %PAGES% %MODE%
+powershell.exe -NoLogo -NoProfile -File "scripts\start-local.ps1" -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -Ocr %AUDIO% %SOUND% %PAGES% %IMAGES% %MODE%
 goto result
 :lightweight
+if defined IMAGES (
+  echo --rgb-images requires .venv-neural and models\embeddinggemma-2. See docs\local.md.
+  exit /b 1
+)
 if defined SOUND (
   echo --audio requires .venv-neural and models\embeddinggemma-2. See docs\local.md.
   exit /b 1

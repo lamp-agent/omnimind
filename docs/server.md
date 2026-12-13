@@ -10,6 +10,8 @@ python -m uvicorn omnimind.server:create_app --factory --host 127.0.0.1 --port 8
 
 Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The [route browser](http://127.0.0.1:8765/api/docs) and [OpenAPI JSON](http://127.0.0.1:8765/api/openapi.json) are self-contained. These two contract endpoints and the static frontend do not require a token. The default profile accepts loopback clients only. It gives local processes read and write access to the selected tenant. Configure grants on multi-user machines.
 
+The authenticated `GET /api/status` response and `omnimind status` include `photo_input` for local Gemma libraries. Its `mode` is the current file input (`jpeg` or `rgb`). The `jpeg` and `rgb` counts cover current standalone image files in all collections visible to this caller. They exclude historical revisions, embedded figures and video frames. Other encoders report null. See [local setup](local.md) for what changes after reimport.
+
 ## Follow-up search
 
 Use [Chat](chat.md) at `/?chat` or submit a question with one current evidence ID per selected source. `POST /api/answer` accepts optional `context_ids`. `POST /api/search/sources` requires them and returns evidence hits. Only the search endpoint accepts `include_other_sources`, which defaults to false. Once supplied, all IDs must be valid and accessible in this request. See [the request format](chat.md#http).

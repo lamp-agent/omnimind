@@ -35,8 +35,8 @@ def check_size(width: int, height: int, limits: Limits) -> None:
         raise MediaError("Image dimensions outside the allowed range")
 
 
-def jpeg(image: Image.Image, limits: Limits) -> bytes:
-    """Normalize orientation and transparent pixels; omit original EXIF metadata."""
+def raster(image: Image.Image, limits: Limits) -> Image.Image:
+    """Bound dimensions, respect orientation and composite alpha onto white."""
     check_size(*image.size, limits)
     image.thumbnail((limits.preview_edge, limits.preview_edge), Image.Resampling.LANCZOS)
     image = ImageOps.exif_transpose(image)
@@ -45,6 +45,21 @@ def jpeg(image: Image.Image, limits: Limits) -> bytes:
         bg = Image.new("RGB", rgba.size, "white")
         bg.paste(rgba, mask=rgba.getchannel("A"))
         image = bg
+    return image.convert("RGB")
+
+
+def preview(image: Image.Image) -> bytes:
     buf = BytesIO()
-    image.convert("RGB").save(buf, format="JPEG", quality=90)
+    image.save(buf, format="JPEG", quality=90)
     return buf.getvalue()
+
+
+def rgb_bytes(image: Image.Image) -> bytes:
+    """Use a metadata-free PPM in memory for local inference."""
+    buf = BytesIO()
+    image.save(buf, format="PPM")
+    return buf.getvalue()
+
+
+def jpeg(image: Image.Image, limits: Limits) -> bytes:
+    return preview(raster(image, limits))

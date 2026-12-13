@@ -1,0 +1,113 @@
+{
+  "protocol": {
+    "task": "XM3600T2IRetrieval",
+    "mteb_protocol": "2.13.1",
+    "dataset": "mteb/xm3600",
+    "revision": "536cd45bbfe53de9b08c0483bb4a76a4bd3673fa",
+    "subset": "zh",
+    "split": "test",
+    "direction": "text-to-image",
+    "shard_sha256": "9fee09b4ff70857c861bdd32b07ad2e888d6619468df2437590f47e6da65fb5d",
+    "images_sha256": "94bc5965f14029fcc73a95bd011bdbccc73449477de5f0a03f5e0282e10bf77e",
+    "queries_and_qrels_sha256": "9aeebafed1e740438ee4f8aebf64a3ec7b3917df32359823647e9eb2672a6ede",
+    "images": 3600,
+    "queries": 7174,
+    "unique_trimmed_queries": 7165
+  },
+  "method": {
+    "gallery": "all single-image originals, one file per source, neutral titles",
+    "mode": "hybrid",
+    "limit": 10,
+    "ann": "exact",
+    "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+    "ocr": false,
+    "primary": "rgb",
+    "reference": "hybrid",
+    "metric": "ndcg_at_10",
+    "seed": 20261213,
+    "draws": 5000,
+    "unit": "photograph",
+    "model_input_check": "size and RGB bytes"
+  },
+  "omnimind": "0.9.0",
+  "seals": {
+    "ingested/seal.json": "4802a1b2aa6c6963b5fefe52e80b420b26cdb400bfc918e4584a0d037b376f74",
+    "seal.json": "caf68ab36cca308913e39ddea0467a90f5edd70f0ffe365fcde0909251e5d207"
+  },
+  "source_hashes": {
+    "xm3600_catalog.py": "a98fea51ef68c69d63896868161f3c34b8385ead07f9892666e2038087da045f",
+    "gallery.py": "c6289b726fa02a10711421132a4d83b8e7dae699ee6a06cf2900e0455b0cbcea",
+    "xm3600_zh.py": "d571989e88c9ada22bff96f718be837c8940c5a20a2830cd78d3bcea0d22b8ae",
+    "xm3600_ingest.py": "3d93311f87ff1db3d715be1141a7237f8a12e2ec4dcea83e1ac4b26ef0ea4d89",
+    "common.py": "c28c0d20ca7236d3e02b5f890250195ff621b565d6f13078d052881ebe0cc0a7",
+    "documents.py": "222a12b177236940409447edda67520a9cc1f14469dad81bdc900f3b03eb15ac",
+    "gemma.py": "33179e4d396dfa6ff9415d1537bfb67f15290e7f0c423381b546320db2dd03d1",
+    "media.py": "78c422d57db58617b2477875450ac8c0ecd82c18f49bc214e7cd370ad47f3cba",
+    "types.py": "5fd3bc78ec3e8b7db42a337f6860e80ac361b8967904a44b29dc67c01dccb333",
+    "core.py": "7137256252d6015ee93d5d720388e7d23116b52c529b53efd2453df9fdbc94a4",
+    "embeddings.py": "660fa9f2ebd566cdff6d80e1cc7e4d6c15a072756ae3be73df4583c178318093",
+    "retrieval.py": "f4fccde2c7cb1a8c5d0663c18420e2b09d53e30eb70113838daafb5dc669ac5b",
+    "storage.py": "14dc1a46370eae285baf72d8f600be1dcd36e2146d6fbb7fffe99eabcbe7b1c5"
+  },
+  "vector_versions": {
+    "raw": "0.6.0",
+    "jpeg": "0.8.0"
+  },
+  "jpeg_rank": {
+    "top10_sha256": "373229b366ee6c3616fbb7e1b058d0e0d19a2a1c65b027fba7f6672350244b64",
+    "boundary_ties": 0
+  },
+  "rgb_sha256": "450b229aa2b091092242fd1ed5e37ab59442b5b3195c84e194539207fedb21fd",
+  "hybrid_sha256": "960f70059df5f26951c58f74fe41d9759d5c7141a2705b9842ddb46ed844861d",
+  "metrics": {
+    "raw": {
+      "ndcg_at_10": 0.81326,
+      "recall_at_1": 0.69222,
+      "recall_at_5": 0.88528,
+      "recall_at_10": 0.9317
+    },
+    "jpeg": {
+      "ndcg_at_10": 0.80846,
+      "recall_at_1": 0.68316,
+      "recall_at_5": 0.88249,
+      "recall_at_10": 0.93044
+    },
+    "rgb": {
+      "ndcg_at_10": 0.81326,
+      "recall_at_1": 0.69222,
+      "recall_at_5": 0.88528,
+      "recall_at_10": 0.9317
+    },
+    "hybrid": {
+      "ndcg_at_10": 0.80846,
+      "recall_at_1": 0.68316,
+      "recall_at_5": 0.88249,
+      "recall_at_10": 0.93044
+    }
+  },
+  "jpeg_vs_hybrid_different_top_ten": 1,
+  "raw_vs_hybrid_different_top_ten": 6894,
+  "hybrid_minus_raw": {
+    "improved": 337,
+    "regressed": 439,
+    "tied": 6398,
+    "clusters": 3600,
+    "mean": -0.004801002150907195,
+    "ci95": [
+      -0.006715275371611433,
+      -0.0028472902624047582
+    ]
+  },
+  "rgb_vs_raw_different_top_ten": 1,
+  "rgb_minus_hybrid": {
+    "improved": 439,
+    "regressed": 337,
+    "tied": 6398,
+    "clusters": 3600,
+    "mean": 0.004801002150907195,
+    "ci95": [
+      0.002847290262404756,
+      0.006715275371611432
+    ]
+  }
+}

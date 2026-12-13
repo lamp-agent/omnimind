@@ -62,7 +62,7 @@ def library(home):
     return kb
 
 
-def launch(home, *, check=False, audio=False):
+def launch(home, *, check=False, audio=False, gemma=False, rgb=False):
     # Exercise the exact embedded Python also on Linux CI. Port 0 is a temporary
     # bind probe only. Stop at the server boundary without starting a listener.
     body = SCRIPT.read_text(encoding="utf8").split("@'\n", 1)[1].split("\n'@ |", 1)[0]
@@ -70,8 +70,8 @@ def launch(home, *, check=False, audio=False):
         "-",
         str(ROOT / "src"),
         str(home),
-        "local",
-        "-",
+        "gemma+signal" if gemma else "local",
+        "fixture-gemma" if gemma else "-",
         "cpu",
         "-",
         "0",
@@ -82,6 +82,7 @@ def launch(home, *, check=False, audio=False):
         "yes" if audio and not check else "no",
         "-",
         "yes",
+        "rgb" if rgb else "jpeg",
     ]
     with (
         patch.dict(os.environ),
@@ -101,6 +102,33 @@ def launch(home, *, check=False, audio=False):
 
 def snapshot(home):
     return {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()}
+
+
+def test_rgb_input_only_reaches_opted_in_gemma_preflight(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "not created"
+    monkeypatch.setenv("OMNIMIND_IMAGE_INPUT", "inherited")
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        SimpleNamespace(EmbeddingGemma2Model=None, EmbeddingGemma2Processor=None),
+    )
+    observed = []
+
+    def inspect_encoder():
+        observed.append(os.environ.get("OMNIMIND_IMAGE_INPUT"))
+        return SimpleNamespace(name="fixture")
+
+    monkeypatch.setattr("omnimind.embeddings.Encoder", inspect_encoder)
+    for gemma, rgb in ((False, False), (True, True), (True, False)):
+        with pytest.raises(SystemExit) as status:
+            launch(home, check=True, gemma=gemma, rgb=rgb)
+        assert status.value.code == 0 and not home.exists()
+        assert os.environ["OMNIMIND_IMAGE_INPUT"] == "inherited"
+        output = capsys.readouterr().out
+        if gemma:
+            assert ("Image input: rgb" if rgb else "Image input: jpeg") in output
+    assert observed == [None, "rgb", None]
 
 
 def test_preflight_avoids_creation_and_respects_read_only_grants(tmp_path, monkeypatch, capsys):
@@ -240,8 +268,7 @@ def test_loss_of_write_access_rolls_back_only_the_active_page(tmp_path, monkeypa
         assert db.execute("SELECT count(*) FROM page_vectors").fetchone()[0] == 1
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows launchers")
-def test_windows_shortcut_check_and_powershell_index(tmp_path):
+def windows_checkout(tmp_path, env_name):
     # The shortcut always picks a profile relative to its own checkout.
     # Copy the launcher and sources, never invoke the developer's default library.
     root = tmp_path / "checkout with spaces"
@@ -253,11 +280,17 @@ def test_windows_shortcut_check_and_powershell_index(tmp_path):
         root / "src" / "omnimind",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    env = root / ".venv"
+    env = root / env_name
     venv.EnvBuilder(with_pip=False).create(env)
     (env / "Lib" / "site-packages" / "test-dependencies.pth").write_text(
         sysconfig.get_path("purelib") + "\n", encoding="utf8"
     )
+    return root
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows launchers")
+def test_windows_shortcut_check_and_powershell_index(tmp_path):
+    root = windows_checkout(tmp_path, ".venv")
     home = root / ".omnimind-local"
     kb = library(home)
     before = snapshot(home)
@@ -290,3 +323,63 @@ def test_windows_shortcut_check_and_powershell_index(tmp_path):
     assert b"PDF pages indexed: 2/2" in out
     hits = kb.search_pages(OWNER, "North hall")
     assert hits[0]["scores"]["page_views_indexed"] == 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows launchers")
+def test_windows_rgb_shortcut_and_combined_preflight(tmp_path, monkeypatch):
+    root = windows_checkout(tmp_path, ".venv-neural")
+    monkeypatch.setenv("OMNIMIND_IMAGE_INPUT", "rgb")
+    cmd = ("cmd.exe", "/d", "/c", "Start-OmniMind.cmd")
+    ps = (
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        str(root / "scripts" / SCRIPT.name),
+    )
+
+    def run(*args):
+        return subprocess.run(args, cwd=root, capture_output=True, timeout=120)
+
+    missing = run(*cmd, "--rgb-images", "--check")
+    assert missing.returncode != 0 and b"--rgb-images requires" in missing.stdout
+    local = run(*ps, "-Environment", ".venv-neural", "-RgbImages", "-CheckOnly")
+    assert local.returncode != 0 and b"-GemmaPath" in local.stderr
+
+    # Supply only the optional imports and model fingerprints. Exercise the
+    # actual batch parser, PowerShell profile selection and isolated child.
+    models = root / "models"
+    for folder in ("embeddinggemma-2", "clap-htsat-unfused", "opus-mt-zh-en"):
+        (models / folder).mkdir(parents=True)
+    (models / "embeddinggemma-2" / "model.safetensors").touch()
+    stubs = {
+        "uvicorn": "",
+        "torch": "",
+        "librosa": "",
+        "safetensors": "",
+        "onnxruntime": "",
+        "transformers": (
+            "EmbeddingGemma2Model = EmbeddingGemma2Processor = None\n"
+            "ClapFeatureExtractor = ClapModel = RobertaTokenizer = None"
+        ),
+        "rapidocr_onnxruntime": "RapidOCR = None",
+        "sentencepiece": "SentencePieceProcessor = None",
+        "omnimind/gemma": (
+            "import os\nclass GemmaEncoder:\n"
+            "    name = 'fixture-' + os.environ.get('OMNIMIND_IMAGE_INPUT', 'default')"
+        ),
+        "omnimind/clap": "class ClapEncoder:\n    name = 'fixture-clap'",
+        "omnimind/translation": "def _verified_directory(): return 'fixture-opus'",
+    }
+    for path, content in stubs.items():
+        (root / "src" / f"{path}.py").write_text(content, encoding="utf8")
+    default = run(*cmd, "--check")
+    assert default.returncode == 0, default.stderr
+    assert b"fixture-default" in default.stdout and b"Image input: jpeg" in default.stdout
+    combined = run(*cmd, "--audio", "--check", "--rgb-images", "--index-pages")
+    assert combined.returncode == 0, combined.stderr
+    assert b"fixture-rgb" in combined.stdout and b"Image input: rgb" in combined.stdout
+    assert b"fixture-clap" in combined.stdout and b"fixture-opus" in combined.stdout
+    assert b"PDF scope:" in combined.stdout
+    assert not (root / ".omnimind-local").exists()
+    assert not (root / ".omnimind-gemma-signal").exists()

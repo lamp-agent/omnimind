@@ -14,6 +14,46 @@ After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.
 
 仓库根目录的 `Start-OmniMind.cmd` 会打开本地浏览器。神经模式需要 `.venv-neural` 环境，安装 `.[gemma,ocr,asr]` 并准备完整的本地模型目录。启动后首次推理会加载权重。查看终端输出可确认当前模式与资料目录。按 Ctrl+C 停止服务，资料会保留。脚本不自动下载模型。
 
+## 可选 RGB 图片输入 · Optional RGB image input
+
+本地 Gemma 配置默认用 JPEG 处理图片。若要避免再压缩一次，可在每次启动时加上
+`--rgb-images`。先运行预检，确认显示 `Image input: rgb` 和正确的资料目录。
+
+```powershell
+.\Start-OmniMind.cmd --rgb-images --check
+.\Start-OmniMind.cmd --rgb-images
+```
+
+也可以在原有 PowerShell 命令上加 `-RgbImages`。以下两条命令只做预检。
+
+```powershell
+.\scripts\start-local.ps1 -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -Ocr -RgbImages -CheckOnly
+.\Start-OmniMind.cmd --audio --index-pages --rgb-images --check
+```
+
+导入图片文件和用图片文件提问时，Gemma 接收去除元数据、校正方向并处理透明度的
+RGB 像素，最长边不超过 1,280 像素。预览和 OCR 继续使用 JPEG。
+**切换输入方式不会自动更新旧图片。** 要让已有图片使用新方式，请在同一集合中
+按原来源逐张重新导入，生成新版本。旧引用仍指向原版本。
+启动器会清除继承的 `OMNIMIND_IMAGE_INPUT`。省略开关即恢复 JPEG。
+轻量配置不支持此开关，缺少 Gemma 时会退出。
+
+With local Gemma, pass `--rgb-images` to the shortcut or append `-RgbImages`
+to the existing PowerShell command. Combine it with `--audio` or `--index-pages`
+when those features are configured. Preflight with `--check` or `-CheckOnly`
+to verify the library and input mode. The lightweight profile rejects this option.
+
+For image imports and queries by image file, Gemma receives RGB pixels without
+another JPEG encode. Processing strips metadata, corrects orientation, handles
+transparency and caps the longest side at 1,280 pixels. Previews and OCR
+continue to use JPEG. The launcher clears inherited image settings and sets
+`OMNIMIND_IMAGE_INPUT=rgb` only in the opted-in child process. Omit the flag
+to return to JPEG.
+
+Changing modes leaves the library untouched. To update existing images, reimport
+each one under the same source in the same collection. Each updated image gets
+a new version. Earlier citations still refer to the original version.
+
 ## 可选 PDF 页面索引 · Optional PDF page index
 
 已有 PDF 可直接按页检索。若还想独立比较整页图像和正文，可在启动服务前补齐[页面索引](pages.md#中文说明)。
@@ -230,6 +270,7 @@ Paths with spaces are supported. For example:
 | `-Environment` | Existing environment directory with `Scripts\python.exe` or `python.exe`. Defaults to the checkout's `.venv`. |
 | `-Encoder` | `local` by default. Providing `-GemmaPath` selects `gemma+signal` automatically. Conflicting arguments are rejected. |
 | `-GemmaPath` | Local EmbeddingGemma 2 snapshot containing `model.safetensors`, processor, tokenizer and configuration files. |
+| `-RgbImages` | Use RGB input for image files in the local Gemma profile. Defaults to JPEG. Reimport existing images to apply the change. |
 | `-Device` | Gemma device. Defaults to `cpu`. Use `cuda` or `cuda:N` with compatible hardware and PyTorch. |
 | `-WhisperPath` | Local faster-whisper model directory with `model.bin`, `tokenizer.json` and `config.json`. CPU int8 transcription. |
 | `-SpanPath` | Local short-answer reader directory with a pinned tokenizer and INT8 ONNX model. Works with either base encoder and needs no reindexing. |
@@ -265,8 +306,19 @@ The launcher sets model and home options for its own Python process. It does
 not change the caller's environment. For the CLI or [MCP server](mcp.md),
 use the absolute data path printed at startup as `OMNIMIND_HOME`. Set
 `OMNIMIND_ENCODER` to `local` or `gemma+signal`. For the latter, also provide
-the same `OMNIMIND_GEMMA_PATH` and `OMNIMIND_GEMMA_DEVICE`. Each process
-performing model inference can require a separate copy of the weights.
+the same `OMNIMIND_GEMMA_PATH` and `OMNIMIND_GEMMA_DEVICE`. Match the enrichment
+settings too. If using `--rgb-images`, set `OMNIMIND_IMAGE_INPUT=rgb` for
+every CLI and embedded MCP process that opens this library. Each process
+performing model inference can require a separate copy of the weights. When using
+the HTTP bridge or LampOS, configure the service only. In MCP, choose
+`kind=auto` for a search from a stored embedding. Choosing `kind=image` sends
+the stored JPEG preview through image search.
+
+共用同一资料目录的命令行和内嵌 MCP 进程，需要保持编码器、富化和图片输入配置一致。
+启动器使用 `--rgb-images` 时，这些进程也应设置 `OMNIMIND_IMAGE_INPUT=rgb`。
+远程 MCP 桥和 LampOS 共用服务时，统一设置服务端即可。用已有证据搜相似资料时，
+MCP 的 `kind=auto` 复用原向量，`kind=image` 则使用已保存的 JPEG 预览。
+在工作台设置中可以查看当前输入方式和有权限的所有集合中两种输入方式的图片文件数。
 
 The launcher preserves `OMNIMIND_ACCESS_FILE`, `OMNIMIND_TENANT` and
 `OMNIMIND_MAX_UPLOAD_MB` if configured. It uses `OMNIMIND_TOKEN` only for

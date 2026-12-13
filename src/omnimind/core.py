@@ -9,6 +9,7 @@ import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import islice, zip_longest
 from pathlib import Path
@@ -24,6 +25,8 @@ from .enrich import Enricher
 from .storage import Catalog, document_view, scope
 from .types import Principal, Segment
 
+_RGB_SUFFIX = "/photo-rgb-v1"
+
 
 def _batches(items: Iterator[Segment], size: int = 8):
     while batch := list(islice(items, size)):
@@ -34,6 +37,15 @@ class KnowledgeBase(Catalog):
     def __init__(self, root: Path, *, encoder=None, enricher=None):
         super().__init__(root)
         self.encoder = encoder if encoder is not None else Encoder()
+        image_input = os.getenv("OMNIMIND_IMAGE_INPUT", "jpeg")
+        if image_input not in {"jpeg", "rgb"}:
+            raise ValueError("OMNIMIND_IMAGE_INPUT must be jpeg or rgb")
+        self._rgb_images = image_input == "rgb"
+        self._photo_inputs = self.encoder.name.startswith(
+            ("gemma2:768:v1:", "joint-v1:gemma2:768:v1:")
+        )
+        if self._rgb_images and not self._photo_inputs:
+            raise ValueError("OMNIMIND_IMAGE_INPUT=rgb requires local EmbeddingGemma 2")
         self.enricher = enricher if enricher is not None else Enricher()
         self._model = threading.RLock()
         self.sound = SoundIndex()
@@ -57,18 +69,53 @@ class KnowledgeBase(Catalog):
         with self._model:
             return self.encoder.encode(inputs)
 
+    def photo_status(self, who: Principal) -> dict | None:
+        """Count current standalone image files in the caller's authorized collections."""
+        if not self._photo_inputs:
+            return None
+        where, params = scope(who)
+        with self.connection() as db:
+            total, rgb = db.execute(
+                f"""SELECT COUNT(*), COUNT(*) FILTER (WHERE d.extractor GLOB ?)
+                    FROM documents d WHERE {where} AND d.modality='image'""",
+                ["*" + _RGB_SUFFIX, *params],
+            ).fetchone()
+        return {"mode": "rgb" if self._rgb_images else "jpeg", "rgb": rgb, "jpeg": total - rgb}
+
+    def _extract(self, path):
+        if self._rgb_images:
+            return media.extract(path, rgb_images=True)
+        return media.extract(path)
+
+    def _encode_media(self, batch: list[Segment], *, query: bool = False):
+        """Keep lossless pixels out of enrichment, previews and stored metadata."""
+        lossless = any(seg.encoder_image is not None for seg in batch)
+        clean = [replace(seg, encoder_image=None) for seg in batch] if lossless else batch
+        with self._model:
+            if not query or os.getenv("OMNIMIND_ENRICH_QUERIES") == "1":
+                clean = self.enricher.enrich(clean)
+            if query:
+                for segment in clean:
+                    segment.meta["is_query"] = True
+            inputs = clean
+            if lossless:
+                inputs = [
+                    replace(seg, image=raw.encoder_image) if raw.encoder_image is not None else seg
+                    for seg, raw in zip(clean, batch, strict=True)
+                ]
+            return clean, self.encode(inputs)
+
     def _stage(self, db, path, title, tags):
         # Temp tables spill to disk and don't hold the catalog's write lock during inference.
         db.execute("""CREATE TEMP TABLE batch(
           pos INTEGER PRIMARY KEY, id TEXT, modality TEXT, text TEXT, start REAL, end REAL,
           page INTEGER,meta TEXT,image BLOB,vec BLOB,terms TEXT,links TEXT,sound BLOB)""")
         count = 0
-        with closing(media.extract(path)) as source:
+        with closing(self._extract(path)) as source:
             for batch in _batches(source):
                 with self._model:
                     sounds = self.sound.encode(batch)
-                    enhanced = self.enricher.enrich(batch)
-                    vectors = self.encode(enhanced)
+                    enhanced, vectors = self._encode_media(batch)
                 for segment, vector, sound in zip(enhanced, vectors, sounds, strict=True):
                     db.execute(
                         "INSERT INTO batch VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -111,6 +158,9 @@ class KnowledgeBase(Catalog):
         scope(who, collection)
         path = Path(path)
         kind = media.modality_for(path)
+        extractor = self._extractor
+        if self._rgb_images and kind == "image":
+            extractor += _RGB_SUFFIX
         title = (title or path.name).strip()
         source = (source or path.name).strip()
         if any(not v or len(v) > 512 or "\x00" in v for v in (title, source)):
@@ -145,7 +195,7 @@ class KnowledgeBase(Catalog):
                     old["title"],
                     old["tags"],
                     old["extractor"],
-                ) == (signature, suffix, title, encoded, self._extractor)
+                ) == (signature, suffix, title, encoded, extractor)
 
             with self.connection() as db:
                 old = db.execute(current, key).fetchone()
@@ -183,7 +233,7 @@ class KnowledgeBase(Catalog):
                             kind,
                             size,
                             count,
-                            self._extractor,
+                            extractor,
                         ),
                     )
                     db.execute(

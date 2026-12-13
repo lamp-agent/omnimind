@@ -16,6 +16,8 @@ class Segment:
     audio: np.ndarray | None = None
     meta: dict = field(default_factory=dict)
     frames: tuple[bytes, ...] = ()
+    # Transient local model input. Evidence and enrichment always use image.
+    encoder_image: bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

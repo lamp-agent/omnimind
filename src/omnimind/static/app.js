@@ -382,6 +382,7 @@ $('modal').addEventListener('cancel', (e) => {
 });
 function connect() {
   const s = state.status;
+  const photo = s?.photo_input;
   const readers = {
     default: t('默认', 'Default'),
     context: t('上下文', 'Context'),
@@ -423,6 +424,15 @@ function connect() {
       fields([
         [t('工作空间', 'Workspace'), s.tenant],
         [t('编码器', 'Encoder'), s.encoder],
+        ...(photo?.mode === 'rgb' || photo?.mode === 'jpeg'
+          ? [
+              [t('图片文件编码输入', 'Image file input'), photo.mode.toUpperCase()],
+              [
+                t('已索引图片文件', 'Indexed image files'),
+                `RGB ${count(photo.rgb)} · JPEG ${count(photo.jpeg)}`,
+              ],
+            ]
+          : []),
         [
           t('问答模式', 'Answer reader'),
           Object.hasOwn(readers, s.answer_reader) ? readers[s.answer_reader] : null,
@@ -453,6 +463,15 @@ function connect() {
         [t('版本', 'Version'), s.version],
         [t('权限', 'Access'), s.write ? t('可读写', 'Editor') : t('只读', 'Reader')],
       ]),
+    );
+  if (photo?.mode === 'rgb' && photo.jpeg > 0)
+    form.append(
+      small(
+        t(
+          '从同一来源重新导入后，原先使用 JPEG 的图片才会改用 RGB。原引用保留。',
+          'Reimport from the same source to switch existing JPEG inputs to RGB. Earlier citations remain valid.',
+        ),
+      ),
     );
   form.append(
     label(t('访问令牌', 'Access token'), token),

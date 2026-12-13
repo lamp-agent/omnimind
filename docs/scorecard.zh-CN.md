@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | [ViDoRe V3 HR 英文页面检索](vidore-reranked.md)，318 问，nDCG@10 | 三路合并并重排段落 **0.6055** | [VisAgentRet](https://github.com/illuin-tech/vidore-benchmark/blob/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/visagentret_evie-4.5b_glm-5.3-flash/vidore_v3_hr.json) 0.7451 | 这组题用于选方法，属于开发结果 |
 | [ViDoRe V3 Finance EN 英文页面检索](vidore-reranked.md#finance-en-cross-domain-test)，309 问，nDCG@10 | 固定同一方法跨领域验证 **0.6414** | [VisAgentRet](https://github.com/illuin-tech/vidore-benchmark/blob/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/visagentret_evie-4.5b_glm-5.3-flash/vidore_v3_finance_en.json) 0.7667 | 共 2,942 页。图文等权 0.5633，三路合并 0.6243 |
-| [XM3600 中文描述找照片](xm3600-zh.md)，7,174 条，nDCG@10 | 原图直检 **0.81326**，[入库回放](xm3600-catalog.md) 0.80846 | [e5-omni-7B](https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/Haon-Chen__e5-omni-7B/ffea4ae1382fc26dc9fc337a89ced3fab58e408b/XM3600T2IRetrieval.json) 0.86535 | 同一批 3,600 张照片。入库测试关闭 OCR，核验每次模型输入后复用已计算的向量 |
+| [XM3600 中文描述找照片](xm3600-zh.md)，7,174 条，nDCG@10 | [入库回放](xm3600-catalog.md)默认 JPEG 为 0.80846，可选 RGB 为 **0.81326**，与原图直检相同 | [e5-omni-7B](https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/Haon-Chen__e5-omni-7B/ffea4ae1382fc26dc9fc337a89ced3fab58e408b/XM3600T2IRetrieval.json) 0.86535 | 同一批 3,600 张照片。入库测试关闭 OCR，核验每次模型输入后复用已计算的向量 |
 
 nDCG@10 会给排名靠前的相关结果更大权重，越高越好。这里对照了相同数据范围上的已发表指标。外部系统由各自作者评测，模型、输入、硬件和时延预算可能不同。我们没有向排行榜提交成绩。文档任务直接使用数据集提供的图像和 Markdown。原始 PDF 解码、OCR、上传速度、中文问答能力需要单独验收。
 

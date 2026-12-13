@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from PIL import Image, UnidentifiedImageError
 
 from ..types import Segment
-from .common import Limits, MediaError, check_size, jpeg
+from .common import Limits, MediaError, check_size, jpeg, preview, raster, rgb_bytes
 from .text import chunks
 
 # PDFium is process-global and not thread safe, even between independent pages.
@@ -20,7 +20,7 @@ _PDF_LOCK = Lock()
 _RASTERS = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF")
 
 
-def read_image(path: Path, limits: Limits) -> Iterator[Segment]:
+def read_image(path: Path, limits: Limits, *, rgb_images: bool = False) -> Iterator[Segment]:
     with Image.open(path, formats=_RASTERS) as image:
         check_size(*image.size, limits)
         pages = getattr(image, "n_frames", 1) if image.format == "TIFF" else 1
@@ -29,10 +29,12 @@ def read_image(path: Path, limits: Limits) -> Iterator[Segment]:
         for i in range(pages):
             image.seek(i)
             meta = {"width": image.width, "height": image.height, "format": image.format}
+            pixels = raster(image.copy() if pages > 1 else image, limits)
             yield Segment(
                 modality="image",
                 page=i + 1 if pages > 1 else None,
-                image=jpeg(image.copy() if pages > 1 else image, limits),
+                image=preview(pixels),
+                encoder_image=rgb_bytes(pixels) if rgb_images else None,
                 meta=meta,
             )
 

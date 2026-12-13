@@ -54,7 +54,9 @@ def modality_for(path: Path | str) -> str:
         raise MediaError("Unsupported file extension") from None
 
 
-def extract(path: Path, *, limits: Limits = Limits()) -> Iterator[Segment]:
+def extract(
+    path: Path, *, limits: Limits = Limits(), rgb_images: bool = False
+) -> Iterator[Segment]:
     """Yield bounded evidence segments, preserving source offsets and media timing."""
     path = Path(path)
     modality = modality_for(path)
@@ -65,7 +67,12 @@ def extract(path: Path, *, limits: Limits = Limits()) -> Iterator[Segment]:
     reader = _READERS[path.suffix.lower()][1]
     count = chars = 0
     try:
-        with closing(reader(path, limits)) as segments:
+        stream = (
+            read_image(path, limits, rgb_images=True)
+            if modality == "image" and rgb_images
+            else reader(path, limits)
+        )
+        with closing(stream) as segments:
             for segment in segments:
                 count += 1
                 chars += len(segment.text)

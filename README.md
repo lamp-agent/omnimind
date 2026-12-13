@@ -34,6 +34,8 @@ Open [the workspace](http://127.0.0.1:8765/) and try a photo or a short recordin
 
 The default library is `.omnimind` under the current working directory. Set `OMNIMIND_HOME` to an absolute path to share an index across the CLI, HTTP server and MCP clients. Choose one encoder per index. Use a fresh directory when changing encoders.
 
+When using [local Gemma](docs/gemma.md#photo-input), pass `--rgb-images` to the [Windows launcher](docs/local.md) or set `OMNIMIND_IMAGE_INPUT=rgb` for the server. New photo imports and file queries bypass an extra JPEG encode. Existing images keep their embeddings until reimported. Check the counts in Settings.
+
 ## What happens to a file?
 
 1. [Extract](docs/media.md) bounded passages, pages, shots and synchronized waveforms. Optional [OCR, transcription and captions](docs/enrich.md) add a searchable text path.
@@ -76,7 +78,7 @@ This is a single-node research system. Raw originals and derived data live on di
 | [ESC-50 descriptions](docs/audio-evaluation.md), 50 English and 50 Chinese scenes | Gemma 33/100, CLAP with translation 93/100, fusion **94/100** (49 English and 45 Chinese). Fusion nDCG@10 was 0.9210. | New prompts on the same gallery. Original English class prompts improved from 17/50 to 46/50. The one extra scene hit over translated CLAP is inconclusive. |
 | [FSD50K uploader descriptions](docs/audio-captions.md), 256 queries for 256 individual recordings | Gemma 25, CLAP 113 and fusion **118** first-place hits. CLAP and fusion both found 233 targets in the first ten. | We corrected a silent-window ranking error after seeing these data. CLAP training includes this dataset family. This is a derived retrieval task. |
 | [Sound order](docs/audio-sequence.md), 100 bilingual searches with reversed distractors | CLAP with translation ranked the right file first 99 times. **88/100** also covered at least half of each intended event with its corresponding evidence window. | Controlled compositions of ESC-50 sounds with 11 seconds of silence between them. |
-| [XM3600 Chinese](docs/xm3600-zh.md), 7,174 descriptions and 3,600 photos | Original photo nDCG@10 **0.81326**. [Catalog replay](docs/xm3600-catalog.md) **0.80846**. | Default image ingestion re-encodes the JPEG. The replay used verified vectors and no OCR. Published e5-omni-7B reached 0.86535. |
+| [XM3600 Chinese](docs/xm3600-zh.md), 7,174 descriptions and 3,600 photos | [Catalog replay](docs/xm3600-catalog.md) nDCG@10 rose from 0.80846 with JPEG to **0.81326** with RGB, matching original image retrieval to five decimals. | Default image ingestion re-encodes the JPEG. The replay used verified vectors and no OCR. Published e5-omni-7B reached 0.86535. |
 | [Flickr8k](docs/vision.md), 1,000 test photos and 5,000 captions | Gemma R@1 **81.76%** text to image, **89.90%** image to text | CLIP ViT-B/32 scored 55.24% and 71.40%. Both models passed database replay on all 6,000 top-10 lists with the same per-model batch vectors. |
 | [PE-Video](docs/video.md), 32 human-reviewed captions | Gemma found **31/32** videos first and all 32 within five results | Small fixed prefix of silent clips, without timing labels. |
 | [Comparing two selected images](docs/compare-images.md), synthetic size probes | A local model using explicit choices cited both images 24/24 times and picked the correct label **12/24** times | Only 3/12 pairs were correct in both orders. Checks comparison and formatting on supplied evidence. |

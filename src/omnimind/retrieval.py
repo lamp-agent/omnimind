@@ -12,7 +12,7 @@ from contextlib import closing, nullcontext
 
 import numpy as np
 
-from . import lexical, media
+from . import lexical
 from .storage import FIELDS, JOIN, hit_view, scope
 from .types import Segment
 
@@ -140,16 +140,12 @@ class Retriever:
     def _queries(self, db, who, query, file, evidence_id, as_of):
         rows = []
         if file is not None:
-            with closing(media.extract(file)) as stream:
+            with closing(self.kb._extract(file)) as stream:
                 sample = _sample_windows(stream)
             for start in range(0, len(sample), 8):
                 batch = sample[start : start + 8]
-                if os.getenv("OMNIMIND_ENRICH_QUERIES") == "1":
-                    with self.kb._model:
-                        batch = self.kb.enricher.enrich(batch)
-                for segment in batch:
-                    segment.meta["is_query"] = True
-                rows.append(self.kb.encode(batch))
+                _, vectors = self.kb._encode_media(batch, query=True)
+                rows.append(vectors)
         elif evidence_id:
             filt, params = scope(who, as_of=as_of)
             row = db.execute(

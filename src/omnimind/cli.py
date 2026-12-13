@@ -49,6 +49,7 @@ def status():
             tenant=who.tenant,
             encoder=kb.encoder.name,
             enrichment=kb.enricher.name,
+            photo_input=kb.photo_status(who),
             answer_reader=reader_mode(),
             sound_index=kb.sound.status(kb, who),
             totals=kb.stats(who),

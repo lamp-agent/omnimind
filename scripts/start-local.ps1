@@ -7,6 +7,8 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .EXAMPLE
 .\scripts\start-local.ps1 -IndexPages -CheckOnly
 .EXAMPLE
+.\scripts\start-local.ps1 -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -RgbImages -CheckOnly
+.EXAMPLE
 .\scripts\start-local.ps1 -Environment 'D:\envs\knowledge' -GemmaPath 'D:\models\embeddinggemma-2' -Device cuda -Ocr
 .EXAMPLE
 .\scripts\start-local.ps1 -Environment .venv-neural -GemmaPath models\embeddinggemma-2 -ClapPath models\clap-htsat-unfused -TranslationPath models\opus-mt-zh-en -CheckOnly
@@ -34,7 +36,8 @@ param(
     [switch] $OpenBrowser,
     [ValidateNotNullOrEmpty()]
     [string] $SpanPath,
-    [switch] $IndexPages
+    [switch] $IndexPages,
+    [switch] $RgbImages
 )
 
 Set-StrictMode -Version Latest
@@ -71,6 +74,7 @@ if ($Encoder -eq 'gemma+signal') {
     $gemma = Resolve-OmniMindDirectory $GemmaPath 'Gemma'
     $profile = '.omnimind-gemma-signal'
 } else {
+    if ($RgbImages) { throw 'Pass -GemmaPath with -RgbImages and use the gemma+signal encoder.' }
     if ($GemmaPath -or $Device -ne 'cpu') {
         throw 'The local encoder uses CPU. Omit -Encoder local when passing -GemmaPath.'
     }
@@ -86,6 +90,7 @@ $translation = if ($TranslationPath) { Resolve-OmniMindDirectory $TranslationPat
 $span = if ($SpanPath) { Resolve-OmniMindDirectory $SpanPath 'Span reader' } else { '-' }
 $fill = if ($IndexAudio -and -not $CheckOnly) { 'yes' } else { 'no' }
 $pages = if ($IndexPages) { 'yes' } else { 'no' }
+$images = if ($RgbImages) { 'rgb' } else { 'jpeg' }
 $ocrMode = if ($OcrFrames) { 'frames' } elseif ($Ocr) { '1' } else { '0' }
 $action = if ($CheckOnly) { 'check' } elseif ($OpenBrowser) { 'open' } else { 'serve' }
 if (-not $DataDirectory) { $DataDirectory = Join-Path $root $profile }
@@ -95,7 +100,7 @@ if (Test-Path -LiteralPath $data -PathType Leaf) { throw 'DataDirectory must be 
 # Only the child gets these settings. Pass values as arguments, never as executable text.
 $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerInvariant(),
     $gemma, $Device.ToLowerInvariant(), $whisper, $ocrMode, $Port, $action,
-    $clap, $translation, $fill, $span, $pages)
+    $clap, $translation, $fill, $span, $pages, $images)
 @'
 import os
 import socket
@@ -107,7 +112,7 @@ from pathlib import Path
 if sys.version_info < (3, 11):
     sys.exit("OmniMind needs Python 3.11 or later.")
 (source, data, encoder, gemma, device, whisper, ocr, port, action,
- clap, translation, fill, span, pages) = sys.argv[1:]
+ clap, translation, fill, span, pages, images) = sys.argv[1:]
 sys.path.insert(0, source)
 token = os.environ.pop("OMNIMIND_TOKEN", None)
 keep = {"OMNIMIND_ACCESS_FILE", "OMNIMIND_TENANT", "OMNIMIND_MAX_UPLOAD_MB"}
@@ -118,6 +123,8 @@ os.environ.update(OMNIMIND_HOME=data, OMNIMIND_ENCODER=encoder, OMNIMIND_OCR=ocr
                   OMNIMIND_GEMMA_DEVICE=device, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
 if gemma != "-":
     os.environ["OMNIMIND_GEMMA_PATH"] = gemma
+    if images == "rgb":
+        os.environ["OMNIMIND_IMAGE_INPUT"] = "rgb"
 if whisper != "-":
     os.environ["OMNIMIND_ASR_MODEL"] = whisper
 if clap != "-":
@@ -222,6 +229,10 @@ try:
         from rapidocr_onnxruntime import RapidOCR
 
     print(f"OmniMind | {model.name} | enrichment={enrichment.name}\nData: {data}", flush=True)
+    if gemma != "-":
+        print(f"Image input: {images}", flush=True)
+        if images == "rgb":
+            print("Reimport existing images under the same source to use RGB. Old citations remain valid.", flush=True)
     if clap != "-":
         import librosa
         import safetensors
