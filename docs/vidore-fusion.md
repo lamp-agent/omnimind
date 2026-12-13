@@ -20,6 +20,22 @@ The combined method gained 0.05333 nDCG@10 compared with the equal mean of image
 
 The document bonus uses additional source metadata. Use the three-way RRF row for a comparison without those extra inputs. Neither run was submitted to a leaderboard. The experiment breaks equal cosine scores by numeric page ID and takes the first 100 entries. The catalog uses insertion order for ties and skips image–text means at or below 0.00001. All 31,800 top-100 image–text scores for HR exceeded 0.5752, so the cutoff had no effect. The product also uses its configured passage encoder and tokenizer, which can differ from the two benchmark components.
 
+## Transfer to Finance EN
+
+We kept the method selected on HR and used all 309 English questions and 2,942 pages of [Finance EN](vidore.md). Six documents supply the pages. We recorded both sets of fused rankings, with and without [passage reranking](vidore-reranked.md), before the scoring commands read any relevance judgments. The [Finance report](../benchmarks/results/vidore-fusion-finance-en.json) covers 1,461 positive query–page pairs in the English split through the original scorer. The [text evaluation](vidore-lexical.md) includes the pair counts.
+
+| Method | nDCG@10 | Recall@10 | P@1 |
+| --- | ---: | ---: | ---: |
+| Hybrid passages | 0.485608 | 0.542690 | 0.508091 |
+| Whole-page BM25 | 0.528360 | 0.582326 | 0.530744 |
+| Equal image and text mean | 0.563349 | 0.620261 | 0.556634 |
+| RRF of all three signals | 0.608212 | 0.657610 | 0.611650 |
+| RRF plus document support | **0.624345** | **0.679844** | **0.631068** |
+
+With document support, the gain over the equal image and text mean was **+0.06100** nDCG@10. The paired interval was [+0.03514, +0.08853], using 299 groups, 5,000 draws and the same seed as on HR. This method won on 151 questions, lost on 96 and tied on 62. Omitting the source metadata reduced the score to 0.608212. Each of the five rankings was cross-checked against TREC. The maximum per-query metric discrepancy was below 4 × 10⁻¹⁶. The resampling procedure groups matching judgments. It cannot capture every dependency within the six underlying documents.
+
+For a repeat, replace `hr` with `finance_en` in the paths below, keeping all retrieval settings fixed. Since judgments have now been used for scoring, any further changes based on these results require another independent domain for evaluation.
+
 ## Ranking rule
 
 1. Keep up to 100 distinct pages from each signal, in this order. Use the highest-scoring [hybrid passage](vidore-lexical.md) on each page, then whole-page BM25, then the [equal mean](vidore-gemma.md) of two EmbeddingGemma 2 cosine scores. For the third list only, a missing text vector contributes zero.
@@ -38,6 +54,6 @@ python -m benchmarks.vidore_fusion rank work/vidore/hr work/fusion-hr --lexical 
 python -m benchmarks.vidore_fusion score work/vidore/hr work/fusion-hr --verify-trec
 ~~~
 
-The optional TREC cross-check uses `pytrec-eval-terrier==0.5.11`. The rank command validates the upstream prediction checksums and population and writes a private ordered list before opening any judgments. The score command checks the frozen file and reports aggregates. The comparison target for the reserved Finance EN experiment is the same equal image and text mean. We fixed the signals, source weight, rank constant, candidate depth, language and primary metric before evaluating that domain.
+The optional TREC cross-check uses `pytrec-eval-terrier==0.5.11`. The rank command validates the upstream prediction checksums and population and writes a private ordered list before opening any judgments. The score command checks the frozen file and reports aggregates. The comparison target for the Finance EN experiment was the same equal image and text mean. We fixed the signals, source weight, rank constant, candidate depth, language and primary metric before evaluating that domain.
 
 Keep individual rankings, page images, derived text, model artifacts and matrices outside the public repository. See [data terms and published comparisons](vidore.md#published-pipeline-comparisons).

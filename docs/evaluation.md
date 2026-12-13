@@ -11,6 +11,7 @@ These are system tests and local measurements. A high score on a generated fixtu
 - [Text descriptions of sounds](audio-evaluation.md) compare a general encoder, a dedicated sound encoder, local translation and fusion on 1,600 ESC-50 recordings.
 - [FSD50K uploader descriptions](audio-captions.md) measure retrieval of individual recordings and include the effect of a silent-window correction.
 - [Sound order](audio-sequence.md) checks both returned windows against known event intervals in recordings assembled from pairs of real sounds.
+- [XM3600 Chinese](xm3600-zh.md) measures text-to-photo retrieval. [Catalog replay](xm3600-catalog.md) separates image processing from ranking. The [Chinese scorecard](scorecard.zh-CN.md) explains the scope of each test.
 - [Flickr8k](vision.md) covers image-to-text and text-to-image retrieval. [PE-Video](video.md) checks silent clip retrieval.
 - [MOSAIC](mosaic.md) separates session recall, support for citations and refusal behavior on multi-session questions.
 

@@ -11,7 +11,7 @@ This evaluation measures whether a system retrieves the pages supporting a quest
 
 Both repositories provide a `test` split. Neither supplies a separate training or validation split. The [official pipeline submission protocol](https://github.com/illuin-tech/vidore-benchmark/tree/de1d88c14c31d9e0d761b7099fe6eb4f876f8912#how-to-submit-your-results) evaluates all English questions. Every query format is included. The other translations are French, German, Italian, Portuguese and Spanish. These corpora have no Chinese test questions. Translations share information and should not be used as independent development examples for the same questions.
 
-For our two-domain experiment, use HR for method development and reserve Finance EN for cross-domain evaluation. Freeze the retrieval code, model revision, preprocessing, candidate count, tie order and fusion weights before checking Finance results. Keep every attempted ranking locally. Any changes informed by a domain's results must be reported as development on that domain. The two domains cannot establish a benchmark-wide ranking.
+We used HR for method development and Finance EN for cross-domain evaluation. See [three-way fusion](vidore-fusion.md#transfer-to-finance-en) and [page reranking](vidore-reranked.md#finance-en-cross-domain-test) for the completed runs. Freeze the retrieval code, model revision, preprocessing, candidate count, tie order and fusion weights before checking Finance results. Keep every attempted ranking locally. Any changes informed by a domain's results must be reported as development on that domain. The two domains cannot establish a benchmark-wide ranking.
 
 Our development results cover [passage and full-page text retrieval](vidore-lexical.md), [single-page embeddings](vidore-gemma.md) and [rank fusion](vidore-fusion.md). The document-aware method additionally uses page membership in the source file. Its input differs from a page-only submission.
 
@@ -80,6 +80,8 @@ The [upstream results snapshot](https://github.com/illuin-tech/vidore-benchmark/
 | [Nemotron Embed and Rerank VL 1B v2, image and text](https://github.com/illuin-tech/vidore-benchmark/tree/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/nvidia_llama-nemotron-embed-rerank-vl-1b-v2_mod_image_text) | 0.657347 | 0.718018 |
 | [Nemotron ColEmbed VL 8B v2](https://github.com/illuin-tech/vidore-benchmark/tree/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/nvidia_nemotron-colembed-vl-8b-v2) | 0.684051 | 0.699433 |
 | [VisAgentRet with EVIE 4.5B and GLM-5.3 Flash](https://github.com/illuin-tech/vidore-benchmark/tree/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/visagentret_evie-4.5b_glm-5.3-flash) | 0.745131 | 0.766693 |
+
+The [three-signal method with document membership and passage reranking](vidore-reranked.md) scored 0.6055 on HR and 0.6414 on Finance EN. HR informed method selection. Finance EN used that fixed recipe. These local measurements omit the upstream timing protocol and are not official submissions.
 
 ## Attribution and data handling
 

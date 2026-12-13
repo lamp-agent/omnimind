@@ -1,0 +1,86 @@
+{
+  "protocol": {
+    "task": "XM3600T2IRetrieval",
+    "mteb_protocol": "2.13.1",
+    "dataset": "mteb/xm3600",
+    "revision": "536cd45bbfe53de9b08c0483bb4a76a4bd3673fa",
+    "subset": "zh",
+    "split": "test",
+    "direction": "text-to-image",
+    "shard_sha256": "9fee09b4ff70857c861bdd32b07ad2e888d6619468df2437590f47e6da65fb5d",
+    "images_sha256": "94bc5965f14029fcc73a95bd011bdbccc73449477de5f0a03f5e0282e10bf77e",
+    "queries_and_qrels_sha256": "9aeebafed1e740438ee4f8aebf64a3ec7b3917df32359823647e9eb2672a6ede",
+    "images": 3600,
+    "queries": 7174,
+    "unique_trimmed_queries": 7165
+  },
+  "rule": {
+    "primary": "query_half",
+    "baseline": "cosine",
+    "metric": "ndcg_at_10",
+    "diagnostics": [
+      "query_quarter",
+      "both_half"
+    ],
+    "bootstrap_draws": 5000,
+    "bootstrap_unit": "target photograph",
+    "seed": 20261213
+  },
+  "rankings": {
+    "cosine": {
+      "top10_sha256": "d53e5d8b448d6bfbdf80b095072807578ed2742018db7eb5bd5a98847243364b",
+      "boundary_ties": 0
+    },
+    "query_half": {
+      "top10_sha256": "da2dbef0d6f6bcb10f8564f8166c2ef1fcf3531ceac0fa5bed88b147234f80c3",
+      "boundary_ties": 0
+    },
+    "query_quarter": {
+      "top10_sha256": "f8fddc57b5ba2a9ec8b57ef24f0be17eb75b48a6031801cb4ddba2db62e53b94",
+      "boundary_ties": 1
+    },
+    "both_half": {
+      "top10_sha256": "7e6c743e14a59d774a608d53591bebb483e05051db79b45e8f7d9906d801d23a",
+      "boundary_ties": 0
+    }
+  },
+  "baseline_sha256": "e97a543133ca82bbc344a335704b9ab9b9b9d3258098dc3bb5a9a8db19ab6459",
+  "script_sha256": "c6289b726fa02a10711421132a4d83b8e7dae699ee6a06cf2900e0455b0cbcea",
+  "metrics": {
+    "cosine": {
+      "ndcg_at_10": 0.81326,
+      "recall_at_1": 0.69222,
+      "recall_at_5": 0.88528,
+      "recall_at_10": 0.9317
+    },
+    "query_half": {
+      "ndcg_at_10": 0.80719,
+      "recall_at_1": 0.68093,
+      "recall_at_5": 0.8818,
+      "recall_at_10": 0.93253
+    },
+    "query_quarter": {
+      "ndcg_at_10": 0.81622,
+      "recall_at_1": 0.6925,
+      "recall_at_5": 0.8903,
+      "recall_at_10": 0.93783
+    },
+    "both_half": {
+      "ndcg_at_10": 0.81629,
+      "recall_at_1": 0.69306,
+      "recall_at_5": 0.88918,
+      "recall_at_10": 0.93755
+    }
+  },
+  "primary_minus_cosine": {
+    "improved": 647,
+    "regressed": 843,
+    "tied": 5684,
+    "clusters": 3600,
+    "mean": -0.0060709039545135445,
+    "ci95": [
+      -0.0094797971377024,
+      -0.002539885162909807
+    ]
+  }
+}
