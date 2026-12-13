@@ -19,7 +19,8 @@ from mcp import types
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from . import __version__
 from .config import Access, home
@@ -57,9 +58,32 @@ class _Filter(_Args):
 
 class _Search(_Filter):
     query: str = Field(min_length=1, max_length=2048)
+    limit: int = Field(5, ge=1, le=20, description="At most 10, or 20 with attachment_limit.")
     group_by: Literal["evidence", "document"] = Field(
         "evidence", description="Use document to return at most one citable hit per document."
     )
+    attachment_limit: Annotated[int, Field(ge=1, le=10)] | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None,
+        description=(
+            "Also find explicitly linked media anywhere in the matched documents. "
+            "Use only with query, collection, limit and optional group_by=document. "
+            "Verify binding.text_id and binding.media_id. The seed may be a different passage."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def check_search_mode(self):
+        if "attachment_limit" not in self.model_fields_set:
+            if self.limit > 10:
+                raise ValueError("Expected at most 10 ordinary search results")
+        elif (
+            self.attachment_limit is None
+            or not self.query.strip()
+            or "modalities" in self.model_fields_set
+            or ("group_by" in self.model_fields_set and self.group_by != "document")
+        ):
+            raise ValueError("Expected a text query grouped by document")
+        return self
 
 
 class _Sequence(_Args):
@@ -271,14 +295,25 @@ def _results(hits: list[dict]) -> dict:
     return {"hits": [dict(_citation(hit), score=hit["score"]) for hit in hits]}
 
 
-def _related_citation(hit: dict) -> dict:
+def _related_citation(hit: dict, *, include_anchor: bool = False) -> dict:
     scores = hit.get("scores", {})
-    citation = dict(_citation(hit), links=scores.get("links", [])[:8])
+    citation = dict(
+        _citation(hit, 256 if include_anchor else 500), links=scores.get("links", [])[:8]
+    )
     binding = scores.get("binding")
     # Keep character offsets separate from the media citation's timestamps.
     fields = ("text_id", "media_id", "start", "end")
     if isinstance(binding, dict) and all(key in binding for key in fields):
         citation["binding"] = {key: binding[key] for key in fields}
+    if include_anchor:
+        quote = scores["anchor_text"]
+        citation.update(
+            seed_id=scores["seed_id"],
+            anchor_pos=scores["anchor_pos"],
+            anchor_page=scores["anchor_page"],
+            anchor_text=quote[:256],
+            anchor_truncated=len(quote) > 256,
+        )
     return citation
 
 
@@ -338,6 +373,21 @@ def _invoke(kb: KnowledgeBase, who: Principal, args: _Args) -> tuple[list, dict]
                 hits = [hit for hit in hits if hit["id"] != args.evidence_id]
                 return [], _results(hits[: args.limit])
         assert isinstance(args, _Search)
+        if args.attachment_limit is not None:
+            found = kb.search_with_attachments(
+                who,
+                args.query,
+                collection=args.collection,
+                limit=args.limit,
+                attachment_limit=args.attachment_limit,
+            )
+            return [], {
+                **_results(found["hits"][: args.limit]),
+                "attachments": [
+                    _related_citation(row, include_anchor=True)
+                    for row in found["attachments"][: args.attachment_limit]
+                ],
+            }
         if args.group_by != "evidence":
             filters["group_by"] = args.group_by
         return [], _results(kb.search(who, args.query, **filters))

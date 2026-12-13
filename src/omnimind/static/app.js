@@ -163,9 +163,16 @@ async function api(path, options = {}, raw = false) {
   }
   const res = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
   if (!res.ok) {
-    if (reviewItems.size && (res.status === 401 || res.status === 403)) {
-      clearReview();
-      notify(t('授权已变化，已清空所选证据。', 'Access changed. Selection cleared.'));
+    if (!options.signal?.aborted && (res.status === 401 || res.status === 403)) {
+      if (lastResults?.withAttachments) {
+        clearReview();
+        $('drawer').close();
+        resetSearch();
+        notify(t('授权已变化，请重新检索。', 'Access changed. Please search again.'));
+      } else if (reviewItems.size) {
+        clearReview();
+        notify(t('授权已变化，已清空所选证据。', 'Access changed. Selection cleared.'));
+      }
     }
     const body = await res.json().catch(() => ({}));
     const detail = typeof body.detail === 'string' ? body.detail : '';
@@ -866,6 +873,7 @@ function resetSearch() {
 }
 const isSequence = () => state.action === 'find' && $('mode').value === 'sequence';
 const isMoments = () => state.action === 'find' && $('mode').value === 'moments';
+const isAttachments = () => state.action === 'find' && $('mode').value === 'attachments';
 function focusQuery() {
   $(isSequence() ? 'firstEvent' : 'query').focus();
 }
@@ -894,18 +902,27 @@ function setMedia(file, related = null) {
   }
   $('media').value = '';
   $('modeControl').hidden = state.action !== 'find';
-  $('mode').options[1].disabled = $('sequence').disabled = $('moments').disabled = attached;
+  for (const mode of ['lexical', 'attachments', 'sequence', 'moments']) $(mode).disabled = attached;
   if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
   const sequence = isSequence();
   const moments = isMoments();
-  $('groupControl').hidden = sequence || moments || state.action !== 'find';
+  const withAttachments = isAttachments();
+  const textOnly = sequence || moments || withAttachments;
+  $('groupControl').hidden = textOnly || state.action !== 'find';
   $('events').disabled = $('events').hidden = !sequence;
   $('query').hidden = sequence;
   $('search').noValidate = sequence || moments;
-  $('attach').hidden = sequence || moments || state.action === 'ask' || (reviewing && !!related);
+  $('attach').hidden = textOnly || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
+  $('attachmentNotice').hidden = !withAttachments;
   $('momentScore').disabled = $('momentNotice').hidden = !moments;
-  if (moments) {
+  if (withAttachments) {
+    $('query').setAttribute('aria-describedby', 'attachmentNotice');
+    $('query').placeholder = t(
+      '输入关键词，查找文档和已关联的图片、音频或视频…',
+      'Search for documents and linked images, audio or video…',
+    );
+  } else if (moments) {
     $('query').setAttribute('aria-describedby', 'momentAdvice');
     $('query').placeholder = t(
       '描述一个场景或连续事件，例如「先看到闪电，然后听到雷声」…',
@@ -948,8 +965,13 @@ for (const action of ['find', 'ask', 'perceive']) {
 $('mode').onchange = () => {
   const wasSequence = !$('events').hidden;
   const wasMoments = !$('momentNotice').hidden;
+  const hadAttachments = !$('attachmentNotice').hidden;
   setMedia(state.media, state.related);
-  if (isSequence() !== wasSequence || isMoments() !== wasMoments) {
+  if (
+    isSequence() !== wasSequence ||
+    isMoments() !== wasMoments ||
+    isAttachments() !== hadAttachments
+  ) {
     if (!restricted()) home();
     focusQuery();
   }
@@ -968,6 +990,11 @@ $('swapEvents').onclick = () => {
 $('attach').onclick = () => $('media').click();
 $('media').onchange = () => setMedia($('media').files[0] || null);
 droppable($('search'), (files) => {
+  if (isAttachments()) {
+    notify(t('文档与附件检索只接受文字。', 'Docs & media accepts text queries only.'));
+    focusQuery();
+    return;
+  }
   if (isMoments()) {
     notify(t('音视频时段检索只接受文字描述。', 'Moments accepts text descriptions only.'));
     focusQuery();
@@ -1020,6 +1047,7 @@ async function submit(filter = '') {
   }
   const sequence = isSequence() ? sequenceQuery() : null;
   const moments = isMoments();
+  const withAttachments = isAttachments();
   const score = $('momentScore');
   const threshold = moments && !score.disabled && score.value !== '' ? score.valueAsNumber : null;
   if (
@@ -1057,9 +1085,9 @@ async function submit(filter = '') {
   const args = {
     query,
     ...collArg(),
-    limit: reviewing ? (related ? 1 : 4) : ask ? 6 : moments ? 5 : 20,
+    limit: reviewing ? (related ? 1 : 4) : ask ? 6 : moments || withAttachments ? 5 : 20,
   };
-  const grouped = !ask && !sequence && !moments && $('groupByDocument').checked;
+  const grouped = !ask && !sequence && !moments && !withAttachments && $('groupByDocument').checked;
   if (grouped) args.group_by = 'document';
   if (threshold !== null) args.min_query_score = threshold;
   output.replaceChildren(
@@ -1080,6 +1108,11 @@ async function submit(filter = '') {
     const req = { method: 'POST', signal: task.signal };
     if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
     else if (moments) result = await api('/api/search/moments', { ...req, json: args });
+    else if (withAttachments)
+      result = await api('/api/search/attachments', {
+        ...req,
+        json: { ...args, attachment_limit: 5 },
+      });
     else if (action === 'ask') result = await api('/api/answer', { ...req, json: args });
     else if (media) {
       const fd = new FormData();
@@ -1102,7 +1135,17 @@ async function submit(filter = '') {
       result = await api(reviewing ? '/api/perceive' : '/api/search', { ...req, json: args });
     }
     if (task.signal.aborted) return;
-    lastResults = { result, ask, filter, reviewing, sequence, moments, grouped, threshold };
+    lastResults = {
+      result,
+      ask,
+      filter,
+      reviewing,
+      sequence,
+      moments,
+      withAttachments,
+      grouped,
+      threshold,
+    };
     renderResults(lastResults, task);
   } catch (err) {
     if (!task.signal.aborted)
@@ -1118,15 +1161,17 @@ async function submit(filter = '') {
   }
 }
 
+function thumbnail(hit, previews) {
+  const img = el('img', { class: 'thumb', alt: '' });
+  img.dataset.id = hit.id;
+  previews.observe(img);
+  return img;
+}
+
 function eventButton(hit, previews, order, prompt, play = false) {
   const title = [order, play ? null : prompt, hit.title, where(hit)].filter(Boolean).join(' · ');
   const button = btn(null, title, null, () => details(hit, true, [], play), 'event-link');
-  if (hit.modality === 'video') {
-    const img = el('img', { class: 'thumb', alt: '' });
-    img.dataset.id = hit.id;
-    button.append(img);
-    previews.observe(img);
-  } else button.append(badge(hit));
+  button.append(hit.modality === 'video' ? thumbnail(hit, previews) : badge(hit));
   button.append(
     div(
       'result-body',
@@ -1525,12 +1570,73 @@ function answerCard(result, reviewing, open) {
     text,
   );
 }
+function documentResult(hit, result, attachments, previews) {
+  const group = el('section', { class: 'document-result', 'aria-label': hit.title }, result);
+  const list = div('attachment-list');
+  for (const item of attachments) {
+    const scores = item.scores;
+    if (scores?.seed_id !== hit.id || item.collection !== hit.collection) continue;
+    const { binding, anchor_text: quote, anchor_pos, anchor_page } = scores;
+    if (!binding?.text_id || binding.media_id !== item.id) continue;
+    const { text_id, start, end } = binding;
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      end <= start ||
+      typeof quote !== 'string' ||
+      Array.from(quote).length !== end - start
+    )
+      continue;
+
+    const play = ['audio', 'video'].includes(item.modality);
+    const open = btn(
+      null,
+      (play ? t('播放附件 ', 'Play attachment ') : t('预览附件 ', 'Preview attachment ')) +
+        reviewLabel(item),
+      null,
+      () => details(item, true, [], play),
+      'related link-row',
+    );
+    open.append(
+      item.modality === 'audio' ? badge(item) : thumbnail(item, previews),
+      div(
+        'file-info',
+        el('b', { class: 'truncate' }, item.title),
+        small([names[typeOf(item)], where(item)].filter(Boolean).join(' · ')),
+      ),
+      icon(play ? 'play' : 'right'),
+    );
+    // A link may point to a different paragraph or page in the same revision.
+    const source = { id: text_id, document_id: hit.document_id, collection: hit.collection };
+    const location = where({ page: anchor_page }) || t('片段 ', 'Segment ') + (anchor_pos + 1);
+    const label = t('回看原文', 'View passage') + ' · ' + location;
+    const link = btn(
+      null,
+      [label, hit.title, quote].join(' · '),
+      'link',
+      () => details(source, true, [{ start, end, quote }]),
+      'attachment-anchor quote-preview',
+    );
+    link.append(el('span', {}, label), el('mark', {}, quote));
+    list.append(div('attachment-item', selectable(item, open, 'pick-result'), link));
+  }
+  const n = list.childElementCount;
+  if (n) {
+    list.prepend(el('h3', {}, n + t(' 个附件', n === 1 ? ' attachment' : ' attachments')));
+    group.append(list);
+  } else {
+    group.append(small(t('本次未返回此文档的附件。', 'No attachments returned for this document.')));
+  }
+  return group;
+}
+
 function renderResults(
-  { result, ask, filter, reviewing, sequence, moments, grouped, threshold },
+  { result, ask, filter, reviewing, sequence, moments, withAttachments, grouped, threshold },
   task,
 ) {
   const output = $('output');
-  const hits = ask ? result.citations : result;
+  const hits = ask ? result.citations : withAttachments ? result.hits : result;
   const ranges = ask ? verifiedRanges(hits, result.supports) : [];
   output.replaceChildren();
   if (ask) output.append(answerCard(result, reviewing, (hit, i) => details(hit, true, ranges[i])));
@@ -1541,8 +1647,11 @@ function renderResults(
       : ask
         ? t('引用来源', 'Sources')
         : t('检索结果', 'Results');
-  const heading = div('list-heading', el('h2', {}, title + ' · ' + hits.length));
-  if (!ask && !sequence && !moments) {
+  const heading = div(
+    'list-heading',
+    el('h2', {}, title + ' · ' + (withAttachments ? fileCount(hits.length) : hits.length)),
+  );
+  if (!ask && !sequence && !moments && !withAttachments) {
     const type = el(
       'select',
       { 'aria-label': t('结果类型', 'Result type'), onchange: (e) => submit(e.target.value) },
@@ -1569,7 +1678,9 @@ function renderResults(
               ? t('没有匹配的时段', 'No matching moments')
               : sequence
                 ? t('没有匹配的片段组合', 'No matching sequences')
-                : t('没有匹配的片段', 'No matching segments'),
+                : withAttachments
+                  ? t('没有匹配的资料', 'No matching files')
+                  : t('没有匹配的片段', 'No matching segments'),
           ),
           small(
             moments
@@ -1587,10 +1698,12 @@ function renderResults(
                     '试试放宽最大间隔，或调整事件描述。',
                     'Try a larger gap or describe the events differently.',
                   )
-                : t(
-                    '试试其他关键词、文件类型或知识库。',
-                    'Try different keywords, a different file type or another collection.',
-                  ),
+                : withAttachments
+                  ? t('试试其他关键词或知识库。', 'Try different keywords or another collection.')
+                  : t(
+                      '试试其他关键词、文件类型或知识库。',
+                      'Try different keywords, a different file type or another collection.',
+                    ),
           ),
         ),
       );
@@ -1618,11 +1731,12 @@ function renderResults(
       output.append(sequenceResult(hit, sequence, previews));
       return;
     }
+    const showSource = grouped || withAttachments;
     const origin =
-      grouped && hit.source && hit.source !== hit.title
+      showSource && hit.source && hit.source !== hit.title
         ? hit.collection + ' · ' + hit.source
         : hit.collection;
-    const description = hit.title + (grouped ? ' · ' + origin : '') + ' ' + where(hit);
+    const description = hit.title + (showSource ? ' · ' + origin : '') + ' ' + where(hit);
     const b = btn(
       null,
       t('查看证据 ', 'View source ') + description,
@@ -1653,14 +1767,14 @@ function renderResults(
       meta.append(small(t('得分 ', 'Score ') + hit.score.toFixed(3)));
     body.append(meta);
     b.append(body);
-    if (['image', 'video', 'pdf'].includes(hit.modality)) {
-      const img = el('img', { class: 'thumb', alt: '' });
-      img.dataset.id = hit.id;
-      b.append(img);
-      previews.observe(img);
-    }
+    if (['image', 'video', 'pdf'].includes(hit.modality)) b.append(thumbnail(hit, previews));
     b.append(icon('right'));
-    output.append(selectable(hit, b, 'pick-result'));
+    const row = selectable(hit, b, 'pick-result');
+    output.append(
+      withAttachments && ['text', 'pdf'].includes(hit.modality)
+        ? documentResult(hit, row, result.attachments, previews)
+        : row,
+    );
   });
 }
 
@@ -1813,6 +1927,7 @@ async function changeLink(doc, text, media, error, range = null) {
     const path = '/api/bindings/' + enc(text.id) + '/' + enc(media.id);
     await api(path, range ? { method: 'PUT', json: range } : { method: 'DELETE' });
     modal.close();
+    if (lastResults?.withAttachments) home();
     details(doc, true, range ? [range] : []);
   } catch (err) {
     error.textContent = errorText(err);
@@ -2051,7 +2166,7 @@ function renderLink(links, doc, item) {
       el('b', { class: 'truncate' }, item.title),
       el('span', { class: 'muted', title: quote }, quote),
     ),
-    where(item) ? small(where(item)) : null,
+    ...(where(item) ? [small(where(item))] : []),
     icon(play ? 'play' : 'right'),
   );
   const row = div('linked', open);
@@ -2266,7 +2381,17 @@ async function details(record, evidence = true, ranges = [], play = false) {
       where(doc) ? el('b', { class: 'where' }, where(doc)) : null,
     ),
   );
-  const highlighted = ranges.length && doc.id === record.id && doc.text === record.text;
+  const highlighted =
+    ranges.length &&
+    doc.id === record.id &&
+    typeof doc.text === 'string' &&
+    (doc.text === record.text ||
+      (record.document_id === doc.document_id &&
+        record.collection === doc.collection &&
+        ranges.every(
+          ({ start, end, quote }) =>
+            typeof quote === 'string' && Array.from(doc.text).slice(start, end).join('') === quote,
+        )));
   if (highlighted) showQuotes(body, doc.text, ranges);
   else if (ranges.length)
     body.append(

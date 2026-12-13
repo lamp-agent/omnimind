@@ -45,6 +45,7 @@ The default library is `.omnimind` under the current working directory. Set `OMN
 - For one description spanning cuts, try `omnimind moments "first red, then blue, then green"`. Each [candidate interval](docs/server.md) links to its contributing segments. Replay the clip to confirm the event. If near misses are costly, [calibrate a minimum full-query score](docs/moment-calibration.md).
 - For a broader set of sources, run `omnimind search "Tide" --group-by document`. This limits each source to one passage. The default keeps individual passages.
 - [Link a sentence to an original image, recording or video segment](docs/bindings.md) from the workspace. The reader can follow that connection in either direction and highlight exact quotations.
+- Choose **Docs & media** or run `omnimind search-attachments "Tide" -n 5 --attachment-limit 5`. This follows [explicit links across the document](docs/bindings.md#find-attachments-across-a-document), keeping both the search hit and the exact passage that introduced the file.
 - [Compare two to six originals](docs/perception.md#compare-specific-originals) with an explicitly configured reviewer. The response must cite every selected item. Only send media that the model service is authorized to receive.
 - Connect Codex, Claude and OpenClaw to one backend via [eight read-only MCP tools](docs/mcp.md). Business agents can call [four LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
 

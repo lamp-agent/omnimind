@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import jwt
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .storage import check_collection
@@ -71,7 +71,22 @@ class _Search(_Strict):
     collection: str | None = Field(None, min_length=1, max_length=80)
     modalities: list[_MODALITY] | None = Field(None, min_length=1, max_length=5)
     group_by: Literal["evidence", "document"] = "evidence"
-    limit: int = Field(5, ge=1, le=10)
+    limit: int = Field(5, ge=1, le=20)
+    attachment_limit: int | None = Field(None, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def check_search_mode(self):
+        if "attachment_limit" not in self.model_fields_set:
+            if self.limit > 10:
+                raise ValueError("Expected at most 10 ordinary search results")
+        elif (
+            self.attachment_limit is None
+            or not self.query.strip()
+            or self.model_fields_set.intersection({"modalities", "evidence_id"})
+            or ("group_by" in self.model_fields_set and self.group_by != "document")
+        ):
+            raise ValueError("Expected a text query grouped by document")
+        return self
 
 
 class _Sequence(_Strict):
@@ -289,7 +304,7 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
     }
 
 
-def _related_reference(hit: dict) -> dict:
+def _related_reference(hit: dict, *, include_anchor: bool = False) -> dict:
     """Keep graph witnesses separate from manually recorded text ranges."""
     scores = hit.get("scores", {})
     citation = _project(hit, 256)
@@ -298,6 +313,15 @@ def _related_reference(hit: dict) -> dict:
     keys = ("text_id", "media_id", "start", "end")
     if isinstance(binding, dict) and all(key in binding for key in keys):
         citation["binding"] = {key: binding[key] for key in keys}
+    if include_anchor:
+        quote = scores["anchor_text"]
+        citation.update(
+            seed_id=scores["seed_id"],
+            anchor_pos=scores["anchor_pos"],
+            anchor_page=scores["anchor_page"],
+            anchor_text=quote[:256],
+            anchor_truncated=len(quote) > 256,
+        )
     return citation
 
 
@@ -317,7 +341,23 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 raise ValueError
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
-            args = q.model_dump()
+            if q.attachment_limit is not None:
+                found = await run_in_threadpool(
+                    kb.search_with_attachments,
+                    who,
+                    q.query,
+                    collection=q.collection,
+                    limit=q.limit,
+                    attachment_limit=q.attachment_limit,
+                )
+                return {
+                    "hits": [_project(row, 450) for row in found["hits"][: q.limit]],
+                    "attachments": [
+                        _related_reference(row, include_anchor=True)
+                        for row in found["attachments"][: q.attachment_limit]
+                    ],
+                }
+            args = q.model_dump(exclude={"attachment_limit"})
             if q.group_by == "evidence":
                 # Preserve the pre-1.3 call signature for existing search adapters.
                 args.pop("group_by")

@@ -698,6 +698,7 @@ main {
   height: 16px;
 }
 #mediaNotice,
+#attachmentNotice,
 #momentNotice {
   margin: 13px 5px 0;
   padding: 11px 2px 0;
@@ -705,6 +706,9 @@ main {
   font-size: 13px;
   line-height: 1.6;
   color: #77501d;
+}
+#attachmentNotice {
+  color: var(--soft);
 }
 #momentNotice {
   display: grid;
@@ -1068,6 +1072,77 @@ html:lang(en) .file-count {
 .result-body {
   min-width: 0;
   flex: 1;
+}
+.document-result {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.document-result .result,
+.document-result .pick-result {
+  border-bottom: 0;
+}
+.document-result .result {
+  padding-bottom: 12px;
+}
+.document-result > .muted {
+  padding-inline-start: 2px;
+}
+.attachment-list {
+  margin: 3px 0 0 14px;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid #cde7de;
+}
+.attachment-list h3 {
+  margin: 0 5px 3px;
+  font-size: 13px;
+  color: var(--teal);
+}
+.attachment-item + .attachment-item {
+  margin-top: 9px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.attachment-item .thumb,
+.attachment-item .link-row .badge {
+  display: flex;
+  width: 58px;
+  height: 42px;
+}
+.attachment-item .link-row {
+  flex: 1;
+}
+.attachment-anchor {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+  padding: 6px;
+  text-align: left;
+  color: var(--teal);
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
+.attachment-anchor:hover {
+  background: var(--wash);
+}
+.attachment-anchor svg {
+  width: 15px;
+  margin-right: 6px;
+}
+.attachment-anchor span {
+  margin-right: 9px;
+}
+.attachment-anchor mark {
+  white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+  .attachment-list {
+    margin-inline-start: 2px;
+    padding-inline-start: 7px;
+  }
 }
 .event-pair {
   padding: 15px 0 21px;

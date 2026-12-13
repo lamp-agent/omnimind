@@ -168,6 +168,29 @@ def search(
 
 
 @app.command()
+def search_attachments(
+    query: str,
+    collection: Library = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=20)] = 5,
+    attachment_limit: Annotated[int, typer.Option("--attachment-limit", min=1, max=10)] = 5,
+):
+    """Search documents and their explicitly linked media files."""
+    who = _who()
+    output(
+        _kb().search_with_attachments(
+            who, query, collection=collection, limit=limit, attachment_limit=attachment_limit
+        )
+    )
+
+
+@app.command()
+def attachments(evidence_id: str, limit: Count = 5):
+    """Follow media references across a current document."""
+    who = _who()
+    output(_kb().attachments(who, evidence_id, limit=limit))
+
+
+@app.command()
 def moments(
     query: str,
     collection: Library = None,

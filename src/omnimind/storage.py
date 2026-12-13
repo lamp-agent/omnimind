@@ -362,6 +362,70 @@ class Catalog:
             ).rowcount
         return {"removed": bool(removed)}
 
+    def _attachments_for(self, db, who: Principal, evidence_id: str, limit: int) -> list[dict]:
+        filt, params = scope(who, current=False)
+        seed = db.execute(
+            f"""SELECT c.doc,c.modality,d.collection,d.retired_at
+                FROM {JOIN} WHERE {filt} AND c.id=?""",
+            [*params, evidence_id],
+        ).fetchone()
+        if not seed:
+            raise KeyError("Evidence not found")
+        if seed["retired_at"] is not None or seed["modality"] not in ("text", "pdf"):
+            return []
+
+        # Each attachment must be accessible now, in the same collection as
+        # the seed. Only anchors in the selected immutable revision can match.
+        filt, params = scope(who, seed["collection"])
+        rows = db.execute(
+            f"""
+            WITH eligible AS (
+                SELECT t.id AS anchor_id, t.pos AS anchor_pos, t.page AS anchor_page,
+                       b.start AS anchor_start, b.end AS anchor_end, t.seq AS anchor_seq, c.seq,
+                       row_number() OVER (
+                           PARTITION BY c.doc ORDER BY t.pos,b.start,b.end,c.pos,t.seq,c.seq
+                       ) AS n
+                FROM chunks t JOIN media_bindings b ON t.seq=b.text_seq
+                JOIN chunks c ON c.seq=b.media_seq JOIN documents d ON c.doc=d.id
+                WHERE t.doc=? AND {filt}
+            )
+            SELECT {FIELDS},r.anchor_id,r.anchor_start,r.anchor_end,r.anchor_pos,r.anchor_page,
+                   a.text AS anchor_body
+            FROM {JOIN} JOIN eligible r ON r.seq=c.seq JOIN chunks a ON a.seq=r.anchor_seq
+            WHERE r.n=1
+            ORDER BY r.anchor_pos,r.anchor_start,r.anchor_end,d.digest,d.source,c.doc LIMIT ?
+            """,
+            [seed["doc"], *params, limit],
+        )
+        results = []
+        for row in rows:
+            start, end = row["anchor_start"], row["anchor_end"]
+            binding = {
+                "text_id": row["anchor_id"],
+                "media_id": row["id"],
+                "start": start,
+                "end": end,
+            }
+            results.append(
+                hit_view(
+                    row,
+                    links=["attachment"],
+                    binding=binding,
+                    seed_id=evidence_id,
+                    anchor_text=row["anchor_body"][start:end],
+                    anchor_pos=row["anchor_pos"],
+                    anchor_page=row["anchor_page"],
+                )
+            )
+        return results
+
+    def attachments(self, who: Principal, evidence_id: str, *, limit: int = 5) -> list[dict]:
+        """First explicitly linked segment from each media document in source order."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Limit must be 1..100")
+        with self.connection() as db:
+            return self._attachments_for(db, who, evidence_id, limit)
+
     def related(self, who: Principal, evidence_id: str, limit: int = 10) -> list[dict]:
         """Read the seed, explicit bindings and inferred neighbors in one snapshot."""
         if not 1 <= limit <= 100:

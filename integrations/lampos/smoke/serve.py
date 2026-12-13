@@ -55,6 +55,17 @@ def add_movie(kb, who, home: Path) -> None:
         kb.ingest(who, path, group)
 
 
+def add_guide(kb, who, home: Path, image_id: str):
+    """Match the opening paragraph while the image is cited further down."""
+    path = home / "guide.txt"
+    path.write_text("Quartz exhibition\n" + "Gallery. " * 128 + "📷 北厅", encoding="utf8")
+    doc = kb.ingest(who, path, "published-manuals")
+    first, last = kb.segments(who, doc["id"])
+    start = last["text"].index("北厅")
+    binding = kb.bind_media(who, last["id"], image_id, start=start, end=start + 2)
+    return first["id"], binding
+
+
 def fixture_app(home: Path):
     from omnimind.core import KnowledgeBase
     from omnimind.server import create_app
@@ -78,6 +89,8 @@ def fixture_app(home: Path):
             image = kb.segments(who, doc["id"])[0]
             start = manual["text"].index("SKU-209")
             kb.bind_media(who, manual["id"], image["id"], start=start, end=start + len("SKU-209"))
+        if name == "Marine":
+            add_guide(kb, who, home, kb.segments(who, doc["id"])[0]["id"])
     add_movie(kb, who, home)
     return create_app(kb)
 

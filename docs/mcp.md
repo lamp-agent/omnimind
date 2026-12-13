@@ -170,7 +170,7 @@ or time range where applicable. Time values are in seconds. To read a citation,
 use its evidence `id` with `kb_evidence`. The server omits raw source paths and
 free-form metadata. `score` measures ranking relevance.
 
-`kb_search` and `kb_search_media` accept `collection`, `modalities` and `limit` (1–10, default 5).
+Ordinary `kb_search` and `kb_search_media` calls accept `collection`, `modalities` and `limit` (1–10, default 5).
 Possible modalities are `text`, `pdf`, `image`, `video` and `audio`.
 
 Only `kb_search` accepts `group_by`. The default `"evidence"` can return
@@ -198,6 +198,27 @@ resized to fit 768 × 768 pixels. Sounds start at the evidence boundary and run
 for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
+
+### Find attachments anywhere in a matching document
+
+For example, the guide's opening paragraph may match a search even though its
+photo is cited on a later page. To find both, call `kb_search` with
+`{"query":"Quartz exhibition","limit":1,"attachment_limit":3}`.
+This mode requires a nonblank text query. You can also supply a `collection`,
+`limit` (1–20 documents, default 5) and `group_by` set to `"document"`. Omit all other
+filters, including `modalities`. Leave out `attachment_limit` for the original
+`hits`-only behavior and compatibility with older HTTP bridges.
+
+The response keeps one ranked citation per document in `hits`. It adds
+`attachments` for explicit bindings from any passage in the matching current
+text or PDF revisions. The 1–10 attachment budget applies across all hits.
+Documents already in `hits` are excluded, so `attachments` may be empty.
+Each entry is a media citation with up to 256 characters of text and no
+file bytes. Use `seed_id` to find the matching hit, then `binding.text_id`
+to verify the actual passage, which can differ. Its zero-based segment
+position is `anchor_pos`, with `anchor_page` if available. The selected quote
+appears in `anchor_text` up to 256 Unicode code points. If `anchor_truncated`
+is true, use the full range in `binding` as described below.
 
 ### Following a passage to its attachment
 
@@ -316,6 +337,16 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**从全文查附件。** 调用 `kb_search` 并传入
+`{"query":"石英展","limit":1,"attachment_limit":3}`，首段命中也能找到后文明确绑定的图片。
+此模式需要非空文字查询，可另传 `collection`、`limit`（1 至 20 份文档，默认 5）
+和取值为 `"document"` 的 `group_by`，请省略模态等其余筛选条件。所有命中共享 1 至 10 个附件名额。
+`hits` 每份文档保留一条引用，`attachments` 排除已出现在 `hits` 中的文档，可能为空。
+用 `seed_id` 找到命中片段，用 `binding.text_id` 核对实际引用的片段，两者可能不同。
+`anchor_pos` 为从零起算的片段序号，`anchor_page` 为可用时的页码。`anchor_text`
+最多保留 256 个 Unicode 码点，`anchor_truncated` 为真时可按下方方法核对完整范围。
+省略 `attachment_limit` 时仍只返回 `hits`，兼容旧版服务。
 
 **在原文与附件之间跳转。** 对文字或媒体片段的 `id` 调用 `kb_related`。
 有明确关联时，结果中的 `binding.text_id` 指向原文片段，`binding.media_id`

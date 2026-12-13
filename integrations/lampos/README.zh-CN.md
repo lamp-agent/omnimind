@@ -6,7 +6,7 @@
 
 | 工具 | 参数 | 返回 |
 | --- | --- | --- |
-| `omnimind_search` | 提供 `query`、已有 `evidence_id` 或两者。可选 `collection`、`modalities`、`group_by` 和 `limit`，默认 5 条，最多 10 条 | 证据 ID、标题、版本、集合、模态、页码或时间段，以及最多 450 个字符的摘录 |
+| `omnimind_search` | 提供 `query`、已有 `evidence_id` 或两者。可选 `collection`、`modalities`、`group_by` 和 `limit`，普通查找默认 5 条，最多 10 条。文字查询可另设 `attachment_limit` | 证据 ID、标题、版本、集合、模态、页码或时间段，以及最多 450 个字符的摘录。可选的 `attachments` 附原文引句 |
 | `omnimind_evidence` | `evidence_id`，可选 `offset` 和 `related_limit`（0 至 10，默认 0） | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取。`related_limit` 大于 0 时附带 `related` |
 | `omnimind_sequence` | 用 `first` 和 `then` 分别描述两个不同事件。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 60）和 `limit`（1 至 5 组，默认 3） | `pairs` 中每组包含 `first` 和 `then` 两条证据、间隔秒数 `gap` 和排序分数 `score` |
 | `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
@@ -14,6 +14,12 @@
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
 四个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
+
+### 查找命中文档全文中的附件
+
+向 `omnimind_search` 传入 `{"query":"石英展","limit":1,"attachment_limit":3}`，可查到一份展览指南及其明确绑定的最多三份媒体资料。这个模式要求非空文字查询，可另传 `collection`、`limit`（1 至 20 份文档，默认 5）和取值为 `"document"` 的 `group_by`。请省略 `modalities`、`evidence_id` 等其余筛选条件。省略 `attachment_limit` 时仍只返回 `hits`。
+
+`hits` 保留每份文档的一条命中引用。所有命中共享 1 至 10 个附件名额，`attachments` 排除已在 `hits` 中出现的文档，可能为空。即便命中首段，也能找到同版文字或 PDF 后文绑定的图片。每条附件可带最多 256 个字符的媒体描述。用 `seed_id` 找到命中片段的 `evidence_id`，用 `binding.text_id` 核对实际引用的片段，用 `binding.media_id` 核对媒体。`anchor_pos` 是从零开始的片段序号，`anchor_page` 是可用时的页码。`anchor_text` 最多保留 256 个 Unicode 码点，若 `anchor_truncated` 为真，可按下方方法核实完整范围。
 
 ### 从文字找到关联媒体
 
@@ -35,7 +41,7 @@
 
 每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
 
-1.4.0 版的四个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+1.5.0 版的四个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
@@ -85,7 +91,7 @@ POST /v1/agent-api/plugins/install?app_id=support
 Content-Type: application/yaml
 ```
 
-通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。从 1.3.x 升级时，先部署新服务，再更新扩展清单以启用可选参数 `related_limit`，四个工具的路径和权限均不变。从 1.2.0 升级时，先部署新服务，在反向代理和 Runtime 中添加 `/integrations/lampos/moments`，再更新扩展清单。向需要查找候选时间段的 Agent 授予 `omnimind_moments` 权限。原有工具的路径和权限保持不变，新清单也会让 Agent 看到 `omnimind_search` 的 `group_by` 参数。从 1.1.0 升级时，先在反向代理和 Runtime 中加入新的顺序查询路径，再部署新版清单，并向需要查询事件顺序的 Agent 授予 `omnimind_sequence` 权限。业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
+通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。从 1.4.x 升级时，先部署新服务，再更新扩展清单，让 `omnimind_search` 支持 `attachment_limit`，工具权限与路径保持不变。从 1.3.x 升级时，先部署新服务，再更新扩展清单以启用可选参数 `related_limit`，四个工具的路径和权限均不变。从 1.2.0 升级时，先部署新服务，在反向代理和 Runtime 中添加 `/integrations/lampos/moments`，再更新扩展清单。向需要查找候选时间段的 Agent 授予 `omnimind_moments` 权限。原有工具的路径和权限保持不变，新清单也会让 Agent 看到 `omnimind_search` 的 `group_by` 参数。从 1.1.0 升级时，先在反向代理和 Runtime 中加入新的顺序查询路径，再部署新版清单，并向需要查询事件顺序的 Agent 授予 `omnimind_sequence` 权限。业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
 
 ## 4. 分层验收
 
@@ -103,7 +109,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 
 ### 跨语言联调
 
-可选的 [Go 测试客户端](smoke/main.go) 使用当前 LampOS 源码中的运行时身份组件和 HTTP 工具调用实现，对接 [Python 测试服务](smoke/serve.py)。脚本会创建临时 SQLite 索引，写入两份合成手册、三张色块图片和一段分别存入两个集合的六秒视频，并且只在本机回环地址临时监听。测试密钥在本次运行中生成，无需上线、真实凭据或外部模型。部署请使用示例的副本，以便仓库保留原始测试配置。
+可选的 [Go 测试客户端](smoke/main.go) 使用当前 LampOS 源码中的运行时身份组件和 HTTP 工具调用实现，对接 [Python 测试服务](smoke/serve.py)。脚本会创建临时 SQLite 索引，写入两份合成手册、一份含两个片段的指南、三张色块图片和一段分别存入两个集合的六秒视频，并且只在本机回环地址临时监听。测试密钥在本次运行中生成，无需上线、真实凭据或外部模型。部署请使用示例的副本，以便仓库保留原始测试配置。
 
 准备好安装了 OmniMind 依赖的 Python 环境、LampOS 源码和 Go 模块依赖后，在 **LampOS 源码目录**执行。`BRIDGE` 指向本目录绝对路径，`PYTHON` 指向已安装依赖的解释器绝对路径，Windows 通常为 `.venv\Scripts\python.exe`。
 
@@ -111,7 +117,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-成功时应看到七行 PASS，分别对应检索范围、证据展开、相似图片排序、文字和图片双向绑定、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
+成功时应看到八行 PASS，分别对应检索范围、证据展开、相似图片排序、文字和图片双向绑定、从首段查到后文绑定的图片并核实原文、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
 
 ### 业务验收
 

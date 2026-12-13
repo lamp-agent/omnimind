@@ -121,11 +121,13 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
 | `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed. Optional `group_by` is `evidence` (default) or `document` |
+| `POST /search/attachments` | [Document search with original attachments](bindings.md#find-attachments-across-a-document). Text `query`, optional `collection`, `limit` (1–20) and `attachment_limit` (1–10). Both limits default to 5. Returns `hits` and `attachments` |
 | `POST /search/moments` | Free-text `query`, optional `collection`, `limit`, `max_gap` (default 3 seconds), `min_query_score` and `as_of`. Returns a time range with one to four contributing `segments` |
 | `POST /search/sequence` | Two text events `first` and `then`, optional `collection`, `as_of`, `limit` and `max_gap` seconds. One ordered pair of evidence windows per source revision. |
 | `POST /search/media` | Multipart `file` and optional `query`. Supports the same filters, with comma-separated modalities |
 | `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
 | `GET /evidence/{id}/preview` | JPEG for visual evidence |
+| `GET /evidence/{id}/attachments` | Current text or PDF revision’s explicitly bound media, one entry per media document in source order. Optional `?limit=` (1–100, default 5) |
 | `GET /evidence/{id}/related` | Direct attachments first, then neighboring segments and shared entities. Optional `?limit=` |
 | `PUT /bindings/{text_id}/{media_id}` | [Bind a text range](bindings.md) to a media segment. Write permission required. Body contains Unicode code-point offsets `start` and `end` |
 | `DELETE /bindings/{text_id}/{media_id}` | Remove the binding. Write permission required. Returns `removed` |
@@ -168,6 +170,8 @@ Send `Authorization: Bearer <token>` on each data request, including media playb
 Keep client tokens out of URLs, logs, source files and manifests. Serve the UI and API from the same origin. An external deployment needs authenticated access, TLS, correctly forwarded host and scheme, trusted proxy settings, capacity limits and a dedicated data directory. The [LampOS bridge](../integrations/lampos/README.md) uses its own signed requests and mappings when enabled. Local-only mode also limits that bridge to loopback.
 
 ## 中文说明
+
+可用 `POST /api/search/attachments` 在一次请求中查找文档及其明确关联的附件。请求示例为 `{"query":"展厅","limit":5,"attachment_limit":3}`。返回的 `hits` 为主结果，`attachments` 最多包含三份其他原件。已有片段 ID 时用 `GET /api/evidence/{id}/attachments` 查看所在文档的关联原件。[原文范围和版本规则](bindings.md#中文说明)。
 
 服务默认使用本机回环地址。打开首页后可导入资料、上传查询样本、查看原件和引文。访问 `/api/docs` 可离线展开每个接口的参数，`/api/openapi.json` 提供机器可读契约。
 

@@ -356,13 +356,99 @@ async def test_document_grouping_is_opt_in(bridge):
     ref = {"evidence_id": "clip01", "query": "blue", "modalities": ["video"]}
     async with bridge(catalog) as call:
         for opts in ({}, {"group_by": "evidence"}, {"group_by": "document"}):
-            assert (await call("search", {**ref, **opts})).status_code == 200
+            response = await call("search", {**ref, **opts})
+            assert response.status_code == 200 and set(response.json()) == {"hits"}
         for invalid in ("video", "", None, True):
             assert (await call("search", {**ref, "group_by": invalid})).status_code == 422
         forbidden = {**ref, "group_by": "document", "collection": "internal"}
         assert (await call("search", forbidden)).status_code == 403
     legacy = {**ref, "collection": None, "limit": 5}
     assert catalog.calls == [legacy, legacy, {**legacy, "group_by": "document"}]
+
+
+@pytest.mark.asyncio
+async def test_lamp_attachment_search_contract(bridge):
+    class Catalog(_Catalog):
+        def search_with_attachments(self, who, query, **kwargs):
+            assert who == self.expected and query == "Quartz"
+            assert kwargs == {"collection": None, "limit": 20, "attachment_limit": 10}
+            return {"hits": [], "attachments": []}
+
+    spec = next(tool for tool in _TOOLS if tool["name"] == "omnimind_search")
+    assert spec["parameters_schema"]["properties"]["attachment_limit"] == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10,
+    }
+    params = {"query": "Quartz", "attachment_limit": 10}
+    async with bridge(Catalog()) as call:
+        valid = await call("search", {**params, "limit": 20})
+        assert valid.json() == {"hits": [], "attachments": []}
+        for bad in (
+            {"query": "  "},
+            {"limit": 21},
+            {"group_by": "evidence"},
+            {"modalities": ["text"]},
+            {"modalities": None},
+            {"evidence_id": "note"},
+            {"as_of": "2025-12-12"},
+            {"media": "photo.png"},
+            *({"attachment_limit": v} for v in (None, 0, -1, 11, "1", 1.0, True, False)),
+        ):
+            assert (await call("search", {**params, **bad})).status_code == 422
+        assert (await call("search", {"attachment_limit": 1})).status_code == 422
+        assert (await call("search", {"query": "Quartz", "limit": 11})).status_code == 422
+        assert (await call("search", {**params, "collection": "internal"})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_lamp_attachment_search_resolves_later_passage_and_rechecks_grant(bridge, tmp_path):
+    from runpy import run_path
+
+    from PIL import Image
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    writer = Principal("helpdesk", frozenset({"*"}), True)
+    photo = tmp_path / "photo.png"
+    Image.new("RGB", (64, 64), "blue").save(photo)
+    doc = kb.ingest(writer, photo, "published-manuals", source="internal-path")
+    image = kb.segments(writer, doc["id"])[0]["id"]
+    add_guide = run_path(str(_EXAMPLES / "smoke" / "serve.py"))["add_guide"]
+    first, binding = add_guide(kb, writer, tmp_path, image)
+    query = {"query": "Quartz exhibition", "collection": "published-manuals", "limit": 1}
+    lookup = {**query, "attachment_limit": 1}
+    async with bridge(kb) as call:
+        ordinary = await call("search", {**query, "group_by": "document"})
+        response = await call("search", lookup)
+        assert response.status_code == 200 and "internal-path" not in response.text
+        assert response.json()["hits"] == ordinary.json()["hits"]
+        assert (await call("search", {**lookup, "group_by": "document"})).json() == response.json()
+        (seed,) = response.json()["hits"]
+        (ref,) = response.json()["attachments"]
+        assert ref["seed_id"] == seed["evidence_id"] == first != binding["text_id"]
+        assert ref["binding"] == binding and ref["evidence_id"] == image
+        assert ref["anchor_pos"] == 1 and ref["anchor_page"] is None
+        assert not ref["anchor_truncated"] and ref["anchor_text"] == "北厅"
+        assert not {"source", "meta", "scores"}.intersection(ref)
+        read = await call(
+            "evidence", {"evidence_id": binding["text_id"], "offset": binding["start"]}
+        )
+        assert read.json()["evidence"]["text"] == ref["anchor_text"]
+
+        # A long quote remains addressable through the complete original range.
+        kb.bind_media(writer, binding["text_id"], image, start=0, end=binding["end"])
+        (ref,) = (await call("search", lookup)).json()["attachments"]
+        assert ref["anchor_truncated"] and len(ref["anchor_text"]) == 256
+        assert ref["binding"]["end"] == binding["end"]
+        policy = tmp_path / "bridge.json"
+        policy.write_text(
+            json.dumps({**json.loads(policy.read_bytes()), "grants": []}), encoding="utf8"
+        )
+        revoked = await call("search", lookup)
+        assert revoked.status_code == 403 and image not in revoked.text
+        assert (await call("evidence", {"evidence_id": image})).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -554,7 +640,7 @@ async def test_moments_retain_real_video_evidence(bridge, tmp_path):
 @pytest.mark.asyncio
 async def test_related_is_opt_in_and_range_checked(bridge):
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.4.0"
+    assert manifest["version"] == "1.5.0"
     spec = next(t for t in _TOOLS if t["name"] == "omnimind_evidence")
     schema = spec["parameters_schema"]
     assert schema["required"] == ["evidence_id"]

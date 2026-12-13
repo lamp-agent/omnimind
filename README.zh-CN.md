@@ -43,6 +43,10 @@ python -m venv .venv
 
 默认方案没有通用语义理解能力。问答从文字证据中提取答案，依赖视觉和声音细节的问题需要额外启用转写、OCR 或描述，也可接入[受约束的模型合成](docs/answers.md)。
 
+## 在整份文档里找附件
+
+在工作台选择“文档与附件”，或运行 `omnimind search-attachments "北厅" -n 5 --attachment-limit 5`。假设检索命中第 8 页，录音却关联在第 2 页，结果会同时保留命中页、[关联原文](docs/bindings.md#中文说明)和录音时间段。每份原件只占一个名额。附件按文中出现的顺序列出，打开原件才能核对它是否支持答案。
+
 ## 检索事件顺序
 
 选择“音视频时段”，可以直接描述“先出现红色，然后出现蓝色，最后出现绿色”。命令行也可运行 `omnimind moments "先出现红色，然后出现蓝色，最后出现绿色"`。每条结果保留一到四段原始证据，默认相邻事件间隔不超过 3 秒。相似片段可能包含误报，点击时间段可回看原件。可以用[整句最低相似度](docs/moment-calibration.md)过滤一部分误报。默认不设置门槛，建议根据资料库内的命中和误报样本校准。
@@ -51,7 +55,7 @@ python -m venv .venv
 
 ## 让多个 Agent 共用一份资料
 
-独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供四个只读工具，分别用于检索、展开证据、按先后顺序检索和用一句话查找音视频时段。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
+独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供四个只读工具，分别用于检索、展开证据、按先后顺序检索和用一句话查找音视频时段。搜索时加上 `attachment_limit` 可以同时返回多份文档关联的原件。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
 
 ## 版本与权限
 

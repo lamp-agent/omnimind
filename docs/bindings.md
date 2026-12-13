@@ -80,7 +80,39 @@ removed = kb.unbind_media(who, text_id, media_id)
 - Each related lookup uses one database snapshot. A new revision retires the old segment and stops its direct links in both directions. Review the new evidence and bind it explicitly. Authorized writers can still remove bindings between existing historical segments.
 - Deleting either document lineage removes its bindings. Updating or deleting a binding leaves the indexed text, original files, vectors and word frequencies intact. An existing catalog acquires the separate binding table when opened with this release.
 
+## Find attachments across a document
+
+A query for ticket sales can match page eight of a report while page two introduces a recording. In the workspace, choose the document and attachment search mode. You can also use these commands.
+
+~~~sh
+omnimind search-attachments "ticket sales" -c exhibit -n 5 --attachment-limit 5
+omnimind attachments "$TEXT_ID" -n 10
+~~~
+
+`POST /api/search/attachments` accepts a text `query`, optional `collection` and two independent budgets. The response contains two lists.
+
+- `hits` contains up to `limit` (1–20) current results, one per document in normal hybrid search order. Media can be direct hits. In the sound-only `clap` profile this operation explicitly searches text and PDF for the first stage.
+- `attachments` contains up to `attachment_limit` (1–10) additional media documents, chosen from explicit bindings anywhere in the matched text and PDF revisions. Each list defaults to five entries. The search and expansion share a read snapshot. A reader only sees attachments in the same authorized collection as the anchor.
+
+For each source the first binding per media document wins, ordered by passage position, selection start and end, then media segment position. Files bound to the same selection sort by digest and source. Media already among the direct hits are excluded. The search visits each source's first candidate, then each second candidate, and so on, skipping duplicates. The first source to return a shared attachment supplies the displayed anchor. A selected clip may represent only a short interval in the file.
+
+~~~python
+result = kb.search_with_attachments(who, "ticket sales", collection="exhibit")
+for clip in result["attachments"]:
+    info = clip["scores"]
+    edge = info["binding"]
+    anchor = kb.evidence(who, edge["text_id"])
+    assert anchor["text"][edge["start"]:edge["end"]] == info["anchor_text"]
+    print(info["seed_id"], info["anchor_page"], clip["id"], clip["start"], clip["end"])
+~~~
+
+`scores.seed_id` points at the main hit. `scores.binding.text_id`, `scores.anchor_pos` and `scores.anchor_page` identify the actual passage. The selection in `scores.anchor_text` can appear on a different page from the main hit. Its presence alone says nothing about whether the attachment answers the question. Confirm the content against the original. For one exact passage’s bindings in either direction, use `related`.
+
+To browse the whole document from one ID, call `GET /api/evidence/{id}/attachments?limit=5` or `kb.attachments(who, evidence_id, limit=5)` (1–100). A retired seed or a media seed returns an empty list. Unknown and inaccessible evidence return HTTP 404.
+
 ## 中文说明
+
+选择“文档与附件”后，服务会按命中文档轮流取出明确关联的原件。同一份媒体多次被引用时，保留文中首次关联的那段。主结果中已有的原件不会占用附件名额。若多份文档都提到同一附件，显示先取到的那处引用。`scores.seed_id` 指向搜索命中的片段，`scores.binding.text_id` 指向真正关联原件的文字片段，两者可以在不同页。需要核对时请点开原文和原件。单独启用 CLAP 声音模式时，此项搜索仍从文字或 PDF 出发。
 
 用一段文字或 PDF 原文中的短语关联一张图片、一段音频或一个视频镜头。两端都要使用搜索结果里的片段 `id`，并且属于同一租户、同一集合的当前版本。录音或视频请按时间选中具体片段。
 

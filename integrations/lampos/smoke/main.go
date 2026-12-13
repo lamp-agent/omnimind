@@ -38,6 +38,13 @@ type result struct {
 	End        float64 `json:"end_seconds"`
 }
 
+type binding struct {
+	TextID  string `json:"text_id"`
+	MediaID string `json:"media_id"`
+	Start   int
+	End     int
+}
+
 func check(err error) {
 	if err != nil {
 		panic(err)
@@ -48,12 +55,7 @@ func checkAttachment(call func(string, map[string]any) []byte, text, image resul
 	type neighbor struct {
 		result
 		Links   []string
-		Binding struct {
-			TextID  string `json:"text_id"`
-			MediaID string `json:"media_id"`
-			Start   int
-			End     int
-		}
+		Binding binding
 	}
 	for _, pair := range [][2]result{{text, image}, {image, text}} {
 		var response struct {
@@ -75,6 +77,38 @@ func checkAttachment(call func(string, map[string]any) []byte, text, image resul
 		}
 	}
 	fmt.Println("PASS explicit binding resolved both ways with the original text range")
+}
+
+func checkDocumentAttachment(call func(string, map[string]any) []byte) {
+	var response struct {
+		Hits        []result
+		Attachments []struct {
+			result
+			Binding    binding
+			SeedID     string `json:"seed_id"`
+			AnchorText string `json:"anchor_text"`
+			AnchorPos  int    `json:"anchor_pos"`
+		}
+	}
+	query := map[string]any{"query": "Quartz exhibition", "limit": 1, "attachment_limit": 1}
+	check(json.Unmarshal(call("search", query), &response))
+	if len(response.Hits) != 1 || len(response.Attachments) != 1 {
+		panic("expected a guide and its linked image")
+	}
+	seed, image := response.Hits[0], response.Attachments[0]
+	b := image.Binding
+	if seed.EvidenceID != image.SeedID || b.TextID == seed.EvidenceID ||
+		image.Title != "Marine.png" || b.MediaID != image.EvidenceID ||
+		image.AnchorPos != 1 || image.AnchorText != "北厅" || image.Collection != "published-manuals" {
+		panic("wrong attachment or seed")
+	}
+	var read struct{ Evidence result }
+	check(json.Unmarshal(call("evidence", map[string]any{"evidence_id": b.TextID, "offset": b.Start}), &read))
+	if read.Evidence.DocumentID != seed.DocumentID || read.Evidence.Text != image.AnchorText ||
+		b.End-b.Start != len([]rune(image.AnchorText)) {
+		panic("attachment quote did not resolve in the same document")
+	}
+	fmt.Println("PASS document search found the image bound to a later passage and verified its quote")
 }
 
 // Start the fixture with test-only material sent over an anonymous pipe.
@@ -231,6 +265,7 @@ func main() {
 	}
 	fmt.Println("PASS similar-image search ranked the second red image above blue")
 	checkAttachment(call, hit, red)
+	checkDocumentAttachment(call)
 
 	var ordered struct {
 		Pairs []struct {

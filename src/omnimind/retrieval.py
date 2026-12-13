@@ -8,7 +8,7 @@ import os
 import re
 import threading
 from collections import OrderedDict
-from contextlib import closing
+from contextlib import closing, nullcontext
 
 import numpy as np
 
@@ -203,6 +203,8 @@ class Retriever:
         as_of,
         evidence_id,
         group_by="evidence",
+        *,
+        snapshot=None,
     ):
         if group_by not in ("evidence", "document"):
             raise ValueError("group_by must be evidence or document")
@@ -240,7 +242,8 @@ class Retriever:
         )
         only_audio = expert and audio.mode == "clap"
         expression = " OR ".join('"' + v + '"' for v in words)
-        with self.kb.connection() as db:
+        transaction = self.kb.connection() if snapshot is None else nullcontext(snapshot)
+        with transaction as db:
             queries = None
             if mode != "lexical" and not only_audio:
                 queries = self._queries(db, who, query, file, evidence_id, as_of)

@@ -10,7 +10,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
-from itertools import islice
+from itertools import islice, zip_longest
 from pathlib import Path
 from uuid import uuid4
 
@@ -240,6 +240,63 @@ class KnowledgeBase(Catalog):
         return self._retriever.search(
             who, query, media, collection, modalities, limit, mode, as_of, evidence_id, group_by
         )
+
+    def search_with_attachments(
+        self,
+        who: Principal,
+        query: str,
+        *,
+        collection: str | None = None,
+        limit: int = 5,
+        attachment_limit: int = 5,
+    ) -> dict:
+        """Find distinct documents, then share a separate attachment budget across them."""
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 4096:
+            raise ValueError("Expected 1..4096 characters")
+        if type(limit) is not int or not 1 <= limit <= 20:
+            raise ValueError("Limit must be 1..20")
+        if type(attachment_limit) is not int or not 1 <= attachment_limit <= 10:
+            raise ValueError("Attachment limit must be 1..10")
+        with self.connection() as db:
+            hits = self._retriever.search(
+                who,
+                query.strip(),
+                file=None,
+                collection=collection,
+                # A sound-only search cannot seed explicit text attachments.
+                modalities=["text", "pdf"] if self.sound.mode == "clap" else None,
+                limit=limit,
+                mode="hybrid",
+                as_of=None,
+                evidence_id=None,
+                group_by="document",
+                snapshot=db,
+            )
+            used = {h["document_id"] for h in hits}
+            # Exclude media already exposed in search *before* spending any slots.
+            # Each candidate list contains at most one item per document.
+            budget = attachment_limit + sum(
+                h["modality"] in ("image", "audio", "video") for h in hits
+            )
+            pages = [
+                [
+                    item
+                    for item in self._attachments_for(db, who, h["id"], budget)
+                    if item["document_id"] not in used
+                ][:attachment_limit]
+                for h in hits
+                if h["modality"] in ("text", "pdf")
+            ]
+        attachments = []
+        for layer in zip_longest(*pages):
+            for item in layer:
+                if item is None or item["document_id"] in used:
+                    continue
+                used.add(item["document_id"])
+                attachments.append(item)
+                if len(attachments) == attachment_limit:
+                    return {"hits": hits, "attachments": attachments}
+        return {"hits": hits, "attachments": attachments}
 
     def moments(
         self,

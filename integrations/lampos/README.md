@@ -2,11 +2,11 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.4.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.5.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
 | Tool | Input | Response |
 | --- | --- | --- |
-| `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (1–10, default 5) | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text |
+| `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (normally 1–10, default 5). Text queries can opt into `attachment_limit` | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text. Optional `attachments` include the source quote |
 | `omnimind_evidence` | `evidence_id` from an authorized hit, optional `offset` and `related_limit` (0–10, default 0) | `evidence` with up to 6,000 characters, a `truncated` flag and `next_offset` for continuation. Positive `related_limit` adds `related` |
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
@@ -14,6 +14,12 @@ Give a business Agent access to selected knowledge collections while keeping the
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
 All four tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+
+### Find media cited anywhere in matching documents
+
+Call `omnimind_search` with `{"query":"Quartz exhibition","limit":1,"attachment_limit":3}` to find a guide and up to three explicitly linked media documents. This mode accepts a nonblank text query, optional `collection`, `limit` (1–20 documents, default 5) and an optional `group_by` of `"document"`. Leave out `modalities`, `evidence_id` and other filters. Omit `attachment_limit` for the original `hits`-only behavior.
+
+The usual `hits` contain one citation per matching document. The separate `attachments` list shares a budget of 1–10 items across all hits. It excludes documents already in `hits` and can be empty. A hit in the opening paragraph can lead to a picture cited several pages later in the same text or PDF revision. Each media citation has up to 256 characters of description. Match its `seed_id` to a hit's `evidence_id`, then verify the actual passage using `binding.text_id` and the media using `binding.media_id`. The passage has a zero-based `anchor_pos` and a page number in `anchor_page` if available. The selected quote in `anchor_text` is limited to 256 Unicode code points. If `anchor_truncated` is true, use the complete range in `binding` as described below.
 
 ### Follow a text-to-media binding
 
@@ -85,7 +91,7 @@ POST /v1/agent-api/plugins/install?app_id=support
 Content-Type: application/yaml
 ```
 
-Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy. When updating from 1.3.x, deploy the service first, then refresh the manifest to expose the new optional `related_limit` argument. All four routes and permissions stay the same. To upgrade from 1.2.0, deploy the service and add the `/integrations/lampos/moments` destination to the proxy and Runtime before refreshing the manifest. Grant `omnimind_moments` to Agents that need candidate time spans. Existing tools retain their routes and permissions. The new manifest also exposes `group_by` on `omnimind_search`. When upgrading from 1.1.0, add the sequence destination to the proxy and Runtime before deploying the updated manifest. Include `omnimind_sequence` in the Agent policy for ordered queries. The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
+Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy. When updating from 1.4.x, deploy the new service and refresh the manifest to enable `attachment_limit` on `omnimind_search`. Existing tool permissions and routes are unchanged. When updating from 1.3.x, deploy the service first, then refresh the manifest to expose the new optional `related_limit` argument. All four routes and permissions stay the same. To upgrade from 1.2.0, deploy the service and add the `/integrations/lampos/moments` destination to the proxy and Runtime before refreshing the manifest. Grant `omnimind_moments` to Agents that need candidate time spans. Existing tools retain their routes and permissions. The new manifest also exposes `group_by` on `omnimind_search`. When upgrading from 1.1.0, add the sequence destination to the proxy and Runtime before deploying the updated manifest. Include `omnimind_sequence` in the Agent policy for ordered queries. The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
 
 ## 4. Verify each layer
 
@@ -103,7 +109,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 
 ### Cross-language smoke test
 
-The optional [Go client](smoke/main.go) uses the checked-out LampOS identity and HTTP tool implementations to call the [Python fixture](smoke/serve.py). The fixture starts a loopback-only OmniMind server with a temporary SQLite catalog, two manuals, three generated images and a six-second clip indexed in two collections. The smoke command generates its own test keys. It does not need a running LampOS service, external model, or real credentials. Keep the checked-in examples unchanged and configure deployments with copies.
+The optional [Go client](smoke/main.go) uses the checked-out LampOS identity and HTTP tool implementations to call the [Python fixture](smoke/serve.py). The fixture starts a loopback-only OmniMind server with a temporary SQLite catalog, two manuals, a two-segment guide, three generated images and a six-second clip indexed in two collections. The smoke command generates its own test keys. It does not need a running LampOS service, external model, or real credentials. Keep the checked-in examples unchanged and configure deployments with copies.
 
 Install OmniMind's dependencies in your Python environment and prepare the target LampOS checkout with Go and its module dependencies. From that **LampOS checkout**, set `BRIDGE` to the absolute path of this directory and `PYTHON` to the absolute path to the OmniMind Python interpreter. On Windows, the equivalent environment binary is `.venv\Scripts\python.exe`.
 
@@ -111,7 +117,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces seven PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Success produces eight PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
 
 ### Business acceptance
 

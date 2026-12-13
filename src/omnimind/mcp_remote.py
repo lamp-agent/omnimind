@@ -110,8 +110,14 @@ class Remote:
 
         arguments = args.model_dump()
         # Older bridges reject unknown fields, even an explicit default.
-        if name == "kb_search" and arguments.get("group_by") == "evidence":
-            del arguments["group_by"]
+        if name == "kb_search":
+            if arguments.get("group_by") == "evidence":
+                del arguments["group_by"]
+            if arguments.get("attachment_limit") is None:
+                arguments.pop("attachment_limit", None)
+            else:
+                # Attachment search accepts no media filters, even null defaults.
+                arguments.pop("modalities", None)
         if name == "kb_search_moments" and arguments.get("min_query_score") is None:
             arguments.pop("min_query_score", None)
         payload = {

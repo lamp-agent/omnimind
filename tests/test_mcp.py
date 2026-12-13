@@ -139,6 +139,35 @@ def test_search_grouping_preserves_legacy_arguments(monkeypatch, options):
     assert _bridge_arguments(monkeypatch, scope, "kb_search", args) == {"query": "red", **expected}
 
 
+def test_attachment_search_arguments(monkeypatch):
+    scope = Principal("team", frozenset({"manuals"}))
+    params = {"query": "lantern", "collection": "manuals", "limit": 20, "attachment_limit": 10}
+    for options in ({}, {"group_by": "document"}):
+        args = _Search(**params, **options)
+        assert _bridge_arguments(monkeypatch, scope, "kb_search", args) == {**params, **options}
+        kb = Mock()
+        kb.search_with_attachments.return_value = {"hits": [], "attachments": []}
+        assert _invoke(kb, scope, args) == ([], {"hits": [], "attachments": []})
+        kb.search_with_attachments.assert_called_once_with(
+            scope, "lantern", collection="manuals", limit=20, attachment_limit=10
+        )
+        kb.search.assert_not_called()
+
+    for bad in (
+        {"query": "  "},
+        {"limit": 21},
+        {"group_by": "evidence"},
+        {"modalities": ["text"]},
+        {"modalities": None},
+        {"evidence_id": "note"},
+        {"as_of": "2025-12-12"},
+        {"media": "photo.png"},
+        *({"attachment_limit": v} for v in (None, 0, -1, 11, "1", 1.0, True, False)),
+    ):
+        with pytest.raises(ValidationError):
+            _Search(**{**params, "limit": 5, **bad})
+
+
 def _bridge_arguments(monkeypatch, scope, name, args):
     monkeypatch.setenv("OMNIMIND_MCP_TOKEN", "test-only")
     remote = Remote("https://kb.example")
@@ -446,6 +475,11 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert all(tool.inputSchema["additionalProperties"] is False for tool in tools)
         schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
         assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
+        assert {name for name, props in schemas.items() if "attachment_limit" in props} == {
+            "kb_search"
+        }
+        field = schemas["kb_search"]["attachment_limit"]
+        assert (field["type"], field["minimum"], field["maximum"]) == ("integer", 1, 10)
         assert schemas["kb_search"]["group_by"]["default"] == "evidence"
         assert set(schemas["kb_search_moments"]) == {
             "query",
@@ -466,6 +500,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert len(collections) == 1
         assert collections[0]["name"] == "manuals" and collections[0]["documents"] == 4
         result = await request("kb_search", query="North lantern", modalities=["text"])
+        assert set(result.structuredContent) == {"hits"}
         hits = result.structuredContent["hits"]
         assert {row["document_id"] for row in hits} == {public["id"]}
         citation = await request("kb_evidence", evidence_id=hits[0]["id"])
@@ -591,6 +626,9 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         reversed_events = await request("kb_search_sequence", first="blue", then="red")
         assert reversed_events.structuredContent == {"pairs": []}
         await _check_moments(client, request, pair, home)
+        lookup = await _check_document_attachment(request, home, tmp_path, top)
+        denied = await client.call_tool("kb_search", {**lookup, "collection": "private"})
+        assert denied.isError and top["id"] not in denied.content[0].text
         for invalid in (
             {"collection": "private"},
             {"tenant": "elsewhere"},
@@ -618,6 +656,8 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
                 denied = await client.call_tool("kb_collections", {})
                 assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
+        revoked = await client.call_tool("kb_search", lookup)
+        assert revoked.isError and top["id"] not in revoked.content[0].text
         revoked = await client.call_tool("kb_search_sequence", prompts)
         assert revoked.isError
         revoked = await client.call_tool("kb_search_moments", {"query": "red then blue"})
@@ -625,6 +665,39 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text
+
+
+async def _check_document_attachment(request, home, tmp_path, photo):
+    from omnimind.core import KnowledgeBase
+
+    db = KnowledgeBase(home)
+    owner = Principal("team", frozenset({"manuals"}), True)
+    guide = tmp_path / "guide.txt"
+    quote = "北厅🏮" * 100
+    guide.write_text("Quartz exhibition\n" + "Gallery. " * 128 + "📷" + quote, encoding="utf8")
+    doc = db.ingest(owner, guide, "manuals", source="internal-path")
+    first, last = db.segments(owner, doc["id"])
+    start = last["text"].index(quote)
+    binding = db.bind_media(owner, last["id"], photo["id"], start=start, end=start + len(quote))
+
+    params = {"query": "Quartz exhibition", "limit": 1, "collection": "manuals"}
+    ordinary = await request("kb_search", **params, group_by="document")
+    lookup = {**params, "attachment_limit": 1}
+    response = await request("kb_search", **lookup)
+    assert len(response.content) == 1 and "internal-path" not in response.content[0].text
+    assert response.structuredContent["hits"] == ordinary.structuredContent["hits"]
+    (seed,) = response.structuredContent["hits"]
+    (ref,) = response.structuredContent["attachments"]
+    assert ref["seed_id"] == seed["id"] == first["id"] != binding["text_id"]
+    assert ref["binding"] == binding and ref["id"] == photo["id"]
+    assert ref["anchor_pos"] == 1 and ref["anchor_page"] is None
+    assert ref["anchor_truncated"] and ref["anchor_text"] == quote[:256]
+    assert not {"scores", "meta", "source"}.intersection(ref)
+    read = await request("kb_evidence", evidence_id=binding["text_id"], offset=start)
+    assert read.structuredContent["text"] == quote
+    grouped = await request("kb_search", **lookup, group_by="document")
+    assert grouped.structuredContent == response.structuredContent
+    return lookup
 
 
 async def _check_moments(client, request, pair, home):

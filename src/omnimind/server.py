@@ -291,6 +291,16 @@ class SequenceQuery(BaseModel):
     as_of: str | None = Field(default=None, max_length=64)
 
 
+class AttachmentRequest(Question):
+    limit: int = Field(default=5, ge=1, le=20, strict=True)
+    attachment_limit: int = Field(default=5, ge=1, le=10, strict=True)
+
+
+class AttachmentResults(BaseModel):
+    hits: list[Hit]
+    attachments: list[Hit]
+
+
 class MomentRequest(Question):
     limit: Limit = 5
     min_query_score: float | None = Field(
@@ -508,6 +518,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
         return kb.search(who, **body.model_dump())
 
+    @api.post("/search/attachments", response_model=AttachmentResults)
+    def search_with_attachments(who: Who, body: AttachmentRequest):
+        """Search documents and follow explicit media links from anywhere in each revision."""
+        return kb.search_with_attachments(who, **body.model_dump())
+
     @api.post("/search/moments", response_model=list[Moment])
     def moments(who: Who, body: MomentRequest):
         """Match one event or a short series in order and return the original segments."""
@@ -560,6 +575,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     def unbind_media(who: Who, text_id: str, media_id: str):
         """Remove a connection without changing either evidence record."""
         return kb.unbind_media(who, text_id, media_id)
+
+    @api.get("/evidence/{evidence_id}/attachments", response_model=list[Hit])
+    def attachments(who: Who, evidence_id: str, limit: Limit = 5):
+        """List distinct original attachments across this evidence's whole revision."""
+        return kb.attachments(who, evidence_id, limit=limit)
 
     @api.get("/evidence/{evidence_id}/related", response_model=list[Hit])
     def related(who: Who, evidence_id: str, limit: Limit = 10):
