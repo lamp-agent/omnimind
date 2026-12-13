@@ -4,6 +4,8 @@
 
 Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.8.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
+Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
+
 | Tool | Input | Response |
 | --- | --- | --- |
 | `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (normally 1–10, default 5). Use `prior_questions` or `context_ids` for follow-ups, or `attachment_limit` to find linked media | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text. Optional `attachments` include the source quote |

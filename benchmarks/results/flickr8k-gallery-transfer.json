@@ -1,0 +1,143 @@
+{
+  "identity": {
+    "protocol": {
+      "name": "flickr8k-original-gallery-transfer-v1",
+      "dataset": "jxie/flickr8k",
+      "split": "test",
+      "direction": "English text to original JPEG",
+      "revision": "56f58c967835f7c508d684f36bd7897cca9d7634",
+      "shard_sha256": "f3bc4c3548ec1d9bb3c445c871cfcd3aca6003e3d4786e404fc9356b5215410d",
+      "images": 1000,
+      "queries": 5000,
+      "distinct_trimmed_queries": 4993,
+      "images_sha256": "ca5e30e25cbc6722588d1d39a828c70666145d8bf61bee311c947580d442d919",
+      "queries_and_qrels_sha256": "01c06045d3c45a1b82c777b4a2b449c20b53b4d94a5de903e5ce140430f1e246"
+    },
+    "rule": {
+      "baseline": "cosine",
+      "primary": "both_half",
+      "diagnostics": [
+        "query_quarter",
+        "query_half"
+      ],
+      "metric": "ndcg_at_10",
+      "bootstrap_unit": "target photograph",
+      "bootstrap_draws": 5000,
+      "seed": 20261213
+    },
+    "encoder": "gemma2:768:v1:bfloat16:2a23fb7c122e76b4d88de935",
+    "weights_sha256": "197a32965d4b1105faf060417baa899e193fb73cd401f42ec9295234d5553d79",
+    "batch_size": 4,
+    "sources": {
+      "benchmark_sha256": "d571989e88c9ada22bff96f718be837c8940c5a20a2830cd78d3bcea0d22b8ae",
+      "gemma_sha256": "33179e4d396dfa6ff9415d1537bfb67f15290e7f0c423381b546320db2dd03d1",
+      "scorer_sha256": "7ef48628f6166a7530c805ae5ecdf4943bbda59a001908a3527f7beaa16981be",
+      "transfer_sha256": "7d532eb1d36b2bfc75cb0fee324ac9dc0ed0e5cb1907dd8566d5ae802a58837e",
+      "gallery_sha256": "c6289b726fa02a10711421132a4d83b8e7dae699ee6a06cf2900e0455b0cbcea",
+      "vision_sha256": "f9c4166f04b3120a51fb4b82ef8e5951b2d2d42850d14d3246eee269d20f112b",
+      "segments_sha256": "5fd3bc78ec3e8b7db42a337f6860e80ac361b8967904a44b29dc67c01dccb333"
+    }
+  },
+  "runtime": {
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 4090",
+    "python": "3.13.12",
+    "omnimind": "0.9.0",
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "torch": "2.12.1+cu130",
+    "torchvision": "0.27.1+cu130",
+    "transformers": "5.27.1"
+  },
+  "image_vectors_sha256": "9d4cd29e49f4c36a89861859543712fd97acb5837657e9be49ee4060225acff4",
+  "query_vectors_sha256": "db60d17d42b14e163adea3114caef0d7e8a5b4cf348b8b7a501ebc1daf81d799",
+  "rankings": {
+    "cosine": {
+      "top10_sha256": "0eaf18b43228cd3b866f3c4eb528a0418bfdd5c00fb9b71a8aa0d19ce8ea2c29",
+      "boundary_ties": 0
+    },
+    "both_half": {
+      "top10_sha256": "3d3960501aaf0477701929a333cef65afc33a511a8e7c3ca7693fdd7ce964c6f",
+      "boundary_ties": 0
+    },
+    "query_quarter": {
+      "top10_sha256": "2a6b5c2e5930ecce4e25f1a73c277ac6c146af33369eb5e82147bc3b4c58649d",
+      "boundary_ties": 0
+    },
+    "query_half": {
+      "top10_sha256": "52cc29c6a65a0d9bf1a7acb246b140886b2448dfc4d821f6ce712751b6c7ff5c",
+      "boundary_ties": 0
+    }
+  },
+  "pytrec_eval_terrier": "0.5.11",
+  "metrics": {
+    "cosine": {
+      "ndcg_at_10": 0.90573,
+      "recall_at_1": 0.822,
+      "recall_at_5": 0.9576,
+      "recall_at_10": 0.984
+    },
+    "both_half": {
+      "ndcg_at_10": 0.90589,
+      "recall_at_1": 0.8214,
+      "recall_at_5": 0.9582,
+      "recall_at_10": 0.9844
+    },
+    "query_quarter": {
+      "ndcg_at_10": 0.90602,
+      "recall_at_1": 0.8216,
+      "recall_at_5": 0.9578,
+      "recall_at_10": 0.9846
+    },
+    "query_half": {
+      "ndcg_at_10": 0.90372,
+      "recall_at_1": 0.8172,
+      "recall_at_5": 0.9572,
+      "recall_at_10": 0.9836
+    }
+  },
+  "primary_minus_cosine": {
+    "clusters": 1000,
+    "ndcg_at_10": {
+      "mean": 0.00015293068260433285,
+      "ci95": [
+        -0.0011748555941577539,
+        0.00151612496800297
+      ],
+      "improved_photos": 104,
+      "regressed_photos": 103,
+      "tied_photos": 793
+    },
+    "recall_at_1": {
+      "mean": -0.0005999999999999998,
+      "ci95": [
+        -0.0036000000000000008,
+        0.0024000000000000002
+      ],
+      "improved_photos": 27,
+      "regressed_photos": 29,
+      "tied_photos": 944
+    },
+    "recall_at_5": {
+      "mean": 0.0006,
+      "ci95": [
+        -0.0015999999999999999,
+        0.0028000000000000004
+      ],
+      "improved_photos": 17,
+      "regressed_photos": 14,
+      "tied_photos": 969
+    },
+    "recall_at_10": {
+      "mean": 0.0004,
+      "ci95": [
+        -0.001,
+        0.0017999999999999997
+      ],
+      "improved_photos": 7,
+      "regressed_photos": 5,
+      "tied_photos": 988
+    }
+  }
+}

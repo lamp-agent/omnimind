@@ -4,6 +4,23 @@
 
 Publish a PDF once to tenant `helpdesk`, collection `published-manuals`. A desk user, an MCP client and a LampOS business Agent can cite the same passage. Each has a separate grant.
 
+## Where the boundary belongs
+
+```mermaid
+flowchart LR
+    Desk["Knowledge desk · Chat"] -->|HTTP| Service["OmniMind"]
+    Hosts["Codex · Claude · OpenClaw"] -->|stdio| MCP["MCP bridge"]
+    MCP -->|HTTP| Service
+    App["Business app"] -->|Agent API| Agent["LampOS Agent"]
+    Agent -->|Signed tools| Service
+    Service --> Catalog["Authorized sources and versions"]
+    Catalog --> Originals["Documents · Photos · Audio · Video"]
+```
+
+One service owns source revisions, indexing and evidence access. Business teams can change an Agent's instructions and assign a supported tool set. Operators control which collections it can read. A developer adding an Agent does not need a copy of the original files or a model key for the embedding service.
+
+Keep the stable evidence ID in the answer along with the visible title, version, page or time range. When a reader opens the source, fetch it again under the reader's own grant. Expired access must not be replaced with the Agent owner's grant. Keep conversations and retrieved source material separate across users.
+
 ## Connect the three clients
 
 1. **Desk.** In a private shell, run `omnimind grant helpdesk editor -c published-manuals --write`. Issue a separate read grant for each MCP host, for example `omnimind grant helpdesk codex -c published-manuals`. Combine the returned `access_file.tokens` entries in the `tokens` array of the file named by `OMNIMIND_ACCESS_FILE`. Keep each plaintext token private. [Start one service](deployment.md) with a persistent `OMNIMIND_HOME`. Open `/` with the editor token and select the collection.
@@ -20,6 +37,17 @@ Atomically remove the MCP token record, then the LampOS grant, from their respec
 
 ## 共用一份资料库
 
+业务方在 LampOS 创建 Agent，应用继续调用原有 Agent API。平台按工作需要给 Agent 开放只读工具，知识服务按实际参与者决定哪些集合可以读。内部知识库更新资料、切换模型或增加解析能力时，应用调用路径保持不变。
+
+| 角色 | 由谁控制 | 建议做法 |
+| --- | --- | --- |
+| 资料维护者 | 工作台或受控导入进程 | 同一来源发布修订，核实旧引用仍可回看 |
+| 业务开发者 | LampOS Agent 指令和应用 | 先开放检索和读取原文，需要定位视频时再增加时段工具 |
+| 平台运营方 | 运行时扩展与知识服务 | 限定应用、Agent、账号、参与者和集合。独立撤销每个入口 |
+| 资料使用者 | 自己的对话和引用 | 回看证据时按当前身份重新授权，保留标题、版本、页码或时间范围 |
+
+业务 Agent 可以收到原文摘录和证据编号，默认不会获得原始媒体文件。不要把当前参与者的对话历史混入其他人的会话。若需要新增客户端，复用同一检索和证据接口，单独发放访问权限。
+
 将 PDF 上传到租户 `helpdesk` 的 `published-manuals` 集合。工作台对话、MCP 客户端和 LampOS 业务 Agent 各自授权，可以引用同一段原文。
 
 1. **工作台。** 在私密终端用 `omnimind grant helpdesk editor -c published-manuals --write` 创建编辑授权。每个 MCP 客户端单独创建只读授权，例如 `omnimind grant helpdesk codex -c published-manuals`。将各次输出的 `access_file.tokens` 条目合并到 `OMNIMIND_ACCESS_FILE` 指向的文件的 `tokens` 数组，各自保管明文令牌。指定持久化的 `OMNIMIND_HOME`，[启动服务](deployment.md)，在根路径 `/` 输入编辑令牌并选择集合。
@@ -33,6 +61,12 @@ Atomically remove the MCP token record, then the LampOS grant, from their respec
 把时间改成 **11:00** 后重新上传，保持集合和来源标识不变，来源默认取文件名。新检索应引用第 2 版。用 `kb_evidence` 或 `omnimind_evidence` 回查旧 ID，应看到 10:00 和 `is_current=false`。
 
 先移除 MCP 令牌记录，再移除 LampOS 对应授权，每次均原子替换相应配置文件。每次变更后在原会话中重新检索并回查新旧 ID。已撤权入口的下一次请求应被拒绝，编辑者仍可读取。此前已返回的对话内容会保留。
+
+## Model-driven Agent check / 业务 Agent 验收
+
+Follow the [optional Agent API test](../integrations/lampos/acceptance/README.md) to exercise a loopback model, a real gateway handler and two signed tools. Run this separately from the service test below. It checks one synthetic lookup with specific instructions to search and verify.
+
+[本地模型验收](../integrations/lampos/acceptance/README.zh-CN.md)经过业务 Agent API、真实网关处理程序和签名的只读工具。用中文询问产品手册中的 SKU，模型需要先检索、再打开原文，最终同时给对 SKU 和完整证据编号。测试数据中的内部手册给出了另一个 SKU，当前账号看不到这份手册。它只验证一条固定业务流程。
 
 ## Local check / 本机验证
 

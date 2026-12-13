@@ -4,6 +4,8 @@
 
 业务系统继续通过 LampOS Agent API 调用 Agent。平台运营方给指定应用和 Agent 授权，再安装这个运行时扩展。知识库每次收到请求，都会核对实际调用者的身份和可读范围。业务方不需要接触向量索引，也不需要给每个 Agent 复制资料。
 
+可用[业务 Agent 实测指南](acceptance/README.zh-CN.md)检查模型能否用中文提问、检索手册、核实原文并给出证据编号。验收使用临时网关和两份合成手册，不接触生产业务账号。
+
 | 工具 | 参数 | 返回 |
 | --- | --- | --- |
 | `omnimind_search` | 提供 `query`、已有 `evidence_id` 或两者。可选 `collection`、`modalities`、`group_by` 和 `limit`，普通查找默认 5 条，最多 10 条。追问可传 `prior_questions` 或 `context_ids`，查附件可传 `attachment_limit` | 证据 ID、标题、版本、集合、模态、页码或时间段，以及最多 450 个字符的摘录。可选的 `attachments` 附原文引句 |

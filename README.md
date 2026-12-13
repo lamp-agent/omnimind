@@ -67,6 +67,8 @@ When using [local Gemma](docs/gemma.md#photo-input), pass `--rgb-images` to the 
 
 This is a single-node research system. Raw originals and derived data live on disk. Treat local filesystem access as administrative. Model endpoints you enable can receive private user data. Keep the default loopback listener private. The default search path scans authorized vectors in bounded blocks. The [exact vector cache](docs/vector-cache.md) can reuse a prefix even when the entire catalog exceeds its memory budget. Large installations should measure ingestion throughput, memory and query quality on their own data.
 
+The [LampOS Agent acceptance test](integrations/lampos/acceptance/README.md) exercises a local model, an in-memory gateway and two signed knowledge tools. It checks that the Agent retrieves the right manual and cites the exact evidence ID in its answer.
+
 ## Measurements
 
 [中文评测总览](docs/scorecard.zh-CN.md) · [Reproducibility and scoring](docs/evaluation.md)

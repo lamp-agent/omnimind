@@ -36,7 +36,7 @@ Photos that happen to resemble many unrelated descriptions can dominate a rankin
 | Remove one quarter from the query | 0.81622 | 0.69250 | 0.89030 | 0.93783 |
 | Remove half from both sides | 0.81629 | 0.69306 | 0.88918 | 0.93755 |
 
-The primary change cost 0.00607 nDCG@10, with a 95% paired bootstrap interval of [−0.00948, −0.00254]. Scores improved for 647 descriptions, fell for 843 and tied for 5,684. We retained the original search. The two other variants were diagnostic. Their higher values need independent validation. A [separate protocol](gallery-transfer.md) specifies the English follow-up. Both this experiment and the catalog comparison resample 3,600 whole photographs with replacement, keeping all corresponding caption slots in each of 5,000 draws with seed 20261213.
+The primary change cost 0.00607 nDCG@10, with a 95% paired bootstrap interval of [−0.00948, −0.00254]. Scores improved for 647 descriptions, fell for 843 and tied for 5,684. We retained the original search. The two other variants were diagnostic. Their higher values need independent validation. A [separate English test](gallery-transfer.md) found no reliable gain from the two-sided adjustment. Both this experiment and the catalog comparison resample 3,600 whole photographs with replacement, keeping all corresponding caption slots in each of 5,000 draws with seed 20261213.
 
 ## Reproduce
 
