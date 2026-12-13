@@ -117,13 +117,14 @@ const state = {
   collections: [],
   files: [],
   scope: '',
-  view: 'explore',
+  view: new URLSearchParams(location.search).has('chat') ? 'chat' : 'explore',
   action: 'find',
   media: null,
   related: null,
   fileType: '',
   uploading: false,
 };
+const chat = { turns: [], sources: [], task: null, stale: false };
 const canReview = () => state.status?.perception === true;
 const reviewable = (doc) => ['image', 'pdf', 'audio', 'video'].includes(doc.modality);
 const allowedCollections = () => {
@@ -164,6 +165,15 @@ async function api(path, options = {}, raw = false) {
   const res = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
   if (!res.ok) {
     if (!options.signal?.aborted && (res.status === 401 || res.status === 403)) {
+      if (chat.turns.length || chat.task || chat.sources.length || $('chatQuery').value) {
+        clearChat();
+        notify(
+          t(
+            '授权已变化，对话已清空。请检查连接设置。',
+            'Access changed. Chat cleared. Check connection settings.',
+          ),
+        );
+      }
       if (lastResults?.withAttachments || lastResults?.pages) {
         clearReview();
         $('drawer').close();
@@ -219,6 +229,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 function navigation() {
+  $('searchView').hidden = state.view !== 'explore';
+  $('chatView').hidden = state.view !== 'chat';
+  $('filesView').hidden = state.view !== 'library';
   updateReviewTray();
   const s = state.status;
   $('perceive').hidden = !canReview();
@@ -236,11 +249,10 @@ function navigation() {
   $('identity').setAttribute('aria-label', t('连接设置', 'Connection settings'));
   $('import').hidden = $('newShelf').hidden = !canWrite();
   $('fileCount').textContent = s ? count(s.documents) : '';
-  $('location').textContent =
-    state.view === 'explore' ? t('知识检索', 'Search') : t('文件管理', 'Files');
+  $('location').textContent = $(state.view).querySelector('span').textContent;
   $('scope').textContent = scopeName();
   $('scope').title = scopeName();
-  for (const section of ['explore', 'library']) {
+  for (const section of ['explore', 'chat', 'library']) {
     $(section).setAttribute('aria-current', section === state.view ? 'page' : 'false');
   }
   const shelves = [{ name: '', documents: s?.documents }, ...state.collections];
@@ -256,12 +268,14 @@ function navigation() {
           if (c.name === state.scope) return;
           clearReview();
           state.scope = c.name;
+          clearChat();
           if (state.action === 'perceive' && state.related) setMedia(null);
           state.fileType = '';
           $('filter').value = '';
           navigation();
           window.scrollTo(0, 0);
           if (state.view === 'library') renderFiles();
+          else if (state.view === 'chat') $('chatQuery').focus();
           else if (state.action === 'find' && $('searchView').classList.contains('active')) submit();
           else home();
         },
@@ -288,14 +302,19 @@ async function refresh() {
       ),
     );
     if (job.signal.aborted) return;
+    const changed = state.status && accessContext(state.status) !== accessContext(status);
+    const lostScope = state.scope && !collections.some((c) => c.name === state.scope);
     Object.assign(state, { status, collections, files });
-    if (state.scope && !collections.some((c) => c.name === state.scope)) state.scope = '';
+    if (lostScope) state.scope = '';
+    if (changed || lostScope) clearChat();
     navigation();
     if (state.view === 'explore') home();
+    else if (state.view === 'chat') renderChat();
     else renderFiles();
   } catch (err) {
     if (job.signal.aborted) return;
     Object.assign(state, { status: null, collections: [], files: [], scope: '' });
+    clearChat();
     navigation();
     resetSearch();
     $('documents').replaceChildren();
@@ -314,16 +333,18 @@ async function refresh() {
         'button outline',
       ),
     );
-    $(state.view === 'explore' ? 'output' : 'documents').replaceChildren(message);
+    $({ explore: 'output', chat: 'chatLog', library: 'documents' }[state.view]).replaceChildren(
+      message,
+    );
     if (err.status === 401 && !$('modal').open) connect();
   }
 }
 function changeView(view) {
   navOpen(false);
+  if ((state.view === 'chat') !== (view === 'chat'))
+    history.replaceState(null, '', view === 'chat' ? '/?chat' : '/');
   state.view = view;
   navigation();
-  $('searchView').hidden = view !== 'explore';
-  $('filesView').hidden = view !== 'library';
   resetSearch();
   window.scrollTo(0, 0);
   if (restricted()) {
@@ -331,9 +352,11 @@ function changeView(view) {
     return;
   }
   if (view === 'explore') home();
+  else if (view === 'chat') renderChat();
   else renderFiles();
 }
 $('explore').onclick = () => changeView('explore');
+$('chat').onclick = () => changeView('chat');
 $('library').onclick = () => changeView('library');
 $('refresh').onclick = refresh;
 
@@ -384,6 +407,7 @@ function connect() {
       state.status = null;
       state.collections = [];
       state.files = [];
+      clearChat();
       $('stats').replaceChildren();
       $('documents').replaceChildren();
       $('types').replaceChildren();
@@ -603,6 +627,14 @@ function remove(doc) {
         confirm.disabled = true;
         try {
           await api('/api/documents/' + enc(doc.id), { method: 'DELETE' });
+          if (
+            chat.sources.some(
+              (hit) =>
+                hit.document_id === doc.id ||
+                (hit.collection === doc.collection && hit.source === doc.source),
+            )
+          )
+            invalidateChatScope();
           $('modal').close();
           notify(t('文件已删除', 'File deleted'));
           await refresh();
@@ -827,7 +859,10 @@ function upload(initial = [], create = false) {
     }
     const n = files.length - failed.length;
     if (n) {
-      state.scope = target;
+      if (state.scope !== target) {
+        state.scope = target;
+        clearChat();
+      }
       state.fileType = $('filter').value = '';
       await refresh();
       if (!failed.length) $('modal').close();
@@ -1370,12 +1405,12 @@ function paintPicker(button) {
   button.replaceChildren(icon(picked || samePage ? 'check' : 'plus'), el('span', {}, caption));
 }
 function updateReviewTray() {
-  $('reviewTray').hidden = !canReview() || !reviewItems.size;
+  $('reviewTray').hidden = state.view === 'chat' || !canReview() || !reviewItems.size;
   $('reviewCount').textContent = t('已选 ', 'Selected ') + reviewItems.size + ' / 6';
   document.querySelectorAll('.review-picker').forEach(paintPicker);
 }
 function reviewPicker(hit, wide = false) {
-  if (!canReview() || !hit.document_id || !reviewable(hit)) return null;
+  if (state.view === 'chat' || !canReview() || !hit.document_id || !reviewable(hit)) return null;
   const button = btn(
     null,
     '',
@@ -1626,6 +1661,242 @@ function answerCard(result, reviewing, open) {
     text,
   );
 }
+
+// A turn keeps its own citations locally. Only an explicit follow-up selection
+// contributes evidence IDs to future requests, one per immutable file version.
+function clearChat() {
+  chat.task?.abort();
+  chat.task = null;
+  chat.turns = [];
+  chat.sources = [];
+  chat.stale = false;
+  $('chatQuery').value = '';
+  $('chatLog').replaceChildren();
+  if (state.view === 'chat' && $('drawer').open) {
+    detailsJob?.abort();
+    $('drawer').close();
+  }
+  renderChat();
+}
+
+function invalidateChatScope() {
+  chat.stale = true;
+  if (chat.task) {
+    chat.task.abort();
+    chat.task = null;
+    const turn = chat.turns.at(-1);
+    turn.issue = 'missing';
+    if (!$('chatQuery').value) $('chatQuery').value = turn.query;
+  }
+  renderChat();
+}
+
+function chatSource(hit, open, index) {
+  const number = index == null ? '' : '[' + (index + 1) + '] ';
+  const version = 'v' + hit.version;
+  const segment =
+    hit.modality === 'text' && Number.isSafeInteger(hit.pos)
+      ? t('片段 ', 'Segment ') + (hit.pos + 1)
+      : '';
+  const title = [number + reviewLabel(hit), segment, version].filter(Boolean).join(' · ');
+  const name = [
+    hit.title,
+    index == null ? version : where(hit) || segment,
+    !state.scope && hit.collection,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return btn(
+    el('span', { class: 'truncate' }, number + name),
+    title,
+    typeOf(hit),
+    open,
+    'chat-source',
+  );
+}
+
+function chatControls() {
+  const draft = $('chatQuery').value.trim();
+  $('chatSend').disabled = restricted() || !!chat.task || chat.stale || !draft;
+  $('clearChat').disabled = !chat.turns.length && !chat.sources.length && !draft;
+}
+
+function renderChatScope() {
+  const n = chat.sources.length;
+  const query = $('chatQuery');
+  query.disabled = restricted();
+  query.placeholder = n
+    ? t('用资料中的关键词追问…', 'Use words from these files…')
+    : t('输入问题，按 Enter 发送…', 'Ask a question and press Enter…');
+  $('chatRange').textContent = n
+    ? t('仅在 ' + n + ' 份资料中追问', 'Limited to ' + fileCount(n))
+    : t('检索范围 · ', 'Search scope · ') + scopeName();
+  $('releaseChat').hidden = !n;
+  $('releaseChat').disabled = !!chat.task;
+  $('chatFiles').replaceChildren(...chat.sources.map((hit) => chatSource(hit, () => details(hit))));
+  $('chatWarning').hidden = !chat.stale;
+  $('chatWarning').textContent = chat.stale
+    ? t(
+        '资料已失效，请解除限制或改选资料。',
+        'File unavailable. Remove the limit or select other files.',
+      )
+    : '';
+  chatControls();
+}
+
+function selectChatSources(sources) {
+  if (chat.task || restricted()) return;
+  // A scope can outlive the turn that supplied it. Retain labels and identifiers only.
+  chat.sources = sources.map((hit) => ({
+    id: hit.id,
+    document_id: hit.document_id,
+    title: hit.title,
+    source: hit.source,
+    collection: hit.collection,
+    version: hit.version,
+    modality: hit.modality,
+  }));
+  chat.stale = false;
+  renderChatScope();
+  $('chatQuery').focus();
+}
+
+function chatTurn(turn) {
+  const message = el('p', { class: 'chat-question' }, turn.query);
+  const row = el('article', { class: 'chat-turn' }, message);
+  if (turn.limit)
+    message.append(
+      el('small', {}, t('限 ' + turn.limit + ' 份资料', 'Limited to ' + fileCount(turn.limit))),
+    );
+  const result = turn.result;
+  if (!result) {
+    const issue = {
+      missing: t('资料已失效，未获取回答。', 'A selected file is no longer available.'),
+      scope: t(
+        '引用超出所选范围，已隐藏回答。',
+        'Answer hidden. A citation falls outside the selected files.',
+      ),
+      failed: t('暂时无法回答，请稍后重试。', 'Unable to answer. Please try again later.'),
+    }[turn.issue];
+    row.append(
+      issue
+        ? div('chat-issue', issue)
+        : div('spin', icon('spin'), small(t('正在核对原文…', 'Checking sources…'))),
+    );
+    return row;
+  }
+  const open = (hit, index) => details(hit, true, turn.ranges[index]);
+  row.append(answerCard(result, false, open));
+  if (!result.citations.length) return row;
+  const sources = div('chat-sources');
+  const files = new Map();
+  result.citations.forEach((hit, index) => {
+    sources.append(chatSource(hit, () => open(hit, index), index));
+    if (hit.id && hit.document_id && !files.has(hit.document_id)) files.set(hit.document_id, hit);
+  });
+  row.append(sources);
+  if (files.size && files.size <= 6) {
+    const follow = t('在这些资料中追问', 'Follow up in these files');
+    const choose = btn(
+      follow,
+      follow + ' · ' + fileCount(files.size),
+      'chat',
+      () => selectChatSources([...files.values()]),
+      'button quiet chat-follow',
+    );
+    row.append(choose);
+  }
+  return row;
+}
+
+function renderChat(scroll = false) {
+  renderChatScope();
+  if (state.view !== 'chat' || restricted()) return;
+  const log = $('chatLog');
+  if (!chat.turns.length) {
+    log.replaceChildren(
+      div(
+        'chat-welcome',
+        el('img', { src: '/static/logo.svg', width: 44, height: 44, alt: '' }),
+        el('h2', {}, t('向知识库提问', 'Ask your knowledge base')),
+        small(t('点击回答中的引用可回看原文。', 'Open a citation to check the original source.')),
+      ),
+    );
+    return;
+  }
+  const previous = log.scrollTop;
+  const atEnd = log.scrollHeight - previous - log.clientHeight < 32;
+  // Incremental updates keep earlier citations focused and avoid reading the entire log again.
+  if (!scroll) log.replaceChildren(...chat.turns.map(chatTurn));
+  else if (chat.task) {
+    if (chat.turns.length === 1) log.replaceChildren();
+    if (log.children.length >= 20) log.firstElementChild.remove();
+    log.append(chatTurn(chat.turns.at(-1)));
+  } else log.lastElementChild.replaceWith(chatTurn(chat.turns.at(-1)));
+  log.querySelectorAll('.chat-follow').forEach((button) => (button.disabled = !!chat.task));
+  log.scrollTop = scroll && (chat.task || atEnd) ? log.lastElementChild.offsetTop : previous;
+}
+
+async function sendChat() {
+  const input = $('chatQuery');
+  const query = input.value.trim();
+  if (!query || restricted() || chat.task || chat.stale || state.view !== 'chat') return;
+  const task = (chat.task = new AbortController());
+  const documents = new Set(chat.sources.map((hit) => hit.document_id));
+  const turn = { query, limit: documents.size };
+  const args = { query, ...collArg(), limit: 6 };
+  if (documents.size) args.context_ids = chat.sources.map((hit) => hit.id);
+  chat.turns.push(turn);
+  if (chat.turns.length > 20) chat.turns.shift();
+  input.value = '';
+  renderChat(true);
+  input.focus();
+  try {
+    const result = await api('/api/answer', { method: 'POST', signal: task.signal, json: args });
+    if (task.signal.aborted) return;
+    if (
+      result.citations.some(
+        (hit) =>
+          (args.collection && hit.collection !== args.collection) ||
+          (documents.size && !documents.has(hit.document_id)),
+      )
+    ) {
+      turn.issue = 'scope';
+      return;
+    }
+    turn.ranges = verifiedRanges(result.citations, result.supports);
+    turn.result = result;
+  } catch (err) {
+    if (task.signal.aborted) return;
+    if (documents.size && err.status === 404) {
+      invalidateChatScope();
+      return;
+    }
+    turn.issue = 'failed';
+  } finally {
+    if (chat.task === task) {
+      chat.task = null;
+      if (turn.issue && !input.value) input.value = query;
+      renderChat(true);
+    }
+  }
+}
+
+window.addEventListener('pagehide', clearChat);
+$('clearChat').onclick = clearChat;
+$('releaseChat').onclick = () => selectChatSources([]);
+$('chatQuery').oninput = chatControls;
+$('chatQuery').onkeydown = (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    sendChat();
+  }
+};
+$('chatForm').onsubmit = (e) => {
+  e.preventDefault();
+  sendChat();
+};
+
 function documentResult(hit, result, attachments, previews) {
   const group = el('section', { class: 'document-result', 'aria-label': hit.title }, result);
   const list = div('attachment-list');
@@ -2461,7 +2732,18 @@ async function details(record, evidence = true, ranges = [], play = false) {
       doc = await api('/api/evidence/' + enc(record.id), { signal: task.signal });
       if (task.signal.aborted) return;
     } catch (err) {
-      if (!task.signal.aborted) body.replaceChildren(small(errorText(err)));
+      if (task.signal.aborted) return;
+      if (state.view === 'chat' && err.status === 404) {
+        const locked = chat.sources.some((hit) => hit.document_id === record.document_id);
+        if (locked) invalidateChatScope();
+        body.replaceChildren(
+          small(
+            locked
+              ? $('chatWarning').textContent
+              : t('该引用已失效。', 'This citation is no longer available.'),
+          ),
+        );
+      } else body.replaceChildren(small(errorText(err)));
       return;
     }
   }
@@ -2615,7 +2897,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
     'button outline',
   );
   const followUp =
-    evidence && canReview() && reviewable(doc)
+    state.view !== 'chat' && evidence && canReview() && reviewable(doc)
       ? btn(
           t('追问此片段', 'Ask about this segment'),
           t('追问此片段', 'Ask about this segment'),
@@ -2662,6 +2944,8 @@ $('language').onclick = () => {
   navigation();
   if (restricted()) {
     refresh();
+  } else if (state.view === 'chat') {
+    renderChat();
   } else if (state.view === 'library') {
     renderFiles();
   } else if (lastResults) {

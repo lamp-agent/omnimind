@@ -181,6 +181,39 @@ def page_index(collection: Library = None):
 
 
 @app.command()
+def search_sources(
+    query: str,
+    context: Annotated[
+        list[str],
+        typer.Option(
+            "--context", help="One earlier evidence ID per source. Repeat for up to six files."
+        ),
+    ],
+    collection: Library = None,
+    limit: Count = 5,
+    include_other_sources: Annotated[
+        bool,
+        typer.Option(
+            "--include-other-sources",
+            help="Also search other authorized sources in this collection.",
+        ),
+    ] = False,
+):
+    """Search the current sources of previous citations."""
+    who = _who()
+    output(
+        _kb().search_sources(
+            who,
+            query,
+            context_ids=context,
+            collection=collection,
+            limit=limit,
+            include_other_sources=include_other_sources,
+        )
+    )
+
+
+@app.command()
 def search_pages(query: str, collection: Library = None, limit: Count = 5):
     """Search authorized PDFs and return at most one passage per page."""
     who = _who()
@@ -253,10 +286,21 @@ def sequence(
 
 
 @app.command()
-def ask(query: str, collection: Library = None, limit: Count = 6):
+def ask(
+    query: str,
+    collection: Library = None,
+    limit: Count = 6,
+    context: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--context",
+            help="Restrict to the source of this current evidence ID. Repeat for up to six files.",
+        ),
+    ] = None,
+):
     """Return an answer with inspectable citations or abstain."""
     who = _who()
-    output(_kb().answer(who, query, collection=collection, limit=limit))
+    output(_kb().answer(who, query, collection=collection, limit=limit, context_ids=context))
 
 
 @app.command()

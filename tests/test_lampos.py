@@ -371,6 +371,148 @@ async def test_document_grouping_is_opt_in(bridge):
 
 
 @pytest.mark.asyncio
+async def test_lamp_source_search_contract(bridge):
+    class Sources(_Catalog):
+        def search_sources(self, who, query, *, context_ids, collection, limit):
+            assert who == self.expected and query == "pavilion"
+            assert collection is None and limit == 5
+            assert context_ids == ["x" * 128, "a", "b", "c", "d", "e"]
+            return []
+
+    spec = next(tool for tool in _TOOLS if tool["name"] == "omnimind_search")
+    field = spec["parameters_schema"]["properties"]["context_ids"]
+    assert spec["parameters_schema"]["properties"]["include_other_sources"] == {"type": "boolean"}
+    assert (field["minItems"], field["maxItems"], field["uniqueItems"]) == (1, 6, True)
+    assert field["items"]["maxLength"] == 128
+    ids = ["x" * 128, "a", "b", "c", "d", "e"]
+    params = {"query": "pavilion", "context_ids": ids}
+    async with bridge(Sources()) as call:
+        assert (await call("search", params)).json() == {"hits": []}
+        assert (await call("search", {**params, "include_other_sources": False})).json() == {
+            "hits": []
+        }
+        for value in (None, "true", "false", 0, 1, 1.0, {}, []):
+            assert (
+                await call("search", {**params, "include_other_sources": value})
+            ).status_code == 422
+        for value in (False, True):
+            invalid = {"query": "pavilion", "include_other_sources": value}
+            assert (await call("search", invalid)).status_code == 422
+            assert (await call("search", {**invalid, "context_ids": []})).status_code == 422
+        for bad in (
+            {"query": " "},
+            {"limit": 0},
+            {"limit": 11},
+            {"limit": True},
+            {"group_by": "evidence"},
+            {"group_by": "document"},
+            {"group_by": "page"},
+            {"modalities": None},
+            {"modalities": ["text"]},
+            {"attachment_limit": 1},
+            {"evidence_id": "clip01"},
+            {"evidence_id": None},
+            {"media": "clip.wav"},
+            {"as_of": "2025-12-12"},
+            *(
+                {"context_ids": value}
+                for value in (None, [], [""], [" "], ["x" * 129], [1], ["a", "a"], "a", ids + ["f"])
+            ),
+        ):
+            assert (await call("search", {**params, **bad})).status_code == 422
+        assert (await call("search", {"context_ids": ids})).status_code == 422
+        assert (await call("search", {**params, "collection": "internal"})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_lamp_source_search_requires_every_current_revision(bridge, tmp_path):
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    manual = tmp_path / "guide.txt"
+    manual.write_text("Welcome. " * 125 + "Eastern pavilion", encoding="utf8")
+    current = kb.ingest(owner, manual, "published-manuals")
+    first, last = kb.segments(owner, current["id"])
+    hidden = kb.ingest(owner, manual, "internal")
+    restricted = kb.segments(owner, hidden["id"])[0]
+    extra = tmp_path / "tickets.txt"
+    extra.write_text("Eastern pavilion ticket office", encoding="utf8")
+    other = kb.ingest(owner, extra, "published-manuals")
+    ticket = kb.segments(owner, other["id"])[0]
+    kb.ingest(owner, extra, "internal")
+    kb.ingest(Principal("foreign", frozenset({"*"}), True), extra, "published-manuals")
+    params = {"query": "Eastern pavilion", "context_ids": [first["id"]], "limit": 10}
+    async with bridge(kb) as call:
+        result = await call("search", params)
+        assert result.status_code == 200 and set(result.json()) == {"hits"}
+        hits = result.json()["hits"]
+        assert hits[0]["evidence_id"] == last["id"] != first["id"]
+        assert {hit["document_id"] for hit in hits} == {current["id"]}
+        assert "Eastern pavilion" in hits[0]["text"]
+        assert not {"global_rank", "context_rank"}.intersection(hits[0])
+        strict = await call("search", {**params, "include_other_sources": False})
+        assert strict.json() == result.json()
+        wider = {**params, "query": "Eastern pavilion ticket office", "include_other_sources": True}
+        expanded = await call("search", wider)
+        ranked = expanded.json()["hits"]
+        assert {hit["document_id"] for hit in ranked} == {current["id"], other["id"]}
+        assert ranked[0]["evidence_id"] == ticket["id"] and ranked[0]["global_rank"] == 1
+        assert ranked[0]["context_rank"] is None
+        assert ranked[1]["evidence_id"] == last["id"] and ranked[1]["context_rank"] == 1
+        assert all("scores" not in hit and "global_rank" in hit for hit in ranked)
+        for hit in ranked:
+            read = await call("evidence", {"evidence_id": hit["evidence_id"]})
+            assert read.json()["evidence"]["text"].startswith(hit["text"])
+        pair = {
+            "query": "ticket office",
+            "collection": "published-manuals",
+            "context_ids": [first["id"], ticket["id"]],
+        }
+        assert (await call("search", pair)).json()["hits"][0]["evidence_id"] == ticket["id"]
+        for bad_id in (last["id"], restricted["id"], "unknown"):
+            for expand in (False, True):
+                denied = await call(
+                    "search",
+                    {
+                        **params,
+                        "context_ids": [first["id"], bad_id],
+                        "include_other_sources": expand,
+                    },
+                )
+                assert denied.status_code == 422 and "Eastern pavilion" not in denied.text
+
+        # A caller with two readable collections can still narrow both searches.
+        policy = tmp_path / "bridge.json"
+        rules = json.loads(policy.read_bytes())
+        rules["grants"][0]["collections"].append("internal")
+        policy.write_text(json.dumps(rules), encoding="utf8")
+        narrow = await call("search", {**wider, "collection": "published-manuals"})
+        assert narrow.json() == expanded.json()
+        wrong_scope = {**wider, "collection": "internal"}
+        assert (await call("search", wrong_scope)).status_code == 422
+
+        manual.write_text("Revised Eastern pavilion", encoding="utf8")
+        kb.ingest(owner, manual, "published-manuals")
+        for expand in (False, True):
+            stale = await call("search", {**pair, "include_other_sources": expand})
+            assert stale.status_code == 422 and ticket["id"] not in stale.text
+        policy.write_text(
+            json.dumps({**json.loads(policy.read_bytes()), "grants": []}), encoding="utf8"
+        )
+        for expand in (False, True):
+            revoked = await call(
+                "search",
+                {
+                    "query": "ticket office",
+                    "context_ids": [ticket["id"]],
+                    "include_other_sources": expand,
+                },
+            )
+            assert revoked.status_code == 403 and ticket["id"] not in revoked.text
+
+
+@pytest.mark.asyncio
 async def test_lamp_page_search_contract(bridge):
     ranks = {"page_ranks": [4, None, 1], "page_views_indexed": 13, "page_count": 13}
 
@@ -733,7 +875,7 @@ async def test_moments_retain_real_video_evidence(bridge, tmp_path):
 @pytest.mark.asyncio
 async def test_related_is_opt_in_and_range_checked(bridge):
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.6.0"
+    assert manifest["version"] == "1.7.0"
     spec = next(t for t in _TOOLS if t["name"] == "omnimind_evidence")
     schema = spec["parameters_schema"]
     assert schema["required"] == ["evidence_id"]

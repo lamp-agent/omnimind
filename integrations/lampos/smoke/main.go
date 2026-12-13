@@ -112,7 +112,7 @@ func checkDocumentAttachment(call func(string, map[string]any) []byte) {
 	fmt.Println("PASS document search found the image bound to a later passage and verified its quote")
 }
 
-func checkPages(call func(string, map[string]any) []byte) {
+func checkPages(call func(string, map[string]any) []byte, manual result) {
 	var response struct {
 		Hits []struct {
 			result
@@ -140,6 +140,31 @@ func checkPages(call func(string, map[string]any) []byte) {
 		}
 	}
 	fmt.Println("PASS two authorized PDF pages retained the indexed ranks and original passage IDs")
+
+	seed, target := response.Hits[0], response.Hits[1]
+	var followUp struct{ Hits []result }
+	args = map[string]any{"query": target.Text, "context_ids": []string{seed.EvidenceID}, "limit": 1}
+	check(json.Unmarshal(call("search", args), &followUp))
+	if len(followUp.Hits) != 1 || followUp.Hits[0] != target.result {
+		panic("follow-up did not find the other page of the selected PDF")
+	}
+	fmt.Println("PASS one source citation located a different passage in the same current PDF")
+
+	var expanded struct {
+		Hits []struct {
+			result
+			ContextRank json.RawMessage `json:"context_rank"`
+			GlobalRank  int             `json:"global_rank"`
+		}
+	}
+	args["query"] = "Maple product version SKU-209"
+	args["include_other_sources"] = true
+	check(json.Unmarshal(call("search", args), &expanded))
+	if len(expanded.Hits) != 1 || expanded.Hits[0].result != manual ||
+		expanded.Hits[0].GlobalRank != 1 || string(expanded.Hits[0].ContextRank) != "null" {
+		panic("expanded follow-up lost the authorized manual or its ranking")
+	}
+	fmt.Println("PASS explicit expansion located the authorized manual outside the selected PDF")
 }
 
 // Start the fixture with test-only material sent over an anonymous pipe.
@@ -297,7 +322,7 @@ func main() {
 	fmt.Println("PASS similar-image search ranked the second red image above blue")
 	checkAttachment(call, hit, red)
 	checkDocumentAttachment(call)
-	checkPages(call)
+	checkPages(call, hit)
 
 	var ordered struct {
 		Pairs []struct {

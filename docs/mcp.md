@@ -199,6 +199,42 @@ for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
 
+### Follow up within selected sources
+
+Suppose a previous search cited a floor plan and a visitor guide. To find
+the entrance in those two sources, call `kb_search` again.
+
+```json
+{"query":"north entrance","context_ids":["<floor-plan hit.id>","<guide hit.id>"],"limit":3}
+```
+
+Replace each placeholder with one current evidence `id` from a different
+source. Use `document_id` to distinguish sources with the same title.
+The search covers every passage in each selected revision, so a citation
+on page 1 can lead to a hit on page 2. The response keeps the usual `hits`
+format. Verify and cite the returned hit's own `id` and location.
+
+Supply a nonblank query and 1–6 distinct, nonblank IDs of at most 128
+characters each. You can supply `collection`, `limit` (1–10, default 5)
+and `include_other_sources`. Omit `group_by`, even its default value,
+and all media and attachment filters. Each call rechecks access and currency.
+If any ID is unavailable, retired or outside the selected collection,
+the entire request fails. Keep the requested scope and ask for a current
+citation. Never retry a restricted query without `context_ids`. An empty
+array, `null` and multiple IDs from the same source are invalid.
+
+**When the question might involve another source**, explicitly request
+`{"query":"ticket prices","context_ids":["<guide hit.id>"],"include_other_sources":true}`.
+This also searches other authorized sources under the same collection filter.
+Omission and `false` keep the search restricted to the selected revisions.
+The option accepts JSON booleans only and requires valid `context_ids`, even
+when set to `false`. Never enable it as a retry after a failed scope check.
+
+Only expanded hits add `context_rank` (selected sources) and `global_rank`
+(all authorized sources in the requested scope). Each is a one-based rank
+or `null` if that search did not return this passage. A passage found by
+both searches appears once. Cite its own title, location and evidence ID.
+
 ### Search distinct PDF pages
 
 Call `kb_search` with `{"query":"pavilion floor plan","group_by":"page","limit":3}`.
@@ -357,6 +393,23 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**限定上轮资料追问。** 向 `kb_search` 传入
+`{"query":"北门入口","context_ids":["<平面图的 hit.id>","<指南的 hit.id>"],"limit":3}`。
+每份资料选一个当前版本的证据 `id`，用 `document_id` 区分同名资料。查询会覆盖
+所选版本的所有片段，因此可凭第一页的证据找到第二页。请引用新命中的 `id` 和位置。
+查询文字不能为空，必须提供 1 至 6 个互不重复的非空证据编号，每个最长 128 个字符。
+可另传 `collection`、`limit`（1 至 10 条，默认 5）和 `include_other_sources`，
+请省略 `group_by` 等其他参数。
+空数组、`null` 和同一来源的多个编号均无效。任一版本已过期、不可访问或不属于指定集合时，
+整次请求失败。请重新确认当前引用，保留范围限制，避免自动扩大到全库检索。
+
+如果追问可能涉及其他资料，可传入
+`{"query":"门票价格","context_ids":["<指南的 hit.id>"],"include_other_sources":true}`。
+此时会同时检索相同授权和集合范围内的其他资料。省略开关或传 `false` 时仅查选中来源。
+开关仅接受布尔值，即便传 `false` 也需要有效的 `context_ids`。仅扩展查询会在每条命中中
+附加 `context_rank`（所选来源内排名）和 `global_rank`（本次授权范围内排名），
+从 1 开始，`null` 表示该路没有返回该片段。两路都命中时只展示一次。
 
 **按 PDF 页查找。** 向 `kb_search` 传入
 `{"query":"展馆平面图","group_by":"page","limit":3}`。查询文字不能为空，

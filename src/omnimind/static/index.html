@@ -15,6 +15,9 @@
       <symbol id="i-search" viewBox="0 0 24 24">
         <path d="M16.4 16.4 21 21M18 10.5A7.5 7.5 0 1 1 3 10.5 7.5 7.5 0 1 1 18 10.5Z" />
       </symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24">
+        <path d="M6 4H18Q21 4 21 7V14Q21 17 18 17H10L5 21V17Q3 17 3 14V7Q3 4 6 4Z M8 9H16M8 12.5H13" />
+      </symbol>
       <symbol id="i-books" viewBox="0 0 24 24">
         <path d="M3 5V20 M7 3V20 M11 6V20 M15 4 21 19" />
       </symbol>
@@ -142,6 +145,7 @@
         <button id="explore" data-icon="search" aria-current="page">
           <span data-en="Search">知识检索</span><kbd>/</kbd>
         </button>
+        <button id="chat" data-icon="chat"><span data-en="Chat">对话</span></button>
         <button id="library" data-icon="pages">
           <span data-en="Files">文件管理</span><span id="fileCount" class="count"></span>
         </button>
@@ -364,6 +368,73 @@
           </form>
           <div id="output" aria-live="polite"></div>
         </div>
+        <section id="chatView" aria-labelledby="chatTitle" hidden>
+          <div class="chat-heading">
+            <h1 id="chatTitle" data-en="Chat">对话</h1>
+            <a
+              class="button quiet"
+              id="openChat"
+              href="/?chat"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-icon="out"
+              aria-label="在新窗口开始新对话"
+              data-en-label="Start a new chat in a new window"
+              title="在新窗口开始新对话"
+              ><span data-en="New window">新窗口</span></a
+            >
+            <button class="button quiet" id="clearChat" type="button" data-icon="remove">
+              <span data-en="Clear chat">清空对话</span>
+            </button>
+          </div>
+          <div
+            id="chatLog"
+            role="log"
+            aria-label="对话记录"
+            data-en-label="Chat history"
+            tabindex="0"
+          ></div>
+          <form id="chatForm" class="composer" autocomplete="off">
+            <div id="chatScope">
+              <div class="chat-scope-heading">
+                <span id="chatRange" class="truncate" role="status"></span>
+                <button type="button" class="button quiet" id="releaseChat" data-icon="close" hidden>
+                  <span data-en="Remove limit">解除限制</span>
+                </button>
+              </div>
+              <div id="chatFiles" class="chat-sources"></div>
+              <p id="chatWarning" role="alert" hidden></p>
+            </div>
+            <div class="chat-entry">
+              <textarea
+                id="chatQuery"
+                rows="1"
+                maxlength="4096"
+                autocomplete="off"
+                enterkeyhint="send"
+                aria-label="输入问题"
+                data-en-label="Message"
+                aria-describedby="chatRange chatPrivacy"
+              ></textarea>
+              <button
+                type="submit"
+                class="icon primary"
+                id="chatSend"
+                data-icon="up"
+                title="发送 (Enter)"
+                aria-label="发送"
+                data-en-label="Send"
+                data-en-title="Send (Enter)"
+              ></button>
+            </div>
+          </form>
+          <p
+            id="chatPrivacy"
+            data-en="This tab keeps the last 20 turns. Only your current question and search scope are sent."
+          >
+            仅在此标签页保留最近 20 轮。每次只发送本次问题和检索范围。
+          </p>
+        </section>
         <section id="filesView" hidden>
           <div class="file-heading">
             <h1 data-en="Files">文件管理</h1>

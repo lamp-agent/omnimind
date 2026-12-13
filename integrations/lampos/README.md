@@ -2,11 +2,11 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.6.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.7.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
 | Tool | Input | Response |
 | --- | --- | --- |
-| `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (normally 1–10, default 5). Text queries can opt into `attachment_limit` | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text. Optional `attachments` include the source quote |
+| `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (normally 1–10, default 5). Use `context_ids` for follow-ups or `attachment_limit` to find linked media | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text. Optional `attachments` include the source quote |
 | `omnimind_evidence` | `evidence_id` from an authorized hit, optional `offset` and `related_limit` (0–10, default 0) | `evidence` with up to 6,000 characters, a `truncated` flag and `next_offset` for continuation. Positive `related_limit` adds `related` |
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
@@ -14,6 +14,18 @@ Give a business Agent access to selected knowledge collections while keeping the
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
 All four tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+
+### Follow up within selected sources
+
+Call `omnimind_search` with `{"query":"north entrance","context_ids":["<guide evidence_id>","<floor plan evidence_id>"],"limit":3}`. Supply one current `evidence_id` from each selected source. Use `document_id` to distinguish different revisions or sources with the same title. All passages in those revisions are eligible. A citation on page 1 can lead to a hit on page 2. The response keeps its ordinary `hits` format. Verify each new `evidence_id` and cite the returned passage.
+
+Use a nonblank query and 1–6 distinct nonblank IDs, each at most 128 characters. The optional arguments are `collection`, `limit` (1–10, default 5) and `include_other_sources`. Omit `group_by` even when it would be set to `"evidence"`. The service rejects `null`, an empty list, multiple IDs for one source or any combination with other filters.
+
+If a follow-up question might involve another source, use `{"query":"ticket prices","context_ids":["<guide evidence_id>"],"include_other_sources":true}`. This also searches the other authorized sources under the same collection filter. Only expanded hits add `context_rank` for the selected sources and `global_rank` for all authorized sources in that scope. Ranks start at 1. A `null` rank means that search did not return the passage. If both returned it, the passage appears once with both ranks.
+
+Omit the option or set it to `false` to stay within the selected sources. It accepts JSON booleans only and requires valid `context_ids`, even when set to `false`. Never enable it to retry an unavailable source.
+
+Every call rechecks all IDs. An unknown, inaccessible, retired or out-of-collection citation fails the entire request. Keep the scope restriction and request an updated citation. Never automatically retry without `context_ids`. To upgrade from 1.6.x, deploy the service and refresh the manifest. No new tool grants are needed.
 
 ### Search distinct PDF pages
 
@@ -125,7 +137,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces nine PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Success produces eleven PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, a follow-up that finds another page within that PDF, explicit expansion to a different authorized manual, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
 
 ### Business acceptance
 

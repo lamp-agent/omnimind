@@ -31,6 +31,7 @@ _ISSUER = "spiffe://lamp/svc/runtime"
 _PASSPORT = "lamp-remote-passport+jwt"
 _MAX_BODY = 16 * 1024
 _ID = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^\S(?:[^\x00\r\n]*\S)?$")]
+_SOURCE_ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
 _MODALITY = Literal["text", "image", "audio", "video", "pdf"]
 
 
@@ -67,6 +68,8 @@ class _Settings(_Strict):
 
 class _Search(_Strict):
     query: str = Field("", min_length=1, max_length=2048)
+    context_ids: list[_SOURCE_ID] | None = Field(None, min_length=1, max_length=6)
+    include_other_sources: bool = False
     evidence_id: str | None = Field(None, min_length=1, max_length=256)
     collection: str | None = Field(None, min_length=1, max_length=80)
     modalities: list[_MODALITY] | None = Field(None, min_length=1, max_length=5)
@@ -76,6 +79,17 @@ class _Search(_Strict):
 
     @model_validator(mode="after")
     def check_search_mode(self):
+        if "include_other_sources" in self.model_fields_set and self.context_ids is None:
+            raise ValueError("include_other_sources requires context_ids")
+        if "context_ids" in self.model_fields_set and (
+            self.context_ids is None
+            or len(set(self.context_ids)) != len(self.context_ids)
+            or not self.query.strip()
+            or not self.model_fields_set.issubset(
+                {"query", "collection", "context_ids", "limit", "include_other_sources"}
+            )
+        ):
+            raise ValueError("Expected a text query and distinct source citations")
         if "attachment_limit" not in self.model_fields_set:
             if self.limit > 10:
                 raise ValueError("Expected at most 10 ordinary search results")
@@ -353,6 +367,20 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 raise ValueError
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
+            if q.context_ids is not None:
+                options = q.model_dump(include={"context_ids", "collection", "limit"})
+                if q.include_other_sources:
+                    options["include_other_sources"] = True
+                hits = await run_in_threadpool(kb.search_sources, who, q.query, **options)
+                hits = hits[: q.limit]
+                refs = [_project(hit, 450) for hit in hits]
+                if q.include_other_sources:
+                    for row, hit in zip(refs, hits, strict=True):
+                        row.update(
+                            context_rank=hit["scores"]["context_rank"],
+                            global_rank=hit["scores"]["global_rank"],
+                        )
+                return {"hits": refs}
             if q.group_by == "page":
                 hits = await run_in_threadpool(
                     kb.search_pages, who, q.query, collection=q.collection, limit=q.limit
@@ -374,7 +402,9 @@ def router(kb: KnowledgeBase) -> APIRouter:
                         for row in found["attachments"][: q.attachment_limit]
                     ],
                 }
-            args = q.model_dump(exclude={"attachment_limit"})
+            args = q.model_dump(
+                exclude={"attachment_limit", "context_ids", "include_other_sources"}
+            )
             if q.group_by == "evidence":
                 # Preserve the pre-1.3 call signature for existing search adapters.
                 args.pop("group_by")

@@ -40,6 +40,7 @@ _INSTRUCTIONS = (
 )
 _MAX_UPLOAD = 4 * 1024 * 1024
 _ID = Annotated[str, Field(min_length=1, max_length=256)]
+_SOURCE_ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
 _MODALITY = Literal["text", "image", "audio", "video", "pdf"]
 _KIND = Literal["auto", "image", "audio"]
 _MIME = Literal["image/jpeg", "image/png", "audio/wav", "video/mp4"]
@@ -59,6 +60,28 @@ class _Filter(_Args):
 class _Search(_Filter):
     query: str = Field(min_length=1, max_length=2048)
     limit: int = Field(5, ge=1, le=20, description="At most 10, or 20 with attachment_limit.")
+    context_ids: (
+        Annotated[
+            list[_SOURCE_ID],
+            Field(min_length=1, max_length=6, json_schema_extra={"uniqueItems": True}),
+        ]
+        | SkipJsonSchema[None]
+    ) = Field(
+        default_factory=lambda: None,
+        description=(
+            "Select one current hit id per source for a follow-up. Any passage in each "
+            "source may match. Use a text query, optional collection, limit (1 to 10) and "
+            "include_other_sources. If any source is unavailable, do not widen the search."
+        ),
+    )
+    include_other_sources: bool = Field(
+        default_factory=lambda: False,
+        description=(
+            "Only with context_ids. Omit or use false to stay within the selected sources. "
+            "Set true only to also search other authorized sources in the requested scope. "
+            "Expanded hits include context_rank and global_rank."
+        ),
+    )
     group_by: Literal["evidence", "document", "page"] = Field(
         "evidence",
         description=(
@@ -78,6 +101,17 @@ class _Search(_Filter):
 
     @model_validator(mode="after")
     def check_search_mode(self):
+        if "include_other_sources" in self.model_fields_set and self.context_ids is None:
+            raise ValueError("include_other_sources requires context_ids")
+        if "context_ids" in self.model_fields_set and (
+            self.context_ids is None
+            or len(set(self.context_ids)) != len(self.context_ids)
+            or not self.query.strip()
+            or not self.model_fields_set.issubset(
+                {"query", "collection", "context_ids", "limit", "include_other_sources"}
+            )
+        ):
+            raise ValueError("Expected a text query and distinct source citations")
         if "attachment_limit" not in self.model_fields_set:
             if self.limit > 10:
                 raise ValueError("Expected at most 10 ordinary search results")
@@ -155,7 +189,11 @@ class _Preview(_Args):
 
 _TOOLS = {
     "kb_collections": (_Args, "List readable collections and current document and segment counts."),
-    "kb_search": (_Search, "Find ranked, citable evidence across text, images, PDFs and media."),
+    "kb_search": (
+        _Search,
+        "Find ranked, citable evidence across text, images, PDFs and media. "
+        "Use context_ids for follow-ups restricted to previously cited sources.",
+    ),
     "kb_search_media": (
         _Media,
         "Search by evidence_id (auto reuses the whole embedding, image or audio selects a "
@@ -390,6 +428,19 @@ def _invoke(kb: KnowledgeBase, who: Principal, args: _Args) -> tuple[list, dict]
                 hits = [hit for hit in hits if hit["id"] != args.evidence_id]
                 return [], _results(hits[: args.limit])
         assert isinstance(args, _Search)
+        if args.context_ids is not None:
+            options = args.model_dump(include={"context_ids", "collection", "limit"})
+            if args.include_other_sources:
+                options["include_other_sources"] = True
+            hits = kb.search_sources(who, args.query, **options)[: args.limit]
+            result = _results(hits)
+            if args.include_other_sources:
+                for row, hit in zip(result["hits"], hits, strict=True):
+                    row.update(
+                        context_rank=hit["scores"]["context_rank"],
+                        global_rank=hit["scores"]["global_rank"],
+                    )
+            return [], result
         if args.group_by == "page":
             hits = kb.search_pages(who, args.query, collection=args.collection, limit=args.limit)
             return [], {"hits": [_page_citation(hit) for hit in hits[: args.limit]]}

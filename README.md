@@ -4,13 +4,15 @@
 
 [![Verify](https://github.com/lamp-agent/omnimind/actions/workflows/checks.yml/badge.svg)](https://github.com/lamp-agent/omnimind/actions/workflows/checks.yml)
 
-[简体中文](README.zh-CN.md) · [LampOS](integrations/lampos/README.md) · [MCP](docs/mcp.md) · [Shared library](docs/shared-library.md) · [API](docs/server.md) · [Evaluation](docs/evaluation.md) · [Docker](docs/deployment.md)
+[简体中文](README.zh-CN.md) · [LampOS](integrations/lampos/README.md) · [MCP](docs/mcp.md) · [Chat](docs/chat.md) · [Shared library](docs/shared-library.md) · [API](docs/server.md) · [Evaluation](docs/evaluation.md) · [Docker](docs/deployment.md)
 
 OmniMind is a self-hosted knowledge base for documents, images, audio and video. It keeps the original file and maps search results to immutable evidence IDs, ordered passages, PDF pages and time ranges. You can open a result, follow shared references, or use the evidence itself as a new query.
 
 It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
 
 ![The bilingual local knowledge workspace](docs/assets/home-en.png)
+
+Open [Chat](docs/chat.md) in the sidebar or in its own window. Select the documents cited in a reply to ask about a different passage in those same sources. The last 20 turns stay in this tab and are cleared on refresh.
 
 ## Try it locally
 
@@ -80,6 +82,7 @@ This is a single-node research system. Raw originals and derived data live on di
 | [ViDoRe V3 HR](docs/vidore-fusion.md), 318 English queries | nDCG@10 **0.5781** combining three rankings, **0.5870** with document membership. The mean of page image and text cosines scored 0.5337. | Development data with supplied page images and Markdown. The final method also uses the identity of each page’s source document. |
 | [Original attachments](docs/mosaic-links.md), 895 MOSAIC questions | Explicit links exposed **1,294/1,539** required files (84.08%) at fixed budget, up from zero without links. All required files surfaced for 542 of 760 answerable questions. | Measures access to evidence. Attachments surfaced for 132 of 135 unanswerable questions. |
 | [Document-wide attachment search](docs/attachment-ranking.md), same questions and result limits | Found **1,452/1,539** required files (94.35%) and all required files on 677/760 answerable questions | Reversing source order dropped recall to 54.91%. Media appeared for every unanswerable question. |
+| [MultiDoc2Dial follow-ups](docs/dialogue-retrieval.md), 3,269 validation turns | Complete reference coverage in the first five hits rose from 1,157 to **1,289** with an explicit mix of the previous predicted source and the authorized library | Automatically keeping only the previous top source dropped coverage to 642. This measures retrieval of English support spans. |
 | [Short answers with exact locations](docs/grounded-qa.md), 350 separate Natural Questions items | Two readers agreed on the correct answer and location in **16/175** positives and refused **161/175** nulls | Overall 50.57% with a 95% interval of 47.71–53.43%. Always refusing scores 50% here. [Quote mode](docs/quote-reader.md) remains experimental. |
 | [Approximate search](docs/ann.md), 70,000 generated vectors | 97.8% top-10 overlap with exact search | Measures index fidelity, separate from relevance. |
 

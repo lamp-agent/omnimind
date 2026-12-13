@@ -113,9 +113,16 @@ class Remote:
         if name == "kb_search":
             if arguments.get("group_by") == "evidence":
                 del arguments["group_by"]
-            if arguments.get("attachment_limit") is None:
-                arguments.pop("attachment_limit", None)
-            if arguments.get("attachment_limit") is not None or arguments.get("group_by") == "page":
+            if arguments.get("include_other_sources") is False:
+                arguments.pop("include_other_sources")
+            for field in ("attachment_limit", "context_ids"):
+                if arguments.get(field) is None:
+                    arguments.pop(field, None)
+            if (
+                "attachment_limit" in arguments
+                or "context_ids" in arguments
+                or arguments.get("group_by") == "page"
+            ):
                 # Text-only searches reject media filters, even null defaults.
                 arguments.pop("modalities", None)
         if name == "kb_search_moments" and arguments.get("min_query_score") is None:

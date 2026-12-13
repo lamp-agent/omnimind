@@ -17,6 +17,7 @@ These are system tests and local measurements. A high score on a generated fixtu
 - [MomentBench](moment.md) checks localization on 16 videos with synchronized audio, including reordered sequences and negatives. The [threshold study](moment-calibration.md) measures how many correct matches are lost when reducing false positives.
 - [MOSAIC session coverage](mosaic-coverage.md) measures grouped versus individual results. The [media verifier](mosaic-media.md) and [binding experiment](mosaic-links.md) distinguish access to original files from answering correctly.
 - [Attachment order](attachment-ranking.md) compares eight ways to spend five extra result slots. It reports recall, source-order effects and the cost in additional media on unanswerable questions.
+- [MultiDoc2Dial](dialogue-retrieval.md) evaluates the source of the previous turn as a retrieval cue and measures the losses when the supporting document changes.
 - [Natural Questions](grounded-qa.md) compares short answers, evidence offsets and abstention on two separate panels. [Bilingual reader checks](reader-checks.md) test complementary facts, distractors and omissions in synthetic documents.
 
 ## Comparing selected images

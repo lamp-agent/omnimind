@@ -1,6 +1,6 @@
 # OmniMind · 全模态知识库
 
-[English](README.md) · [LampOS 插件](integrations/lampos/README.zh-CN.md) · [MCP](docs/mcp.md) · [共用资料库](docs/shared-library.md) · [服务接口](docs/server.md) · [容器部署](docs/deployment.md) · [评测](docs/evaluation.md)
+[English](README.md) · [LampOS 插件](integrations/lampos/README.zh-CN.md) · [MCP](docs/mcp.md) · [独立对话](docs/chat.md) · [共用资料库](docs/shared-library.md) · [服务接口](docs/server.md) · [容器部署](docs/deployment.md) · [评测](docs/evaluation.md)
 
 OmniMind 可以把文字、文档、图片、录音和视频放进同一座知识库。你可以输入文字、拖入一段媒体，或从已找到的证据继续查相似内容。原件、页码、音视频时间段和历史版本都能回查。
 
@@ -57,6 +57,12 @@ python -m venv .venv
 
 在工作台的检索策略中选择“先后顺序”，填写两个事件和最大间隔。也可以从命令行调用[顺序检索](docs/server.md)，例如 `omnimind sequence "红色" "蓝色" --max-gap 5`。结果会列出同一版本中按先后顺序出现的两个片段及其时间间隔。事件必须落在不同的、不重叠的时间段内。同一镜头内部的动作先后仍需回看原片。
 
+## 在独立窗口对话
+
+启动服务后，把 [examples/chat](examples/chat) 中的两份示例资料上传到同一个测试集合，打开[对话窗口](http://127.0.0.1:8765/?chat)。首轮问“松涛茶艺馆在哪里？”，点“在这些资料中追问”后再问“开放时间呢？”，可以在同一份手册的其他片段找到时间。需要查另一份资料时先解除限定。每个标签页在内存中保留最近 20 轮，刷新后清空。[对话与检索接口](docs/chat.md)会用证据 ID 核对原件版本和访问权限。
+
+![中文追问与原文引用](docs/assets/chat-zh.png)
+
 ## 让多个 Agent 共用一份资料
 
 独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供四个只读工具，分别用于检索、展开证据、按先后顺序检索和用一句话查找音视频时段。搜索时加上 `attachment_limit` 可以同时返回多份文档关联的原件。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
@@ -83,6 +89,7 @@ python -m venv .venv
 - [MOSAIC 文档分组](docs/mosaic-coverage.md)让纯文字前五结果找全所需会话的题数从 619 增至 723，共 760 道可答题。代价是只展示一段时会丢细节。在带描述的版本上，能直接找到答案字样的题数从 287 降到 191。
 - [原始附件检索](docs/mosaic-links.md)在 895 道题上使用同样的检索预算。显式关联使必需附件的可见数从 0 增至 1,294/1,539（84.08%）。仅计有原始分级标签的题目为 1,273/1,513（84.14%）。760 道可答题中有 542 道找全附件，135 道无答案题中也有 132 道出现了媒体候选。
 - 按[整篇文档追查附件](docs/attachment-ranking.md)，同样最多返回 5 个命中和 5 个附件，必需原件找回率增至 **1,452/1,539（94.35%）**，760 题中有 677 题找全。结果依赖正文顺序，倒序时降至 54.91%。135 道无答案题全部出现了媒体候选，需要核对原件是否支持回答。
+- [MultiDoc2Dial 的 3,269 轮追问](docs/dialogue-retrieval.md)中，只用当前问题检索时，前五条找全标注原文的有 1,157 轮。自动限定在上一轮首条命中的资料时为 642 轮。把上一轮来源和授权范围内其他资料结合后为 1,289 轮。Agent 仅在用户允许时开启 `include_other_sources`。
 - [Natural Questions 独立批次](docs/grounded-qa.md)中，双模型核对答对且定位准确 16/175，正确拒答 161/175，总计 50.57%。95% 区间为 47.71%–53.43%，包含全部拒答的 50% 基线。这是自定义任务，双模型核对默认关闭。
 - 在 7 万条合成向量上，[USearch 近似检索](docs/ann.md)与精确检索的前十条重合率为 97.8%。该数字只衡量索引近似程度。
 

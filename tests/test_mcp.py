@@ -168,6 +168,83 @@ def test_attachment_search_arguments(monkeypatch):
             _Search(**{**params, "limit": 5, **bad})
 
 
+def test_source_search_arguments_and_bridge(monkeypatch):
+    scope = Principal("team", frozenset({"manuals"}))
+    ids = ["x" * 128, "a", "b", "c", "d", "e"]
+    params = {"query": "West pavilion", "context_ids": ids, "collection": "manuals", "limit": 10}
+    args = _Search(**params)
+    assert _bridge_arguments(monkeypatch, scope, "kb_search", args) == params
+    kb = Mock()
+    kb.search_sources.return_value = []
+    assert _invoke(kb, scope, args) == ([], {"hits": []})
+    kb.search_sources.assert_called_once_with(
+        scope, params["query"], context_ids=ids, collection="manuals", limit=10
+    )
+    kb.search_sources.side_effect = KeyError
+    with pytest.raises(KeyError):
+        _invoke(kb, scope, args)
+    kb.search.assert_not_called()
+    for bad in (
+        {"query": " "},
+        {"limit": 11},
+        {"limit": 0},
+        {"limit": True},
+        {"modalities": None},
+        {"modalities": ["text"]},
+        {"group_by": "evidence"},
+        {"group_by": "document"},
+        {"group_by": "page"},
+        {"attachment_limit": 1},
+        {"evidence_id": "a"},
+        {"as_of": "2025-12-12"},
+        {"media": "clip.wav"},
+        *(
+            {"context_ids": value}
+            for value in (None, [], [""], [" "], ["x" * 129], [1], ["a", "a"], "a", ids + ["f"])
+        ),
+    ):
+        with pytest.raises(ValidationError):
+            _Search(**{**params, **bad})
+
+
+def test_expanded_sources_require_explicit_boolean_and_valid_context(monkeypatch):
+    scope = Principal("team", frozenset({"manuals"}))
+    params = {"query": "museum", "collection": "manuals", "context_ids": ["guide"], "limit": 5}
+    for value in (None, "true", "false", 0, 1, 1.0, {}, []):
+        with pytest.raises(ValidationError):
+            _Search(**params, include_other_sources=value)
+    for value in (True, False):
+        with pytest.raises(ValidationError):
+            _Search(query="museum", include_other_sources=value)
+
+    kb = Mock()
+    hit = {
+        "id": "tickets",
+        "title": "Admission",
+        "score": 0.8,
+        "scores": {"context_rank": None, "global_rank": 1, "debug": "internal"},
+    }
+    kb.search_sources.return_value = [hit]
+    for expand in (False, True):
+        args = _Search(**params, include_other_sources=expand)
+        added = {"include_other_sources": True} if expand else {}
+        assert _bridge_arguments(monkeypatch, scope, "kb_search", args) == {**params, **added}
+        blocks, result = _invoke(kb, scope, args)
+        kb.search_sources.assert_called_once_with(
+            scope, "museum", collection="manuals", context_ids=["guide"], limit=5, **added
+        )
+        expected = dict(_citation(hit), score=0.8)
+        if expand:
+            expected.update(context_rank=None, global_rank=1)
+        assert not blocks and result == {"hits": [expected]}
+        kb.search_sources.reset_mock()
+    kb.search_sources.side_effect = KeyError
+    with pytest.raises(KeyError):
+        _invoke(kb, scope, _Search(**params, include_other_sources=True))
+    assert kb.search_sources.call_count == 1
+    kb.search.assert_not_called()
+
+
 def test_page_search_arguments_and_projection(monkeypatch):
     scope = Principal("team", frozenset({"manuals"}))
     params = {"query": "pavilion", "group_by": "page", "collection": "manuals", "limit": 1}
@@ -516,6 +593,14 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert all(tool.inputSchema["additionalProperties"] is False for tool in tools)
         schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
         assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
+        assert {name for name, props in schemas.items() if "context_ids" in props} == {"kb_search"}
+        assert {name for name, props in schemas.items() if "include_other_sources" in props} == {
+            "kb_search"
+        }
+        assert schemas["kb_search"]["include_other_sources"]["type"] == "boolean"
+        field = schemas["kb_search"]["context_ids"]
+        assert (field["minItems"], field["maxItems"], field["uniqueItems"]) == (1, 6, True)
+        assert field["items"]["maxLength"] == 128
         assert {name for name, props in schemas.items() if "attachment_limit" in props} == {
             "kb_search"
         }
@@ -672,6 +757,9 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         denied = await client.call_tool("kb_search", {**page_query, "collection": "private"})
         assert denied.isError and "pavilion" not in denied.content[0].text
         lookup = await _check_document_attachment(request, home, tmp_path, top)
+        follow = await _check_source_search(
+            client, request, home, tmp_path, hits[0]["id"], forbidden, foreign
+        )
         denied = await client.call_tool("kb_search", {**lookup, "collection": "private"})
         assert denied.isError and top["id"] not in denied.content[0].text
         for invalid in (
@@ -701,6 +789,11 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
                 denied = await client.call_tool("kb_collections", {})
                 assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
+        for expand in (False, True):
+            revoked = await client.call_tool(
+                "kb_search", {**follow, "include_other_sources": expand}
+            )
+            assert revoked.isError and "北站" not in revoked.content[0].text
         revoked = await client.call_tool("kb_search", page_query)
         assert revoked.isError and "pavilion" not in revoked.content[0].text
         revoked = await client.call_tool("kb_search", lookup)
@@ -712,6 +805,67 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text
+
+
+async def _check_source_search(client, request, home, tmp_path, second, forbidden, foreign):
+    from omnimind.core import KnowledgeBase
+
+    db = KnowledgeBase(home)
+    owner = Principal("team", frozenset({"manuals"}), True)
+    guide = tmp_path / "tour.txt"
+    query = "Agatebird gallery"
+    guide.write_text("Welcome. " * 125 + query, encoding="utf8")
+    doc = db.ingest(owner, guide, "manuals")
+    first, last = db.segments(owner, doc["id"])
+    params = {"query": query, "context_ids": [first["id"]], "limit": 1}
+    response = await request("kb_search", **params)
+    assert set(response.structuredContent) == {"hits"} and len(response.content) == 1
+    (hit,) = response.structuredContent["hits"]
+    assert hit["id"] == last["id"] != first["id"] and query in hit["text"]
+    assert hit["document_id"] == doc["id"] and "score" in hit
+    assert not {"context_rank", "global_rank"}.intersection(hit)
+    strict = await request("kb_search", **params, include_other_sources=False)
+    assert strict.structuredContent == response.structuredContent
+    expanded = await request(
+        "kb_search",
+        query="North lantern",
+        context_ids=[first["id"]],
+        include_other_sources=True,
+        collection="manuals",
+        limit=10,
+    )
+    ranked = expanded.structuredContent["hits"]
+    assert ranked[0]["id"] == second and ranked[0]["global_rank"] == 1
+    assert ranked[0]["context_rank"] is None and "北站" in ranked[0]["text"]
+    assert all(
+        row["collection"] == "manuals" and row["id"] not in (forbidden, foreign) for row in ranked
+    )
+    assert "Private revision." not in expanded.content[0].text
+    combined = await request(
+        "kb_search", query="North lantern", context_ids=[first["id"], second], collection="manuals"
+    )
+    assert combined.structuredContent["hits"][0]["id"] == second
+    for other in (forbidden, foreign, "unknown", last["id"]):
+        for expand in (False, True):
+            denied = await client.call_tool(
+                "kb_search",
+                {**params, "context_ids": [first["id"], other], "include_other_sources": expand},
+            )
+            assert denied.isError and query not in denied.content[0].text
+
+    guide.write_text("A revised " + query, encoding="utf8")
+    db.ingest(owner, guide, "manuals")
+    for expand in (False, True):
+        stale = await client.call_tool(
+            "kb_search",
+            {
+                "query": "North lantern",
+                "context_ids": [second, first["id"]],
+                "include_other_sources": expand,
+            },
+        )
+        assert stale.isError and "北站" not in stale.content[0].text
+    return {"query": "North lantern", "context_ids": [second]}
 
 
 async def _check_page_search(request, home, tmp_path):

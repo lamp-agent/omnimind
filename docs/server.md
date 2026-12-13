@@ -10,6 +10,10 @@ python -m uvicorn omnimind.server:create_app --factory --host 127.0.0.1 --port 8
 
 Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The [route browser](http://127.0.0.1:8765/api/docs) and [OpenAPI JSON](http://127.0.0.1:8765/api/openapi.json) are self-contained. These two contract endpoints and the static frontend do not require a token. The default profile accepts loopback clients only. It gives local processes read and write access to the selected tenant. Configure grants on multi-user machines.
 
+## Follow-up search
+
+Use [Chat](chat.md) at `/?chat` or submit a question with one current evidence ID per selected source. `POST /api/answer` accepts optional `context_ids`. `POST /api/search/sources` requires them and returns evidence hits. Only the search endpoint accepts `include_other_sources`, which defaults to false. Once supplied, all IDs must be valid and accessible in this request. See [the request format](chat.md#http).
+
 ## A round trip
 
 Run in an empty scratch directory. These requests create a synthetic document and return retrievable references. The final two requests illustrate follow-up by evidence ID and retrieval of an original byte range.
@@ -171,6 +175,8 @@ Send `Authorization: Bearer <token>` on each data request, including media playb
 Keep client tokens out of URLs, logs, source files and manifests. Serve the UI and API from the same origin. An external deployment needs authenticated access, TLS, correctly forwarded host and scheme, trusted proxy settings, capacity limits and a dedicated data directory. The [LampOS bridge](../integrations/lampos/README.md) uses its own signed requests and mappings when enabled. Local-only mode also limits that bridge to loopback.
 
 ## 中文说明
+
+通过[对话窗口](chat.md#中文说明)追问时，向 `POST /api/answer` 传 `context_ids` 可限定 1 至 6 份当前资料。只检索证据请用 `POST /api/search/sources`。资料失效时需重新选择。
 
 按页检索 PDF 使用 `POST /api/search/pages`。发送 `{"query":"租金支出","limit":5}`，可返回最多 5 页，每页一个真实片段。需要额外的整页图文向量时，见[页面索引说明](pages.md#中文说明)。
 

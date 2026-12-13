@@ -243,6 +243,27 @@ class KnowledgeBase(Catalog):
             who, query, media, collection, modalities, limit, mode, as_of, evidence_id, group_by
         )
 
+    def search_sources(
+        self,
+        who: Principal,
+        query: str,
+        *,
+        context_ids: list[str],
+        collection: str | None = None,
+        limit: int = 5,
+        include_other_sources: bool = False,
+    ) -> list[dict]:
+        """Search cited revisions, optionally mixing in other authorized sources."""
+        from .followup import search_sources
+
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 4096:
+            raise ValueError("Expected 1..4096 characters")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Limit must be 1..100")
+        return search_sources(
+            self, who, query.strip(), collection, limit, context_ids, include_other_sources
+        )
+
     def search_pages(
         self, who: Principal, query: str, *, collection: str | None = None, limit: int = 5
     ) -> list[dict]:
@@ -364,6 +385,16 @@ class KnowledgeBase(Catalog):
         )
 
     def answer(
-        self, who: Principal, query: str, *, collection: str | None = None, limit: int = 6
+        self,
+        who: Principal,
+        query: str,
+        *,
+        collection: str | None = None,
+        limit: int = 6,
+        context_ids: list[str] | None = None,
     ) -> dict:
+        if context_ids is not None:
+            from .followup import follow_up
+
+            return follow_up(self, who, query, collection, limit, context_ids)
         return answer(self, who, query, collection=collection, limit=limit)

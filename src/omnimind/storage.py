@@ -6,6 +6,7 @@ import contextlib
 import json
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -102,6 +103,13 @@ def check_collection(name: str) -> str:
     return name
 
 
+@dataclass(frozen=True, kw_only=True)
+class ReadingScope(Principal):
+    """A request-local subset of revisions resolved from authorized evidence."""
+
+    revisions: tuple[str, ...]
+
+
 def scope(
     who: Principal, collection: str | None = None, *, current: bool = True, as_of: str | None = None
 ) -> tuple[str, list]:
@@ -117,6 +125,11 @@ def scope(
     elif "*" not in who.collections:
         conditions.append("d.collection IN (" + ",".join("?" for _ in who.collections) + ")")
         args.extend(sorted(who.collections))
+    if isinstance(who, ReadingScope):
+        if not who.revisions or who.write:
+            raise PermissionError("Expected read-only document scope")
+        conditions.append("d.id IN (" + ",".join("?" for _ in who.revisions) + ")")
+        args.extend(who.revisions)
     if as_of is not None:
         at = timestamp(as_of)
         conditions.append("d.created_at<=? AND (d.retired_at IS NULL OR d.retired_at>?)")

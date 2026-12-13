@@ -171,6 +171,30 @@ class Question(BaseModel):
     limit: Limit = 6
 
 
+ContextIds = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=128)]], Field(min_length=1, max_length=6)
+]
+
+
+class SourceRequest(Question):
+    context_ids: ContextIds
+    include_other_sources: bool = Field(
+        default=False,
+        strict=True,
+        description="Also search other authorized documents in this collection. Off by default.",
+    )
+    limit: int = Field(default=5, ge=1, le=100, strict=True)
+
+
+class ChatQuestion(Question):
+    # Omitting the field is an ordinary question. An explicitly empty or null
+    # selection must never widen a follow-up to the entire library.
+    context_ids: ContextIds = Field(
+        default_factory=list,
+        description="One current evidence ID per source to search. Omit for ordinary retrieval.",
+    )
+
+
 class Review(Question):
     choices: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
         default=None, min_length=2, max_length=16
@@ -522,6 +546,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
         return kb.search(who, **body.model_dump())
 
+    @api.post("/search/sources", response_model=list[Hit])
+    def search_sources(who: Who, body: SourceRequest):
+        """Restrict to 1..6 cited sources unless other sources are explicitly requested."""
+        return kb.search_sources(who, **body.model_dump())
+
     @api.post("/search/pages", response_model=list[Hit])
     def search_pages(who: Who, body: PageRequest):
         """Search PDF pages using passage and whole-page rankings."""
@@ -603,8 +632,9 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         return Response(kb.preview(who, evidence_id), media_type="image/jpeg")
 
     @api.post("/answer", response_model=Answer)
-    def answer(who: Who, body: Question):
-        return kb.answer(who, **body.model_dump())
+    def answer(who: Who, body: ChatQuestion):
+        """Ask a new question, optionally restricted to previously cited sources."""
+        return kb.answer(who, **body.model_dump(exclude_unset=True))
 
     @api.post("/perceive", response_model=Answer)
     def perceive(who: Who, body: Review):
