@@ -167,6 +167,45 @@ func checkPages(call func(string, map[string]any) []byte, manual result) {
 	fmt.Println("PASS explicit expansion located the authorized manual outside the selected PDF")
 }
 
+func checkHistory(call func(string, map[string]any) []byte, manual result) {
+	type ranked struct {
+		result
+		QuestionRank int             `json:"question_rank"`
+		HistoryRank  json.RawMessage `json:"history_rank"`
+	}
+	var short, full struct{ Hits []ranked }
+	args := map[string]any{"query": "pavilion", "prior_questions": []string{"Maple product version SKU-209"}, "limit": 2}
+	check(json.Unmarshal(call("search", args), &short))
+	args["limit"] = 10
+	check(json.Unmarshal(call("search", args), &full))
+	if len(short.Hits) != 2 || len(full.Hits) < 3 {
+		panic("expected two current results and an additional history match")
+	}
+	for i, hit := range short.Hits {
+		if hit.QuestionRank != i+1 || string(hit.HistoryRank) != "null" ||
+			hit.result != full.Hits[i].result || full.Hits[i].QuestionRank != i+1 {
+			panic("prior questions displaced a leading current result")
+		}
+	}
+	seen := map[string]bool{}
+	found := false
+	for _, hit := range full.Hits {
+		if hit.EvidenceID == "" || seen[hit.EvidenceID] || hit.Collection != "published-manuals" {
+			panic("unexpected or duplicate history citation")
+		}
+		seen[hit.EvidenceID] = true
+		if hit.result == manual {
+			var rank int
+			check(json.Unmarshal(hit.HistoryRank, &rank))
+			found = rank > 0
+		}
+	}
+	if !found {
+		panic("prior questions lost the authorized manual or its ranking")
+	}
+	fmt.Println("PASS prior questions preserved both current leaders and added a ranked authorized manual")
+}
+
 // Start the fixture with test-only material sent over an anonymous pipe.
 // The only stdout reply is the ephemeral TCP port. EOF requests shutdown.
 func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac string) (string, func()) {
@@ -323,6 +362,7 @@ func main() {
 	checkAttachment(call, hit, red)
 	checkDocumentAttachment(call)
 	checkPages(call, hit)
+	checkHistory(call, hit)
 
 	var ordered struct {
 		Pairs []struct {

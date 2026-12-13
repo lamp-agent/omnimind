@@ -199,6 +199,40 @@ for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
 
+### Follow up using earlier questions
+
+For a short follow-up whose subject appeared in a previous question, call
+`kb_search` with the relevant user questions, oldest first.
+
+```json
+{"query":"Where is the entrance?","prior_questions":["Which museums are nearby?","Where is the Maple gallery?"],"limit":5}
+```
+
+The client chooses the questions. Only send them with permission to read
+and share them, and only while the participants, grants and collection
+remain unchanged. Otherwise start a fresh search. Exclude assistant replies,
+tool output and system messages. The service rechecks current access on
+each search. It cannot verify who wrote the text or who consented to share it.
+
+Supply a nonblank `query` and 1–3 nonblank questions. Search trims each
+string and joins the current question and then the earlier ones, newest
+first, with `\n`. The combined text must fit in 2,048 characters including
+line breaks. Only `collection` and `limit` (1–10, default 5) may also be
+supplied. A null or empty list, `context_ids`, or any other option, even
+an explicit default, is rejected.
+
+The first two places go to matches for the current question when available.
+Search then adds matches for the combined text in rank order and fills any
+remaining places from the current question. Each evidence ID appears once.
+Each hit keeps its citation and adds `question_rank` and `history_rank`
+respectively, starting at 1 or `null` if absent. With `limit` 1 or 2 only
+the current question runs and `history_rank` is always `null`.
+
+This option is for retrieval only. Remote MCP uses the same authenticated
+`/api/mcp/tools` bridge. The equivalent REST request to
+`POST /api/search/history` returns a list with the ranks in each hit's
+`scores` object.
+
 ### Follow up within selected sources
 
 Suppose a previous search cited a floor plan and a visitor guide. To find
@@ -393,6 +427,24 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**带上文问题追问。** 例如用户省略了场馆名称，可向 `kb_search` 传入
+`{"query":"入口在哪？","prior_questions":["附近有哪些博物馆？","枫叶美术馆在哪？"],"limit":5}`。
+调用方按从早到晚的顺序选取 1 至 3 条用户问题。须先获准读取和转交这些问题，
+且参与者、权限、集合都未改变。否则请用本轮问题重新查找。请勿传入助手答复、
+工具输出或系统消息。服务每次都重新核验当前可读范围，无法根据文字确认作者或许可。
+
+本轮和此前问题都不能为空。逐条去掉首尾空白后，先放本轮问题，
+再按从近到远的顺序加入此前问题，用 `\n` 分隔，含换行最多 2,048 个字符。
+仅可另传 `collection` 和 `limit`（1 至 10 条，默认 5）。传入 `null`、空数组、
+`context_ids` 或其他选项均会被拒绝，即使其他选项取默认值也一样。
+
+前两条优先保留本轮命中，再按合并问题的排名去重加入片段，最后用本轮剩余结果补齐。
+每条命中保留原始引用，另附 `question_rank`（本轮排名）和 `history_rank`（合并问题排名）。
+排名从 1 开始，未命中为 `null`。`limit` 为 1 或 2 时只检索本轮问题，
+`history_rank` 为 `null`。此选项仅用于检索。远程 MCP 沿用需认证的
+`/api/mcp/tools`。等价的 REST 接口 `POST /api/search/history` 返回列表，
+两个排名在每条结果的 `scores` 中。
 
 **限定上轮资料追问。** 向 `kb_search` 传入
 `{"query":"北门入口","context_ids":["<平面图的 hit.id>","<指南的 hit.id>"],"limit":3}`。

@@ -6,7 +6,9 @@ When a user stays with the same manual, the source of the previous answer can na
 
 ## Validation results
 
-Each row has the same five-result limit. The first three rows use no annotated source as a query input. The final two are diagnostics in which the previous source document is already known from the prior agent's human annotation. The dataset does not establish that a user received that reference.
+Each row has the same five-result limit. The first three rows use the current utterance alone or with the top result for the preceding user utterance. For every eligible turn the runner finishes these rankings before looking up the human-annotated source of the immediately preceding agent turn. The final two rows use that source as a diagnostic. The dataset does not establish that a user received that reference.
+
+The columns compare the supporting spans of the preceding and current agent turns. A **repeated span** means at least one interval has exactly the same document, start and end in both turns. The current turn may also require new intervals. **Same source, new spans** means the source documents stayed the same and no interval matched exactly. Partial overlaps count as new spans. **Different source** means the two sets of documents are disjoint.
 
 | Input and search policy | All 3,269 | Same source, new spans (2,301) | Repeated span (85) | Different source (883) |
 | --- | ---: | ---: | ---: | ---: |
@@ -20,7 +22,7 @@ The primary comparison added **132 fully covered turns** (35.39% to 39.43%). Cov
 
 The main gain came from 165 additional turns with new spans in the same document and nine with a repeated span. On document switches, complete coverage fell from 408/883 to 366/883. Of these 883 switches, 213 returned to a document cited earlier in the dialogue. The five-result budget is a maximum. Both mixed lists and ordinary search returned all 16,345 slots, while the predicted-only and given-only policies returned 14,093 and 13,288 chunks respectively.
 
-The previous question's first hit matched its annotated document on only 1,007 of 3,269 turns. Blindly restricting the next search to that prediction dropped coverage to 642. Even with perfect knowledge of the preceding source, restricting the search to it misses every switch. Conversely, mixing in other documents costs 335 complete matches when a new span in the known document was needed. The desk therefore keeps the user's explicit limit. An agent can choose a wider retrieval policy **only when the user has not restricted the search to those sources**.
+The first hit for the preceding user utterance matched a cited document of the immediately preceding agent turn on 1,007 of 3,269 turns. Restricting the next search to that prediction dropped coverage to 642. Even with perfect knowledge of the preceding source, restricting the search to it misses every switch. Conversely, mixing in other documents costs 335 complete matches when a new span in the known document was needed. The desk therefore keeps the user's explicit limit. An agent can choose a wider retrieval policy **only when the user has not restricted the search to those sources**.
 
 ## What the service does
 
@@ -47,4 +49,4 @@ The [loader](../benchmarks/dialogue_data.py) checks the archive size, SHA-256 an
 
 这组验证以找全原文区间为准。当前问题单独搜全库时，前五条结果在 3,269 轮里找全了 1,157 轮。把上一轮检索首项当成唯一资料，降至 642 轮。兼顾上轮来源和全库，增加至 1,289 轮。若用户明确要求只查所选资料，仍应保持限定。只有用户允许检索其他资料时才可选择扩展模式。
 
-最后两行假设已从人工标注得知上一轮资料，不能当成自动选中率。评测没有对生成的答案打分。
+每轮先完成前三种检索，再依据当前问题前一条客服发言的人工标注确定来源，做最后两组对照。“重复区间”表示两轮至少有一段证据的文档和起止位置完全相同，当前轮还可能需要其他段落。若文档相同且没有任何一段证据完全重合，即使部分文字重叠，也归入“同源新区间”。评测没有对生成的答案打分。

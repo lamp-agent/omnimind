@@ -176,6 +176,16 @@ ContextIds = Annotated[
 ]
 
 
+class HistoryRequest(Question):
+    query: str = Field(min_length=1, max_length=2048)
+    prior_questions: list[Annotated[str, Field(min_length=1, max_length=2048)]] = Field(
+        min_length=1,
+        max_length=3,
+        description="Prior user questions, oldest first. Limit all questions and line breaks to 2048 characters.",
+    )
+    limit: int = Field(default=5, ge=1, le=10, strict=True)
+
+
 class SourceRequest(Question):
     context_ids: ContextIds
     include_other_sources: bool = Field(
@@ -545,6 +555,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     def search(who: Who, body: Search):
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
         return kb.search(who, **body.model_dump())
+
+    @api.post("/search/history", response_model=list[Hit])
+    def search_history(who: Who, body: HistoryRequest):
+        """Keep the first two current matches, then fill using explicit earlier questions."""
+        return kb.search_history(who, **body.model_dump())
 
     @api.post("/search/sources", response_model=list[Hit])
     def search_sources(who: Who, body: SourceRequest):

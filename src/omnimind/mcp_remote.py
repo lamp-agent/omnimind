@@ -115,12 +115,13 @@ class Remote:
                 del arguments["group_by"]
             if arguments.get("include_other_sources") is False:
                 arguments.pop("include_other_sources")
-            for field in ("attachment_limit", "context_ids"):
+            for field in ("attachment_limit", "context_ids", "prior_questions"):
                 if arguments.get(field) is None:
                     arguments.pop(field, None)
             if (
                 "attachment_limit" in arguments
                 or "context_ids" in arguments
+                or "prior_questions" in arguments
                 or arguments.get("group_by") == "page"
             ):
                 # Text-only searches reject media filters, even null defaults.

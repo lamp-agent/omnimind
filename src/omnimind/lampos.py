@@ -32,6 +32,7 @@ _PASSPORT = "lamp-remote-passport+jwt"
 _MAX_BODY = 16 * 1024
 _ID = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^\S(?:[^\x00\r\n]*\S)?$")]
 _SOURCE_ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
+_QUESTION = Annotated[str, Field(min_length=1, max_length=2048, pattern=r"\S")]
 _MODALITY = Literal["text", "image", "audio", "video", "pdf"]
 
 
@@ -68,6 +69,7 @@ class _Settings(_Strict):
 
 class _Search(_Strict):
     query: str = Field("", min_length=1, max_length=2048)
+    prior_questions: list[_QUESTION] | None = Field(None, min_length=1, max_length=3)
     context_ids: list[_SOURCE_ID] | None = Field(None, min_length=1, max_length=6)
     include_other_sources: bool = False
     evidence_id: str | None = Field(None, min_length=1, max_length=256)
@@ -76,6 +78,22 @@ class _Search(_Strict):
     group_by: Literal["evidence", "document", "page"] = "evidence"
     limit: int = Field(5, ge=1, le=20)
     attachment_limit: int | None = Field(None, ge=1, le=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_history(cls, data):
+        if not isinstance(data, dict) or "prior_questions" not in data:
+            return data
+        if not data.keys() <= {"query", "prior_questions", "collection", "limit"}:
+            raise ValueError("History search accepts only a text query, collection and limit")
+        from .followup import history_queries
+
+        query, _ = history_queries(data.get("query"), data["prior_questions"])
+        return {
+            **data,
+            "query": query,
+            "prior_questions": [q.strip() for q in data["prior_questions"]],
+        }
 
     @model_validator(mode="after")
     def check_search_mode(self):
@@ -320,6 +338,15 @@ def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
     }
 
 
+def _search_results(hits: list[dict], *, ranks: tuple[str, ...] = ()) -> dict:
+    refs = []
+    for hit in hits:
+        row = _project(hit, 450)
+        row.update({name: hit["scores"][name] for name in ranks})
+        refs.append(row)
+    return {"hits": refs}
+
+
 def _page_reference(hit: dict) -> dict:
     scores = hit["scores"]
     return dict(
@@ -367,20 +394,23 @@ def router(kb: KnowledgeBase) -> APIRouter:
                 raise ValueError
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
+            if q.prior_questions is not None:
+                hits = await run_in_threadpool(
+                    kb.search_history,
+                    who,
+                    q.query,
+                    prior_questions=q.prior_questions,
+                    collection=q.collection,
+                    limit=q.limit,
+                )
+                return _search_results(hits[: q.limit], ranks=("question_rank", "history_rank"))
             if q.context_ids is not None:
                 options = q.model_dump(include={"context_ids", "collection", "limit"})
                 if q.include_other_sources:
                     options["include_other_sources"] = True
                 hits = await run_in_threadpool(kb.search_sources, who, q.query, **options)
-                hits = hits[: q.limit]
-                refs = [_project(hit, 450) for hit in hits]
-                if q.include_other_sources:
-                    for row, hit in zip(refs, hits, strict=True):
-                        row.update(
-                            context_rank=hit["scores"]["context_rank"],
-                            global_rank=hit["scores"]["global_rank"],
-                        )
-                return {"hits": refs}
+                ranks = ("context_rank", "global_rank") if q.include_other_sources else ()
+                return _search_results(hits[: q.limit], ranks=ranks)
             if q.group_by == "page":
                 hits = await run_in_threadpool(
                     kb.search_pages, who, q.query, collection=q.collection, limit=q.limit
@@ -403,7 +433,12 @@ def router(kb: KnowledgeBase) -> APIRouter:
                     ],
                 }
             args = q.model_dump(
-                exclude={"attachment_limit", "context_ids", "include_other_sources"}
+                exclude={
+                    "attachment_limit",
+                    "context_ids",
+                    "include_other_sources",
+                    "prior_questions",
+                }
             )
             if q.group_by == "evidence":
                 # Preserve the pre-1.3 call signature for existing search adapters.
@@ -414,7 +449,7 @@ def router(kb: KnowledgeBase) -> APIRouter:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid search arguments") from exc
-        return {"hits": [_project(hit, 450) for hit in hits]}
+        return _search_results(hits)
 
     @api.post("/evidence")
     async def evidence(request: Request) -> dict:

@@ -41,6 +41,7 @@ _INSTRUCTIONS = (
 _MAX_UPLOAD = 4 * 1024 * 1024
 _ID = Annotated[str, Field(min_length=1, max_length=256)]
 _SOURCE_ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
+_QUESTION = Annotated[str, Field(min_length=1, max_length=2048, pattern=r"\S")]
 _MODALITY = Literal["text", "image", "audio", "video", "pdf"]
 _KIND = Literal["auto", "image", "audio"]
 _MIME = Literal["image/jpeg", "image/png", "audio/wav", "video/mp4"]
@@ -60,6 +61,18 @@ class _Filter(_Args):
 class _Search(_Filter):
     query: str = Field(min_length=1, max_length=2048)
     limit: int = Field(5, ge=1, le=20, description="At most 10, or 20 with attachment_limit.")
+    prior_questions: (
+        Annotated[list[_QUESTION], Field(min_length=1, max_length=3)] | SkipJsonSchema[None]
+    ) = Field(
+        default_factory=lambda: None,
+        description=(
+            "Optional earlier user questions, oldest first. Use only with permission and "
+            "unchanged participants, grants and collection. Never pass answers. Include "
+            "only query, prior_questions, optional collection and limit (1 to 10). "
+            "Up to 2048 characters after trimming and joining with newlines. "
+            "The first two slots prioritize the current question."
+        ),
+    )
     context_ids: (
         Annotated[
             list[_SOURCE_ID],
@@ -98,6 +111,22 @@ class _Search(_Filter):
             "Verify binding.text_id and binding.media_id. The seed may be a different passage."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_history(cls, data):
+        if not isinstance(data, dict) or "prior_questions" not in data:
+            return data
+        if not data.keys() <= {"query", "prior_questions", "collection", "limit"}:
+            raise ValueError("History search accepts only a text query, collection and limit")
+        from .followup import history_queries
+
+        query, _ = history_queries(data.get("query"), data["prior_questions"])
+        return {
+            **data,
+            "query": query,
+            "prior_questions": [q.strip() for q in data["prior_questions"]],
+        }
 
     @model_validator(mode="after")
     def check_search_mode(self):
@@ -192,7 +221,7 @@ _TOOLS = {
     "kb_search": (
         _Search,
         "Find ranked, citable evidence across text, images, PDFs and media. "
-        "Use context_ids for follow-ups restricted to previously cited sources.",
+        "Use context_ids to select sources or prior_questions to help resolve a follow-up.",
     ),
     "kb_search_media": (
         _Media,
@@ -335,8 +364,13 @@ def _preview(kb: KnowledgeBase, who: Principal, hit: dict, kind: _KIND) -> tuple
         return buf.getvalue(), "image/jpeg"
 
 
-def _results(hits: list[dict]) -> dict:
-    return {"hits": [dict(_citation(hit), score=hit["score"]) for hit in hits]}
+def _results(hits: list[dict], *, ranks: tuple[str, ...] = ()) -> dict:
+    records = []
+    for hit in hits:
+        row = dict(_citation(hit), score=hit["score"])
+        row.update({name: hit["scores"][name] for name in ranks})
+        records.append(row)
+    return {"hits": records}
 
 
 def _page_citation(hit: dict) -> dict:
@@ -428,19 +462,22 @@ def _invoke(kb: KnowledgeBase, who: Principal, args: _Args) -> tuple[list, dict]
                 hits = [hit for hit in hits if hit["id"] != args.evidence_id]
                 return [], _results(hits[: args.limit])
         assert isinstance(args, _Search)
+        if args.prior_questions is not None:
+            hits = kb.search_history(
+                who,
+                args.query,
+                prior_questions=args.prior_questions,
+                collection=args.collection,
+                limit=args.limit,
+            )
+            return [], _results(hits[: args.limit], ranks=("question_rank", "history_rank"))
         if args.context_ids is not None:
             options = args.model_dump(include={"context_ids", "collection", "limit"})
             if args.include_other_sources:
                 options["include_other_sources"] = True
             hits = kb.search_sources(who, args.query, **options)[: args.limit]
-            result = _results(hits)
-            if args.include_other_sources:
-                for row, hit in zip(result["hits"], hits, strict=True):
-                    row.update(
-                        context_rank=hit["scores"]["context_rank"],
-                        global_rank=hit["scores"]["global_rank"],
-                    )
-            return [], result
+            ranks = ("context_rank", "global_rank") if args.include_other_sources else ()
+            return [], _results(hits, ranks=ranks)
         if args.group_by == "page":
             hits = kb.search_pages(who, args.query, collection=args.collection, limit=args.limit)
             return [], {"hits": [_page_citation(hit) for hit in hits[: args.limit]]}

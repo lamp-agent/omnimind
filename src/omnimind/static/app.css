@@ -465,11 +465,13 @@ main {
   font-size: 20px;
 }
 .chat-heading .button,
+#historyOpen,
 #releaseChat {
   color: var(--soft);
   padding-inline: 8px;
 }
 .chat-heading svg,
+#historyOpen svg,
 #releaseChat svg,
 .chat-follow svg {
   width: 16px;
@@ -609,6 +611,79 @@ main {
   text-align: center;
   font-size: 12px;
 }
+#historyOpen {
+  color: var(--teal);
+}
+#historyForm {
+  gap: 11px;
+}
+.history-choices {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+#historyForm .history-choices label {
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 6px;
+  cursor: pointer;
+  white-space: pre-wrap;
+  font-weight: 400;
+}
+.history-choices label:has(:checked) {
+  color: var(--teal);
+  background: var(--wash);
+}
+.history-choices input {
+  margin: 2px 0;
+  padding: 0;
+  height: 16px;
+  accent-color: var(--teal);
+}
+#historyQuery {
+  resize: vertical;
+  width: 100%;
+  max-height: 24dvh;
+}
+.history-results h3 {
+  margin: 0 0 6px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.history-results h3 svg {
+  margin-right: 7px;
+  color: var(--teal);
+}
+.history-hit {
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.history-hit .result {
+  border-bottom: none;
+  padding: 0;
+}
+.history-results .result p {
+  margin: 6px 0;
+  line-height: 1.65;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+}
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.history-meta .chat-follow {
+  margin: 0 0 0 auto;
+  padding-block: 4px;
+  min-height: 32px;
+  font-size: 12px;
+}
+.history-results .page-info {
+  min-width: 0;
+  gap: 2px 10px;
+}
 @media (max-width: 820px) {
   #chatView {
     height: calc(100dvh - 62px);
@@ -627,6 +702,17 @@ main {
   }
   #chatForm {
     padding: 7px 9px 9px;
+  }
+  #historyOpen {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  #historyQuery {
+    font-size: 16px;
+  }
+  #historyForm .actions {
+    gap: 4px;
+    margin: 0;
   }
   #chatFiles:has(:nth-child(3)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

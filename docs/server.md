@@ -14,6 +14,8 @@ Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The
 
 Use [Chat](chat.md) at `/?chat` or submit a question with one current evidence ID per selected source. `POST /api/answer` accepts optional `context_ids`. `POST /api/search/sources` requires them and returns evidence hits. Only the search endpoint accepts `include_other_sources`, which defaults to false. Once supplied, all IDs must be valid and accessible in this request. See [the request format](chat.md#http).
 
+`POST /api/search/history` uses one to three [explicit prior questions](chat.md#search-with-earlier-questions). Send a query, `prior_questions` in chronological order and optionally a collection and result limit. The route returns candidate hits. It rejects source IDs.
+
 ## A round trip
 
 Run in an empty scratch directory. These requests create a synthetic document and return retrievable references. The final two requests illustrate follow-up by evidence ID and retrieval of an original byte range.
@@ -177,6 +179,8 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 ## 中文说明
 
 通过[对话窗口](chat.md#中文说明)追问时，向 `POST /api/answer` 传 `context_ids` 可限定 1 至 6 份当前资料。只检索证据请用 `POST /api/search/sources`。资料失效时需重新选择。
+
+未限定来源时，可用 `POST /api/search/history` [结合近期问题检索](chat.md#结合最近的问题查资料)。按时间顺序显式发送一至三个用户问题，返回候选原件。
 
 按页检索 PDF 使用 `POST /api/search/pages`。发送 `{"query":"租金支出","limit":5}`，可返回最多 5 页，每页一个真实片段。需要额外的整页图文向量时，见[页面索引说明](pages.md#中文说明)。
 

@@ -341,6 +341,7 @@ async function refresh() {
 }
 function changeView(view) {
   navOpen(false);
+  if (view !== 'chat') closeHistory();
   if ((state.view === 'chat') !== (view === 'chat'))
     history.replaceState(null, '', view === 'chat' ? '/?chat' : '/');
   state.view = view;
@@ -1665,6 +1666,7 @@ function answerCard(result, reviewing, open) {
 // A turn keeps its own citations locally. Only an explicit follow-up selection
 // contributes evidence IDs to future requests, one per immutable file version.
 function clearChat() {
+  closeHistory();
   chat.task?.abort();
   chat.task = null;
   chat.turns = [];
@@ -1719,6 +1721,8 @@ function chatControls() {
   const draft = $('chatQuery').value.trim();
   $('chatSend').disabled = restricted() || !!chat.task || chat.stale || !draft;
   $('clearChat').disabled = !chat.turns.length && !chat.sources.length && !draft;
+  $('historyOpen').hidden = restricted() || !chat.turns.length || !!chat.sources.length;
+  $('historyOpen').disabled = !!chat.task;
 }
 
 function renderChatScope() {
@@ -1727,7 +1731,7 @@ function renderChatScope() {
   query.disabled = restricted();
   query.placeholder = n
     ? t('用资料中的关键词追问…', 'Use words from these files…')
-    : t('输入问题，按 Enter 发送…', 'Ask a question and press Enter…');
+    : t('输入问题，按 Enter 发送…', 'Ask a question…');
   $('chatRange').textContent = n
     ? t('仅在 ' + n + ' 份资料中追问', 'Limited to ' + fileCount(n))
     : t('检索范围 · ', 'Search scope · ') + scopeName();
@@ -1746,6 +1750,7 @@ function renderChatScope() {
 
 function selectChatSources(sources) {
   if (chat.task || restricted()) return;
+  closeHistory();
   // A scope can outlive the turn that supplied it. Retain labels and identifiers only.
   chat.sources = sources.map((hit) => ({
     id: hit.id,
@@ -1764,6 +1769,22 @@ function selectChatSources(sources) {
 function chatTurn(turn) {
   const message = el('p', { class: 'chat-question' }, turn.query);
   const row = el('article', { class: 'chat-turn' }, message);
+  if (turn.hits) {
+    const n = turn.priorCount;
+    message.append(
+      el(
+        'small',
+        {},
+        t(
+          '结合 ' + n + ' 个历史问题检索',
+          'Searched with ' + n + (n === 1 ? ' earlier question' : ' earlier questions'),
+        ),
+      ),
+    );
+    row.append(historyResults(turn.hits));
+    appendChatFollowUp(row, turn.hits);
+    return row;
+  }
   if (turn.limit)
     message.append(
       el('small', {}, t('限 ' + turn.limit + ' 份资料', 'Limited to ' + fileCount(turn.limit))),
@@ -1789,12 +1810,19 @@ function chatTurn(turn) {
   row.append(answerCard(result, false, open));
   if (!result.citations.length) return row;
   const sources = div('chat-sources');
-  const files = new Map();
   result.citations.forEach((hit, index) => {
     sources.append(chatSource(hit, () => open(hit, index), index));
-    if (hit.id && hit.document_id && !files.has(hit.document_id)) files.set(hit.document_id, hit);
   });
   row.append(sources);
+  appendChatFollowUp(row, result.citations);
+  return row;
+}
+
+function appendChatFollowUp(row, hits) {
+  const files = new Map();
+  for (const hit of hits) {
+    if (hit.id && hit.document_id && !files.has(hit.document_id)) files.set(hit.document_id, hit);
+  }
   if (files.size && files.size <= 6) {
     const follow = t('在这些资料中追问', 'Follow up in these files');
     const choose = btn(
@@ -1806,10 +1834,180 @@ function chatTurn(turn) {
     );
     row.append(choose);
   }
-  return row;
 }
 
-function renderChat(scroll = false) {
+function historyResults(hits) {
+  const title = t('候选证据', 'Matching evidence');
+  const list = div('history-results', el('h3', {}, icon('search'), title + ' · ' + hits.length));
+  if (!hits.length) {
+    list.append(small(t('没有找到证据。试试调整问题。', 'No matches. Try changing the questions.')));
+    return list;
+  }
+  const multiple = new Set(hits.map((hit) => hit.document_id)).size > 1;
+  hits.forEach((hit, index) => {
+    const head = div('row-heading', badge(hit), el('b', { class: 'truncate' }, hit.title));
+    if (where(hit)) head.append(el('span', { class: 'where' }, where(hit)));
+    const body = div('result-body', head);
+    if (hit.text) body.append(el('p', {}, hit.text));
+    const info = div('page-info');
+    if (!state.scope) info.append(el('span', { class: 'truncate' }, hit.collection));
+    for (const [rank, name] of [
+      [hit.scores?.question_rank, t('当前问题', 'Current')],
+      [hit.scores?.history_rank, t('结合历史', 'With history')],
+    ]) {
+      if (Number.isSafeInteger(rank) && rank > 0)
+        info.append(el('span', {}, name + ' #' + count(rank)));
+    }
+    const show = btn(
+      null,
+      title + ' ' + (index + 1) + ' · ' + reviewLabel(hit),
+      null,
+      () => details(hit),
+      'result',
+    );
+    show.append(body, icon('right'));
+    const meta = div('history-meta', info);
+    if (multiple) {
+      const one = t('只问此资料', 'Only this file');
+      meta.append(
+        btn(
+          one,
+          one + ' · ' + reviewLabel(hit),
+          null,
+          () => selectChatSources([hit]),
+          'button quiet chat-follow',
+        ),
+      );
+    }
+    list.append(div('history-hit', show, meta));
+  });
+  return list;
+}
+
+function closeHistory() {
+  if ($('historyForm') && $('modal').open) $('modal').close();
+}
+
+// The dialog owns the selection and request. There is no persistent history mode.
+function openHistory() {
+  if (state.view !== 'chat' || restricted() || chat.task || chat.sources.length || !chat.turns.length)
+    return;
+  const modal = $('modal');
+  const controller = new AbortController();
+  const scope = state.scope;
+  const body = el('div', { class: 'modal-body', id: 'historyForm' });
+  const choices = div('history-choices');
+  const recent = chat.turns.slice(-3).map((turn) => {
+    const question = turn.query.trim();
+    const box = el('input', { type: 'checkbox', autocomplete: 'off', onchange: update });
+    choices.append(el('label', {}, box, el('span', {}, question)));
+    return { question, box };
+  });
+  const input = el('textarea', {
+    id: 'historyQuery',
+    rows: 2,
+    value: $('chatQuery').value,
+    autocomplete: 'off',
+    'aria-describedby': 'historyCount historyError',
+    oninput: update,
+  });
+  const counter = el('span', { class: 'muted', id: 'historyCount', role: 'status' });
+  const error = el('div', { class: 'danger', id: 'historyError', role: 'alert' });
+  const cancel = t('取消', 'Cancel');
+  const labelText = t('检索资料', 'Find evidence');
+  const search = btn(labelText, labelText, 'search', submitHistory, 'button primary');
+  search.id = 'historySearch';
+  body.append(
+    small(
+      t(
+        '只向检索服务发送当前问题和勾选的 1–3 个问题。若配置了外部检索模型，它也会收到这些问题。',
+        'Only your current question and 1–3 selected questions go to the search service and any configured external retrieval model.',
+      ),
+    ),
+    choices,
+    label(t('当前问题', 'Current question'), input),
+    counter,
+    error,
+    div('actions', btn(cancel, cancel, null, closeHistory), search),
+  );
+
+  function update() {
+    const query = input.value.trim();
+    const prior = recent.filter(({ box }) => box.checked).map(({ question }) => question);
+    const length = Array.from([query, ...prior].join('\n')).length;
+    counter.textContent =
+      t('已选 ' + prior.length + ' 个问题', prior.length + ' selected') +
+      ' · ' +
+      length +
+      ' / 2048 ' +
+      t('字符', 'characters');
+    error.textContent =
+      length > 2048
+        ? t(
+            '问题合计不能超过 2048 个字符，包含分隔换行。',
+            'Shorten the questions to 2,048 characters in total, including line breaks.',
+          )
+        : '';
+    search.disabled = !query || !prior.length || length > 2048;
+    return { query, prior_questions: prior, ...collArg(), limit: 5 };
+  }
+
+  function active() {
+    return (
+      !controller.signal.aborted &&
+      modal.open &&
+      body.isConnected &&
+      state.view === 'chat' &&
+      state.scope === scope &&
+      !restricted() &&
+      !chat.sources.length &&
+      !chat.task
+    );
+  }
+
+  async function submitHistory() {
+    if (!active() || search.disabled) return;
+    const json = update();
+    if (search.disabled) return;
+    const fields = [input, search, ...recent.map(({ box }) => box)];
+    fields.forEach((field) => (field.disabled = true));
+    search.textContent = t('检索中…', 'Searching…');
+    try {
+      const hits = await api('/api/search/history', {
+        method: 'POST',
+        json,
+        signal: controller.signal,
+      });
+      if (!active()) return;
+      if (
+        !Array.isArray(hits) ||
+        hits.some((hit) => !hit?.id || !hit.document_id || (scope && hit.collection !== scope))
+      ) {
+        error.textContent = t(
+          '无法核实检索范围，请重新检索。',
+          'Unable to verify the search scope. Try again.',
+        );
+        return;
+      }
+      modal.close();
+      appendTurn({ query: json.query, priorCount: json.prior_questions.length, hits });
+    } catch (err) {
+      if (active()) error.textContent = errorText(err);
+    } finally {
+      if (active()) {
+        fields.forEach((field) => (field.disabled = false));
+        search.replaceChildren(icon('search'), labelText);
+      }
+    }
+  }
+
+  modal.addEventListener('close', () => controller.abort(), { once: true });
+  update();
+  showModal(t('结合最近问题查资料', 'Search with recent questions'), body);
+  recent[0].box.focus();
+}
+
+function renderChat(update = 'all') {
   renderChatScope();
   if (state.view !== 'chat' || restricted()) return;
   const log = $('chatLog');
@@ -1827,30 +2025,36 @@ function renderChat(scroll = false) {
   const previous = log.scrollTop;
   const atEnd = log.scrollHeight - previous - log.clientHeight < 32;
   // Incremental updates keep earlier citations focused and avoid reading the entire log again.
-  if (!scroll) log.replaceChildren(...chat.turns.map(chatTurn));
-  else if (chat.task) {
+  if (update === 'all') log.replaceChildren(...chat.turns.map(chatTurn));
+  else if (update === 'append') {
     if (chat.turns.length === 1) log.replaceChildren();
     if (log.children.length >= 20) log.firstElementChild.remove();
     log.append(chatTurn(chat.turns.at(-1)));
   } else log.lastElementChild.replaceWith(chatTurn(chat.turns.at(-1)));
   log.querySelectorAll('.chat-follow').forEach((button) => (button.disabled = !!chat.task));
-  log.scrollTop = scroll && (chat.task || atEnd) ? log.lastElementChild.offsetTop : previous;
+  log.scrollTop =
+    update === 'append' || (update === 'finish' && atEnd) ? log.lastElementChild.offsetTop : previous;
+}
+
+function appendTurn(turn) {
+  chat.turns.push(turn);
+  if (chat.turns.length > 20) chat.turns.shift();
+  $('chatQuery').value = '';
+  renderChat('append');
+  if (!turn.hits) $('chatQuery').focus();
 }
 
 async function sendChat() {
   const input = $('chatQuery');
   const query = input.value.trim();
-  if (!query || restricted() || chat.task || chat.stale || state.view !== 'chat') return;
+  if (!query || restricted() || chat.task || chat.stale || state.view !== 'chat' || $('modal').open)
+    return;
   const task = (chat.task = new AbortController());
   const documents = new Set(chat.sources.map((hit) => hit.document_id));
   const turn = { query, limit: documents.size };
   const args = { query, ...collArg(), limit: 6 };
   if (documents.size) args.context_ids = chat.sources.map((hit) => hit.id);
-  chat.turns.push(turn);
-  if (chat.turns.length > 20) chat.turns.shift();
-  input.value = '';
-  renderChat(true);
-  input.focus();
+  appendTurn(turn);
   try {
     const result = await api('/api/answer', { method: 'POST', signal: task.signal, json: args });
     if (task.signal.aborted) return;
@@ -1877,13 +2081,14 @@ async function sendChat() {
     if (chat.task === task) {
       chat.task = null;
       if (turn.issue && !input.value) input.value = query;
-      renderChat(true);
+      renderChat('finish');
     }
   }
 }
 
 window.addEventListener('pagehide', clearChat);
 $('clearChat').onclick = clearChat;
+$('historyOpen').onclick = openHistory;
 $('releaseChat').onclick = () => selectChatSources([]);
 $('chatQuery').oninput = chatControls;
 $('chatQuery').onkeydown = (e) => {

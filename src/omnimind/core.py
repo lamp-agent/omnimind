@@ -243,6 +243,20 @@ class KnowledgeBase(Catalog):
             who, query, media, collection, modalities, limit, mode, as_of, evidence_id, group_by
         )
 
+    def search_history(
+        self,
+        who: Principal,
+        query: str,
+        *,
+        prior_questions: list[str],
+        collection: str | None = None,
+        limit: int = 5,
+    ) -> list[dict]:
+        """Search with up to three earlier user questions, supplied oldest first."""
+        from .followup import search_history
+
+        return search_history(self, who, query, collection, limit, prior_questions)
+
     def search_sources(
         self,
         who: Principal,

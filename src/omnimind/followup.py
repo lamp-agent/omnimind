@@ -78,6 +78,50 @@ def selected_sources(kb, who, collection, context_ids):
         yield _ReadingView(kb, db, reader), reader
 
 
+def history_queries(query: str, prior_questions: list[str]) -> tuple[str, str]:
+    """Receive questions in conversation order. Give the current question first priority."""
+    if not isinstance(prior_questions, list) or not 1 <= len(prior_questions) <= 3:
+        raise ValueError("Provide 1..3 prior user questions in chronological order")
+    questions = [query, *reversed(prior_questions)]
+    if any(not isinstance(q, str) or not q.strip() for q in questions):
+        raise ValueError("Each question must be a nonblank string")
+    expanded = "\n".join(q.strip() for q in questions)
+    if len(expanded) > 2048:
+        raise ValueError("Questions including line separators must fit within 2048 characters")
+    return query.strip(), expanded
+
+
+def search_history(kb, who, query, collection, limit, prior_questions):
+    """Mix a current-only ranking with an explicit user-only query, in one read snapshot."""
+    if type(limit) is not int or not 1 <= limit <= 10:
+        raise ValueError("Limit must be 1..10")
+    current, expanded = history_queries(query, prior_questions)
+    with kb.connection() as db:
+        view = _ReadingView(kb, db, who)
+        direct = view.search(who, current, collection=collection, limit=limit)
+        contextual = (
+            view.search(who, expanded, collection=collection, limit=limit) if limit > 2 else []
+        )
+    question_rank = {h["id"]: i for i, h in enumerate(direct, 1)}
+    history_rank = {h["id"]: i for i, h in enumerate(contextual, 1)}
+    results = {}
+    for hit in (*direct[:2], *contextual, *direct[2:]):
+        key = hit["id"]
+        if key in results:
+            continue
+        results[key] = {
+            **hit,
+            "scores": dict(
+                hit["scores"],
+                question_rank=question_rank.get(key),
+                history_rank=history_rank.get(key),
+            ),
+        }
+        if len(results) == limit:
+            break
+    return list(results.values())
+
+
 def blend_sources(wide, inside, limit):
     """Keep the global leader, then up to two source hits. Deduplicate before truncation."""
     global_rank = {hit["id"]: i for i, hit in enumerate(wide, 1)}

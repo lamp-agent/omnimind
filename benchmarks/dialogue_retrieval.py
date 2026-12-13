@@ -65,32 +65,15 @@ def _blend(wide, inside):
     return out
 
 
-def _search(kb, query, previous_hit, given, wide):
-    """Neither the reference answer nor any current relevance labels are available."""
-    predicted = (
-        kb.search_sources(READER, query, context_ids=[previous_hit["id"]], limit=5)
-        if previous_hit
-        else []
-    )
-    restricted = kb.search_sources(READER, query, context_ids=given, limit=5)
-
-    def verify(ids, subset):
-        if not ids:
-            return wide
-        blended = kb.search_sources(
-            READER, query, context_ids=ids, include_other_sources=True, limit=5
-        )
-        if [h["id"] for h in blended] != [h["id"] for h in _blend(wide, subset)]:
-            raise ValueError("Product order deviated from the frozen blend")
-        return blended
-
-    return {
-        "question": wide,
-        "predicted_only": predicted,
-        "predicted_blend": verify([previous_hit["id"]] if previous_hit else [], predicted),
-        "given_only": restricted,
-        "given_blend": verify(given, restricted),
-    }
+def _source_lists(kb, query, ids, wide):
+    """Retrieve and verify both policies for one source selection."""
+    if not ids:
+        return [], wide
+    restricted = kb.search_sources(READER, query, context_ids=ids, limit=5)
+    blended = kb.search_sources(READER, query, context_ids=ids, include_other_sources=True, limit=5)
+    if [h["id"] for h in blended] != [h["id"] for h in _blend(wide, restricted)]:
+        raise ValueError("Product order deviated from the frozen blend")
+    return restricted, blended
 
 
 def _positions(hits, mapping, docs):
@@ -163,9 +146,17 @@ def _run(kb, corpus, mapping, keys):
         previous[t.dialogue_id] = wide[0] if wide else None
         if not t.previous or not t.gold:
             continue
+        # Finish the automatic rankings before resolving the annotated source IDs.
+        predicted = {"question": wide}
+        ids = [last["id"]] if last else []
+        predicted["predicted_only"], predicted["predicted_blend"] = _source_lists(
+            kb, t.question, ids, wide
+        )
         docs = sorted({s.doc_id for s in t.previous})
         given = [keys[doc] for doc in docs]
-        predicted = _search(kb, t.question, last, given, wide)
+        predicted["given_only"], predicted["given_blend"] = _source_lists(
+            kb, t.question, given, wide
+        )
         rows = {m: _positions(predicted[m], mapping, corpus.documents) for m in METHODS}
         for m, spans in rows.items():
             digest.update(

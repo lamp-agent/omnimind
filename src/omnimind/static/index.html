@@ -398,6 +398,16 @@
             <div id="chatScope">
               <div class="chat-scope-heading">
                 <span id="chatRange" class="truncate" role="status"></span>
+                <button
+                  type="button"
+                  class="button quiet"
+                  id="historyOpen"
+                  data-icon="time"
+                  aria-haspopup="dialog"
+                  hidden
+                >
+                  <span data-en="Use recent questions">结合最近问题查资料</span>
+                </button>
                 <button type="button" class="button quiet" id="releaseChat" data-icon="close" hidden>
                   <span data-en="Remove limit">解除限制</span>
                 </button>
@@ -430,9 +440,9 @@
           </form>
           <p
             id="chatPrivacy"
-            data-en="This tab keeps the last 20 turns. Only your current question and search scope are sent."
+            data-en="This tab keeps the last 20 turns. Past questions are sent only if you select them."
           >
-            仅在此标签页保留最近 20 轮。每次只发送本次问题和检索范围。
+            仅在此标签页保留最近 20 轮。只有主动勾选的历史问题才会随检索发送。
           </p>
         </section>
         <section id="filesView" hidden>

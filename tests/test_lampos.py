@@ -371,6 +371,95 @@ async def test_document_grouping_is_opt_in(bridge):
 
 
 @pytest.mark.asyncio
+async def test_lamp_prior_questions_contract(bridge):
+    class Questions(_Catalog):
+        def search_history(self, who, query, *, prior_questions, collection, limit):
+            assert who == self.expected and query == "Where?"
+            assert collection is None and limit == 5
+            assert prior_questions == ["A", "B", "北" * 2037]
+            scores = {"question_rank": 1, "history_rank": None, "private": "omit"}
+            return [dict(self.record, scores=scores)] * 7
+
+    spec = next(tool for tool in _TOOLS if tool["name"] == "omnimind_search")
+    field = spec["parameters_schema"]["properties"]["prior_questions"]
+    assert (field["minItems"], field["maxItems"]) == (1, 3)
+    # 6 + 1 + 1 + 2037 code points plus three line separators.
+    params = {"query": " Where? ", "prior_questions": [" A ", "B", "北" * 2037]}
+    async with bridge(Questions()) as call:
+        result = await call("search", params)
+        assert result.status_code == 200, result.text
+        rows = result.json()["hits"]
+        assert len(rows) == 5 and rows[0]["question_rank"] == 1 and rows[0]["history_rank"] is None
+        assert rows[0]["evidence_id"] == "clip01" and rows[0]["start_seconds"] == 7.5
+        assert len(rows[0]["text"]) == 450 and "scores" not in rows[0]
+        assert "omit" not in result.text and "北" not in result.text
+        assert (await call("search", {**params, "collection": "internal"})).status_code == 403
+        assert (await call("search", {"prior_questions": ["A"]})).status_code == 422
+        for bad in (
+            {"query": "Where??"},
+            {"query": " "},
+            {"limit": 0},
+            {"limit": 11},
+            {"limit": True},
+            {"modalities": None},
+            {"modalities": ["pdf"]},
+            {"group_by": "evidence"},
+            {"context_ids": ["manual"]},
+            {"context_ids": None},
+            {"include_other_sources": False},
+            {"evidence_id": None},
+            {"evidence_id": "clip01"},
+            {"attachment_limit": None},
+            {"attachment_limit": 1},
+            {"as_of": "2025-01-01"},
+            *(
+                {"prior_questions": v}
+                for v in (None, [], "first", [None], [1], [False], [""], ["a", " "], ["a"] * 4)
+            ),
+        ):
+            denied = await call("search", {**params, **bad})
+            assert denied.status_code == 422 and "北" not in denied.text
+
+
+@pytest.mark.asyncio
+async def test_lamp_history_preserves_question_leaders_and_rechecks_grant(bridge, tmp_path):
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "library")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    for name in ("North pavilion", "West pavilion", "Maple ticket office"):
+        path = tmp_path / f"{name}.txt"
+        path.write_text(name, encoding="utf8")
+        kb.ingest(owner, path, "internal")
+        kb.ingest(owner, path, "published-manuals")
+    query = {"query": "pavilion", "collection": "published-manuals"}
+    params = {**query, "prior_questions": ["Maple ticket office"]}
+    async with bridge(kb) as call:
+        direct = (await call("search", {**query, "limit": 2})).json()["hits"]
+        assert len(direct) == 2
+        for limit in (1, 2):
+            short = (await call("search", {**params, "limit": limit})).json()["hits"]
+            assert short == [
+                dict(row, question_rank=i, history_rank=None)
+                for i, row in enumerate(direct[:limit], 1)
+            ]
+        found = (await call("search", params)).json()["hits"]
+        assert [row["evidence_id"] for row in found[:2]] == [row["evidence_id"] for row in direct]
+        assert len({row["evidence_id"] for row in found}) == len(found) == 3
+        assert found[2]["text"] == "Maple ticket office" and found[2]["history_rank"] > 0
+        assert all(row["collection"] == "published-manuals" for row in found)
+        for row in found:
+            child = await call("evidence", {"evidence_id": row["evidence_id"]})
+            assert child.json()["evidence"]["text"] == row["text"]
+        policy = tmp_path / "bridge.json"
+        policy.write_text(
+            json.dumps({**json.loads(policy.read_bytes()), "grants": []}), encoding="utf8"
+        )
+        revoked = await call("search", params)
+        assert revoked.status_code == 403 and "Maple" not in revoked.text
+
+
+@pytest.mark.asyncio
 async def test_lamp_source_search_contract(bridge):
     class Sources(_Catalog):
         def search_sources(self, who, query, *, context_ids, collection, limit):
@@ -875,7 +964,7 @@ async def test_moments_retain_real_video_evidence(bridge, tmp_path):
 @pytest.mark.asyncio
 async def test_related_is_opt_in_and_range_checked(bridge):
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.7.0"
+    assert manifest["version"] == "1.8.0"
     spec = next(t for t in _TOOLS if t["name"] == "omnimind_evidence")
     schema = spec["parameters_schema"]
     assert schema["required"] == ["evidence_id"]

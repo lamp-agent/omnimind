@@ -168,6 +168,76 @@ def test_attachment_search_arguments(monkeypatch):
             _Search(**{**params, "limit": 5, **bad})
 
 
+def test_prior_questions_normalize_before_bridge_and_keep_ranked_evidence(monkeypatch):
+    params = {"query": "  Where? ", "prior_questions": [" first? ", " 中间 ", " Last? "]}
+    args = _Search(**params)
+    scope = Principal("team", frozenset({"manuals"}))
+    options = {"collection": None, "limit": 5, "prior_questions": ["first?", "中间", "Last?"]}
+    payload = _bridge_arguments(monkeypatch, scope, "kb_search", args)
+    assert payload == {"query": "Where?", **options}
+    assert _Search.model_validate(payload) == args
+    kb = Mock()
+    hit = {
+        "id": "clip",
+        "title": "A film",
+        "start": 3.2,
+        "end": 5.8,
+        "score": 0.8,
+        "text": "甲" * 800,
+        "source": "private",
+        "meta": {"path": "private"},
+        "scores": {"question_rank": None, "history_rank": 1, "debug": "private"},
+    }
+    kb.search_history.return_value = [hit] * 8
+    blocks, result = _invoke(kb, scope, args)
+    kb.search_history.assert_called_once_with(scope, "Where?", **options)
+    expected = dict(_citation(hit), score=0.8, question_rank=None, history_rank=1)
+    assert not blocks and result == {"hits": [expected] * 5}
+    assert "private" not in json.dumps(result) and "first?" not in json.dumps(result)
+    kb.search.assert_not_called()
+
+
+def test_prior_questions_strict_limits_and_exclusive_mode():
+    params = {"query": "北门", "prior_questions": [" 🏮" + "甲" * 2044 + " "]}
+    assert len(_Search(**params).prior_questions[0]) == 2045
+    for bad in (
+        {"query": "北门口"},
+        {"query": " "},
+        {"limit": 0},
+        {"limit": 11},
+        {"limit": True},
+        {"modalities": None},
+        {"modalities": ["pdf"]},
+        {"group_by": "evidence"},
+        {"group_by": "page"},
+        {"attachment_limit": None},
+        {"attachment_limit": 1},
+        {"context_ids": ["guide"]},
+        {"context_ids": None},
+        {"include_other_sources": False},
+        {"evidence_id": "a"},
+        {"media": "clip.wav"},
+        {"as_of": "2025-01-01"},
+        *(
+            {"prior_questions": v}
+            for v in (
+                None,
+                [],
+                "first",
+                [None],
+                [False],
+                [1],
+                [""],
+                ["a", "  "],
+                ["a"] * 4,
+                ["a", "b" * 2044],
+            )
+        ),
+    ):
+        with pytest.raises(ValidationError):
+            _Search(**{**params, **bad})
+
+
 def test_source_search_arguments_and_bridge(monkeypatch):
     scope = Principal("team", frozenset({"manuals"}))
     ids = ["x" * 128, "a", "b", "c", "d", "e"]
@@ -593,6 +663,11 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert all(tool.inputSchema["additionalProperties"] is False for tool in tools)
         schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
         assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
+        assert {name for name, props in schemas.items() if "prior_questions" in props} == {
+            "kb_search"
+        }
+        history_schema = schemas["kb_search"]["prior_questions"]
+        assert (history_schema["minItems"], history_schema["maxItems"]) == (1, 3)
         assert {name for name, props in schemas.items() if "context_ids" in props} == {"kb_search"}
         assert {name for name, props in schemas.items() if "include_other_sources" in props} == {
             "kb_search"
@@ -754,6 +829,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert reversed_events.structuredContent == {"pairs": []}
         await _check_moments(client, request, pair, home)
         page_query = await _check_page_search(request, home, tmp_path)
+        history_query = await _check_history_search(client, request, hits[0]["id"])
         denied = await client.call_tool("kb_search", {**page_query, "collection": "private"})
         assert denied.isError and "pavilion" not in denied.content[0].text
         lookup = await _check_document_attachment(request, home, tmp_path, top)
@@ -789,6 +865,8 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
                 denied = await client.call_tool("kb_collections", {})
                 assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
+        revoked = await client.call_tool("kb_search", history_query)
+        assert revoked.isError and "lantern" not in revoked.content[0].text
         for expand in (False, True):
             revoked = await client.call_tool(
                 "kb_search", {**follow, "include_other_sources": expand}
@@ -805,6 +883,31 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text
+
+
+async def _check_history_search(client, request, manual):
+    base = {"query": "pavilion", "collection": "manuals"}
+    params = {**base, "prior_questions": ["North lantern", "北站的灯笼"]}
+    ordinary = (await request("kb_search", **base, limit=2)).structuredContent["hits"]
+    short = (await request("kb_search", **params, limit=2)).structuredContent["hits"]
+    assert len(short) == len(ordinary) == 2
+    assert short == [
+        dict(row, question_rank=i, history_rank=None) for i, row in enumerate(ordinary, 1)
+    ]
+    result = await request("kb_search", **params, limit=10)
+    rows = result.structuredContent["hits"]
+    assert len(result.content) == 1 and [row["id"] for row in rows[:2]] == [
+        row["id"] for row in ordinary
+    ]
+    assert len({row["id"] for row in rows}) == len(rows)
+    assert all(row["collection"] == "manuals" for row in rows)
+    assert "Private revision." not in result.content[0].text
+    linked = next(row for row in rows if row["id"] == manual)
+    assert linked["history_rank"] > 0 and "北站" in linked["text"]
+    for bad in ({"collection": "private"}, {"group_by": "evidence"}, {"context_ids": [manual]}):
+        denied = await client.call_tool("kb_search", {**params, **bad})
+        assert denied.isError and "lantern" not in denied.content[0].text
+    return params
 
 
 async def _check_source_search(client, request, home, tmp_path, second, forbidden, foreign):

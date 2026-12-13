@@ -181,6 +181,25 @@ def page_index(collection: Library = None):
 
 
 @app.command()
+def search_history(
+    query: str,
+    prior: Annotated[
+        list[str],
+        typer.Option(
+            "--prior", help="Earlier user question. Repeat up to three times, oldest first."
+        ),
+    ],
+    collection: Library = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=10)] = 5,
+):
+    """Search using the current question and explicitly supplied earlier questions."""
+    who = _who()
+    output(
+        _kb().search_history(who, query, prior_questions=prior, collection=collection, limit=limit)
+    )
+
+
+@app.command()
 def search_sources(
     query: str,
     context: Annotated[

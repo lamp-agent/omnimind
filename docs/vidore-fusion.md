@@ -1,6 +1,6 @@
 # Combining passage, full-page and visual rankings
 
-[How to use PDF page search](pages.md) · [ViDoRe V3 data and scoring](vidore.md)
+[How to use PDF page search](pages.md) · [ViDoRe V3 data and scoring](vidore.md) · [Effect of the text reranker](vidore-reranked.md)
 
 ## What we measured
 

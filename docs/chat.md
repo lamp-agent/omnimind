@@ -4,7 +4,7 @@
 
 Open **Chat** from the desk, or visit [the local chat window](http://127.0.0.1:8765/?chat). Start with a question such as “Where is the Maple exhibit?” and inspect a citation. Choose the follow-up action under a cited answer to restrict the next questions to those sources. You can now ask “Opening hours?” and reach a different page of the same document. Release the selection before asking about another venue or a separate price list.
 
-The transcript stays in memory in this tab, up to 20 turns. Reloading starts a fresh chat. Each request contains a question, optional collection and response limit, and an optional list of citation IDs. Earlier answers and messages are never submitted as evidence. Ordinary questions search the current collection, or all authorized collections when no collection is selected. Source selection is explicit. A pronoun such as “it” may still be ambiguous. Include the subject when needed.
+The transcript stays in memory in this tab, up to 20 turns. Reloading starts a fresh chat. Each answer request contains a question, optional collection and response limit, and an optional list of citation IDs. Earlier answers and messages are never submitted as evidence. Ordinary questions search the current collection, or all authorized collections when no collection is selected. Source selection is explicit. A pronoun such as “it” may still be ambiguous. Include the subject when needed.
 
 ## Python and CLI
 
@@ -38,6 +38,24 @@ Send this body to `POST /api/search/sources` for ordinary evidence hits or `POST
 - The [answer reader](answers.md), including any configured external model, receives only newly retrieved passages from the selected scope. Use hybrid or default sound settings for mixed documents. A service configured for CLAP alone searches audio only.
 - A historical citation can still be followed with `GET /api/evidence/{id}` if access remains valid. The user can reread the old version and choose a current citation to resume. Revoking access prevents future reads. It cannot withdraw information already delivered.
 
+## Search with earlier questions
+
+Use this when a follow-up omits the subject. From an unrestricted chat, select up to three earlier user questions, review the selection and start a search. Results are candidate evidence. Open a source before choosing it for a follow-up. No earlier answer is sent as evidence. For a change of topic, use the current question alone. See the [full comparison](dialogue-history.md).
+
+The HTTP endpoint is `POST /api/search/history`. Python uses `kb.search_history(who, query, prior_questions=[...], collection="guides")`. MCP `kb_search` and LampOS `omnimind_search` accept the same fields. In the CLI, repeat `--prior` once per earlier question. Supply one to three questions, **oldest first**.
+
+~~~json
+{"query":"And the price?","prior_questions":["Where is the Maple exhibit?","Does it offer a guided tour?"],"collection":"guides","limit":5}
+~~~
+
+~~~sh
+omnimind search-history "And the price?" --prior "Where is the Maple exhibit?" --prior "Does it offer a guided tour?" -c guides
+~~~
+
+Use only questions the current participant permits the service and configured search models to receive. Keep the account, participants and collection the same. The service receives the text you send and cannot identify its origin. The server keeps no conversation for this operation. Do not supply answers, evidence IDs, filters or other search options with `prior_questions`. Never use it to bypass an explicit source limit.
+
+Each question must be nonblank. The current question and previous questions together must fit in 2,048 Unicode characters after trimming, including a newline between each pair. The server searches the current question first. For a limit above two it runs another search in the same snapshot, appending the selected questions in reverse chronological order. It keeps up to two direct leaders, then the expanded hits, then the remaining direct hits. Each evidence ID appears once. The limit ranges from 1 to 10 and defaults to 5. `scores.question_rank` and `scores.history_rank` are one-based positions within the respective candidate lists or `null` when absent. At a limit of one or two the second search is skipped. A top position is no guarantee that the text answers the question.
+
 ## When the next question might need another source
 
 The chat view and `/api/answer` honor the explicit selection. For an agent that is allowed to search outside a tentative source, `POST /api/search/sources` supports the following optional policy.
@@ -63,5 +81,17 @@ In Python use `kb.search_sources(..., include_other_sources=True)`. For the CLI,
 每次可以限定 1 至 6 份资料，每份选一条当前版本的证据 ID。开启范围限制后，仅在这些原件内重新检索。来源不在授权范围、已删除或修订时，整组请求都会停止。已有历史引用在保留权限时仍可回看。需要继续时请重新选择当前版本。
 
 本标签页只在内存中保留最近 20 轮，刷新后清空。对话历史和上轮答案不会自动传给模型。追问尽量包含具体属性或对象名称。音视频文字问答需要转写或描述。若使用只搜声音的 CLAP 模式，改回混合模式后再查纯文字。使用外部模型前，请核对该服务是否获准读取选中的内容。
+
+### 结合最近的问题查资料
+
+未限定来源时，可以选中本标签页中最近一到三个用户问题，检查内容后再发起检索。返回的是可打开核对的候选原件。用户换了话题时，优先单独检索本轮问题。若已限定资料，请保留原限制。详见[追问效果和代价](dialogue-history.md#中文摘要)。
+
+通过 `POST /api/search/history`、`kb_search` 或 `omnimind_search` 调用时，按从早到晚的顺序给出 `prior_questions`。命令行用 `omnimind search-history "票价呢？" --prior "松涛茶艺馆在哪里？" --prior "有茶艺表演吗？"`。每轮去除首尾空白后，所有问题连同间隔换行符总计最多 2,048 个字符。服务只处理显式提供的问题。请确保当前身份、参与者和授权范围保持一致，并且所选问题允许发给已配置的检索模型。
+
+~~~json
+{"query":"票价呢？","prior_questions":["松涛茶艺馆在哪里？","有茶艺表演吗？"],"limit":5}
+~~~
+
+前两条优先保留当前问题的结果。余下位置参考所选历史问题，去重后仍有空位再用本轮单查结果补足。只允许额外指定集合和条数，不能与限定资料的参数一起发送。选择历史问题只影响这一次检索。
 
 业务 Agent 可用 `kb_search` 或 `omnimind_search`，传 `context_ids` 默认只查所选资料。如果上一轮命中只是线索，且用户允许在原有授权范围内检索其他资料，可另外传 `include_other_sources: true`。这个选项仅用于检索，不会改变聊天窗口主动限定的范围。缺失、过期或越权证据都会使整次请求失败。
