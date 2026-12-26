@@ -1,5 +1,7 @@
 # A fixed test of two encoders for Chinese photo search
 
+For the published measurement use [v0.11.0](https://github.com/lamp-agent/omnimind/tree/v0.11.0). New runs also record the resident E5 layer count. Keep a separate output directory for each configuration. Source checksums prevent mixing encoder revisions.
+
 This protocol is fixed before measuring either local E5 or the ensemble. The previous Gemma run and the [published comparison](xm3600-zh.md) are known. The question is whether averaging two complete rankings' underlying scores justifies operating both encoders on this task.
 
 Use the same pinned Chinese XM3600 test rows and checksums, with all 7,174 queries and 3,600 original RGB images. Reuse the sealed 768-dimensional Gemma vectors. Use [E5-Omni-7B](https://huggingface.co/Haon-Chen/e5-omni-7B/tree/e7679b8ddcc20bf351811bedbca38e9cfee334d6) in BF16 with its sentence-transformers prompt, the original Chinese caption after `Query: `, one image placeholder for each image document, dynamic resolution and the final attended token (3,584 dimensions). Normalize each representation separately. Do not use any label, language translation, text extracted from photos, cross-encoder or gallery feedback for ranking.

@@ -32,6 +32,7 @@ function localizeControls() {
   languageName.lang = t('en', 'zh-CN');
   languageName.textContent = t('EN', '中文');
   $('filter').placeholder = t('筛选文件名、标签…', 'Filter by file name or tag…');
+  $('lookupTags').placeholder = t('例如 Model-X, v2', 'e.g. Model-X, v2');
   $('firstEvent').placeholder = t('例如，红色画面', 'e.g. red scene');
   $('thenEvent').placeholder = t('例如，蓝色画面', 'e.g. blue scene');
   $('groupControl').title = t(
@@ -174,7 +175,7 @@ async function api(path, options = {}, raw = false) {
           ),
         );
       }
-      if (lastResults?.withAttachments || lastResults?.pages) {
+      if (lastResults?.withAttachments || lastResults?.pages || lastResults?.lookup) {
         clearReview();
         $('drawer').close();
         resetSearch();
@@ -401,7 +402,7 @@ function connect() {
       e.preventDefault();
       state.token = token.value.trim();
       $('modal').close();
-      state.scope = state.fileType = $('filter').value = $('query').value = '';
+      state.scope = state.fileType = $('filter').value = $('query').value = $('lookupTags').value = '';
       $('firstEvent').value = $('thenEvent').value = '';
       $('eventGap').value = '60';
       $('momentScore').value = '';
@@ -932,6 +933,7 @@ const isSequence = () => state.action === 'find' && $('mode').value === 'sequenc
 const isMoments = () => state.action === 'find' && $('mode').value === 'moments';
 const isAttachments = () => state.action === 'find' && $('mode').value === 'attachments';
 const isPages = () => state.action === 'find' && $('mode').value === 'pages';
+const isLookup = () => state.action === 'find' && $('mode').value === 'lookup';
 
 function updatePageNotice() {
   const scores = lastResults?.pages ? lastResults.result[0]?.scores : null;
@@ -993,15 +995,17 @@ function setMedia(file, related = null) {
   }
   $('media').value = '';
   $('modeControl').hidden = state.action !== 'find';
-  for (const mode of ['lexical', 'pages', 'attachments', 'sequence', 'moments'])
+  for (const mode of ['lexical', 'lookup', 'pages', 'attachments', 'sequence', 'moments'])
     $(mode).disabled = attached;
   if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
   const sequence = isSequence();
   const moments = isMoments();
   const withAttachments = isAttachments();
   const pages = isPages();
-  const textOnly = sequence || moments || withAttachments || pages;
+  const lookup = isLookup();
+  const textOnly = sequence || moments || withAttachments || pages || lookup;
   $('groupControl').hidden = textOnly || state.action !== 'find';
+  $('lookupControl').hidden = $('lookupTags').disabled = !lookup;
   $('events').disabled = $('events').hidden = !sequence;
   $('query').hidden = sequence;
   $('search').noValidate = sequence || moments;
@@ -1010,7 +1014,10 @@ function setMedia(file, related = null) {
   $('attachmentNotice').hidden = !withAttachments;
   $('pageNotice').hidden = !pages;
   $('momentScore').disabled = $('momentNotice').hidden = !moments;
-  if (pages) {
+  if (lookup) {
+    $('query').removeAttribute('aria-describedby');
+    $('query').placeholder = t('输入故障码或 SKU，例如 E17…', 'Enter an error code or SKU, e.g. E17…');
+  } else if (pages) {
     updatePageNotice();
     $('query').setAttribute('aria-describedby', 'pageNotice');
     $('query').placeholder = t(
@@ -1068,12 +1075,14 @@ $('mode').onchange = () => {
   const wasMoments = !$('momentNotice').hidden;
   const hadAttachments = !$('attachmentNotice').hidden;
   const wasPages = !$('pageNotice').hidden;
+  const wasLookup = !$('lookupControl').hidden;
   setMedia(state.media, state.related);
   if (
     isSequence() !== wasSequence ||
     isMoments() !== wasMoments ||
     isAttachments() !== hadAttachments ||
-    isPages() !== wasPages
+    isPages() !== wasPages ||
+    isLookup() !== wasLookup
   ) {
     if (!restricted()) home();
     focusQuery();
@@ -1093,6 +1102,11 @@ $('swapEvents').onclick = () => {
 $('attach').onclick = () => $('media').click();
 $('media').onchange = () => setMedia($('media').files[0] || null);
 droppable($('search'), (files) => {
+  if (isLookup()) {
+    notify(t('查编号仅接受文字。', 'Enter a code to search.'));
+    focusQuery();
+    return;
+  }
   if (isPages()) {
     notify(t('PDF 页面检索只接受文字。', 'Enter text to search PDF pages.'));
     focusQuery();
@@ -1112,6 +1126,11 @@ droppable($('search'), (files) => {
   setMedia(files[0]);
   $('query').focus();
 });
+for (const input of [$('query'), $('lookupTags')]) {
+  input.addEventListener('input', () => {
+    if (isLookup() && $('searchView').classList.contains('active')) home();
+  });
+}
 $('query').onkeydown = (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
@@ -1138,6 +1157,35 @@ function sequenceQuery() {
   }
   return { first, then, max_gap: gap.valueAsNumber, limit: 20, ...collArg() };
 }
+function lookupQuery(code) {
+  if (code.length < 2 || code.length > 64 || !/^[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/.test(code)) {
+    notify(
+      t(
+        '请输入 2 至 64 位英文或数字编号，中间可用 - _ . / 分隔。',
+        'Enter 2–64 letters or digits. You can separate them with - _ . /.',
+      ),
+    );
+    $('query').focus();
+    return null;
+  }
+  const raw = $('lookupTags').value.trim();
+  const tags = raw ? raw.split(/[,，、]/).map((s) => s.trim()) : [];
+  if (
+    tags.length > 8 ||
+    new Set(tags).size !== tags.length ||
+    tags.some((tag) => !tag || Array.from(tag).length > 80)
+  ) {
+    notify(
+      t(
+        '请输入至多 8 个不同的标签，每个 1 至 80 字。',
+        'Use up to 8 distinct tags of 1–80 characters each.',
+      ),
+    );
+    $('lookupTags').focus();
+    return null;
+  }
+  return { code, ...collArg(), ...(tags.length ? { required_tags: tags } : {}), limit: 10 };
+}
 async function submit(filter = '') {
   const query = $('query').value.trim();
   const { action, media, related } = state;
@@ -1154,6 +1202,11 @@ async function submit(filter = '') {
     return;
   }
   const sequence = isSequence() ? sequenceQuery() : null;
+  const lookup = isLookup() ? lookupQuery(query) : null;
+  if (isLookup() && !lookup) {
+    home();
+    return;
+  }
   const moments = isMoments();
   const withAttachments = isAttachments();
   const pages = isPages();
@@ -1197,7 +1250,13 @@ async function submit(filter = '') {
     limit: reviewing ? (related ? 1 : 4) : ask ? 6 : moments || withAttachments ? 5 : 20,
   };
   const grouped =
-    !ask && !sequence && !moments && !withAttachments && !pages && $('groupByDocument').checked;
+    !ask &&
+    !sequence &&
+    !moments &&
+    !withAttachments &&
+    !pages &&
+    !lookup &&
+    $('groupByDocument').checked;
   if (grouped) args.group_by = 'document';
   if (threshold !== null) args.min_query_score = threshold;
   output.replaceChildren(
@@ -1216,7 +1275,8 @@ async function submit(filter = '') {
   try {
     let result;
     const req = { method: 'POST', signal: task.signal };
-    if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
+    if (lookup) result = await api('/api/lookup', { ...req, json: lookup });
+    else if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
     else if (moments) result = await api('/api/search/moments', { ...req, json: args });
     else if (pages) result = await api('/api/search/pages', { ...req, json: { query, ...collArg() } });
     else if (withAttachments)
@@ -1249,6 +1309,8 @@ async function submit(filter = '') {
     lastResults = {
       result,
       ask,
+      lookup,
+      check: lookup ? { selected: new Set(), field: '', expected: '', question: '' } : null,
       filter,
       reviewing,
       sequence,
@@ -2195,10 +2257,300 @@ function pageRanks(scores) {
   return ranks.childElementCount ? ranks : null;
 }
 
-function renderResults(
-  { result, ask, filter, reviewing, sequence, moments, withAttachments, pages, grouped, threshold },
-  task,
-) {
+// Use the original search scope throughout a review, including after a language change.
+function reviewRequest({ collection, required_tags }, check) {
+  const expected = check.expected.trim();
+  return {
+    evidence_ids: [...check.selected],
+    ...(collection ? { collection } : {}),
+    ...(required_tags ? { required_tags } : {}),
+    ...(check.media
+      ? { question: check.question.trim() }
+      : { field: check.field.trim(), ...(expected ? { expected } : {}) }),
+  };
+}
+
+function reviewMatchesSelection(check, { status, citations, missing_ids, answer }) {
+  const ids = new Set([...citations.map((hit) => hit.evidence_id), ...missing_ids]);
+  if (ids.size !== check.selected.size || [...ids].some((id) => !check.selected.has(id))) return false;
+  if (status === 'insufficient') return true;
+  if (check.media) {
+    return (
+      status === 'observed' && !missing_ids.length && typeof answer === 'string' && !!answer.trim()
+    );
+  }
+  return (
+    status === 'conflict' ||
+    (!missing_ids.length && ['consistent', 'matched', 'mismatch'].includes(status))
+  );
+}
+
+function staleLookup() {
+  $('drawer').close();
+  home();
+  notify(t('所选证据已失效，请重新查编号。', 'Selection unavailable. Search for the code again.'));
+}
+
+function openLookupSource(hit) {
+  const ranges = hit.quote ? [{ start: hit.quote_start, end: hit.quote_end, quote: hit.quote }] : [];
+  details({ ...hit, id: hit.evidence_id }, true, ranges);
+}
+
+function lookupSource(hit, caption) {
+  const position =
+    where(hit) ||
+    (hit.quote
+      ? t('片段内第 ', 'Segment characters ') +
+        (hit.quote_start + 1) +
+        '–' +
+        hit.quote_end +
+        t(' 字', '')
+      : names[typeOf(hit)]);
+  const origin = [hit.collection, t('文档修订 ', 'Revision ') + hit.version, position].join(' · ');
+  const reviewed = (hit.reviewed || [])
+    .map((item) =>
+      item.kind === 'frame'
+        ? t('画面 ', 'Frame ') + clock(item.time)
+        : item.kind === 'audio'
+          ? t('音频 ', 'Audio ') + where(item)
+          : null,
+    )
+    .filter(Boolean);
+  return btn(
+    div(
+      'lookup-copy',
+      el('b', {}, hit.title),
+      small(origin),
+      hit.match_source === 'derived'
+        ? small(t('编号来自识别或描述文字，请核对原件。', 'Code in derived text. Check the original.'))
+        : null,
+      reviewed.length ? small(reviewed.join(' · ')) : null,
+      caption ? el('strong', {}, caption) : null,
+      hit.quote ? el('p', {}, hit.quote) : null,
+    ),
+    t('查看原文 ', 'Open source ') + hit.title + ' · ' + origin,
+    'right',
+    () => openLookupSource(hit),
+    'lookup-source',
+  );
+}
+
+function lookupOutcome(check, hits) {
+  const { status, citations, missing_ids, answer } = check.result;
+  const statuses = {
+    consistent:
+      check.selected.size === 1
+        ? t('已找到字段值', 'Field value found')
+        : t('所选片段的字段值一致', 'Selected values agree'),
+    matched: t('符合预期值', 'Matches expected value'),
+    mismatch: t('与预期值不符', 'Does not match expected value'),
+    conflict: t('字段值有冲突', 'Conflicting values'),
+    insufficient: t('证据不足', 'Insufficient evidence'),
+  };
+  const observed = status === 'observed';
+  const box = div('lookup-outcome');
+  if (observed) box.append(answerCard({ grounded: true, answer, citations }, true, openLookupSource));
+  else {
+    const ok = ['consistent', 'matched'].includes(status);
+    box.append(el('h2', { class: ok ? 'lookup-ok' : 'danger' }, statuses[status]));
+  }
+  citations.forEach((hit, i) => {
+    box.append(lookupSource(hit, observed ? '[' + (i + 1) + ']' : hit.value));
+  });
+  for (const id of missing_ids) {
+    const hit = hits.find((item) => item.evidence_id === id);
+    const missing = check.media
+      ? t('未获得完整的原件解读', 'No complete media review')
+      : t('缺少可核对的完整字段', 'Missing a complete field');
+    box.append(lookupSource(hit, el('span', { class: 'danger' }, missing)));
+  }
+  return box;
+}
+
+function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
+  const output = $('output');
+  output.replaceChildren(
+    div('list-heading', el('h2', {}, t('编号匹配', 'Code matches')), small(segmentCount(hits.length))),
+  );
+  if (truncated)
+    output.append(
+      small(
+        t(
+          '仅查到部分结果，可用标签或知识库缩小范围。',
+          'Results are partial. Narrow the search with tags or a collection.',
+        ),
+      ),
+    );
+  if (!hits.length) {
+    output.append(
+      div(
+        'placeholder',
+        small(
+          t(
+            '没有找到匹配的片段，请核对编号、标签和知识库。',
+            'No matching segments found. Check the code, tags and collection.',
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  const selected = check.selected;
+  const boxes = hits.map((hit) =>
+    el('input', {
+      type: 'checkbox',
+      checked: selected.has(hit.evidence_id),
+      'aria-label':
+        t('选择 ', 'Select ') + [hit.title, where(hit), hit.collection].filter(Boolean).join(' · '),
+      onchange(e) {
+        if (e.target.checked) selected.add(hit.evidence_id);
+        else selected.delete(hit.evidence_id);
+        sync(true);
+      },
+    }),
+  );
+  const field = el('input', {
+    id: 'lookupField',
+    maxLength: 64,
+    value: check.field,
+    placeholder: t('如 处理办法', 'e.g. Remedy'),
+  });
+  const expected = el('input', {
+    id: 'lookupExpected',
+    maxLength: 160,
+    value: check.expected,
+    placeholder: t('如 按复位键', 'e.g. Press reset'),
+  });
+  const question = el('textarea', {
+    id: 'lookupQuestion',
+    maxLength: 1024,
+    rows: 2,
+    value: check.question,
+    placeholder: t('需要从这些原件中核实什么？', 'What should be checked in the originals?'),
+  });
+  for (const [key, input] of Object.entries({ field, expected, question })) {
+    input.oninput = () => {
+      check[key] = input.value;
+      sync(true);
+    };
+  }
+  const media = el('input', {
+    type: 'checkbox',
+    checked: !!check.media,
+    onchange() {
+      check.media = media.checked;
+      sync(true);
+    },
+  });
+  const showMedia = canReview() && hits.some(reviewable);
+  const summary = el('b');
+  const fields = div(
+    'lookup-fields',
+    label(t('字段名', 'Field name'), field),
+    label(t('预期值（可选）', 'Expected value (optional)'), expected),
+  );
+  const prompt = label(t('核对问题', 'Question'), question);
+  const help = small('');
+  const send = el('button', { class: 'button primary', type: 'submit' });
+  const outcome = el('div', { id: 'lookupResult', role: 'status' });
+  const controls = el(
+    'fieldset',
+    {},
+    div(
+      'lookup-panel',
+      div(
+        'lookup-actions',
+        summary,
+        showMedia
+          ? el('label', {}, media, t('查看原始音画或页面', 'Review original media or pages'))
+          : null,
+      ),
+      fields,
+      prompt,
+      div('lookup-actions', help, send),
+    ),
+    outcome,
+    ...hits.map((hit, i) => div('lookup-row', el('label', {}, boxes[i]), lookupSource(hit))),
+  );
+  function sync(clear) {
+    if (clear) {
+      check.result = null;
+      outcome.replaceChildren();
+    }
+    const n = selected.size;
+    summary.textContent = t('已选 ', 'Selected ') + n + ' / 6';
+    boxes.forEach((box) => (box.disabled = !box.checked && n >= 6));
+    const useMedia = !!check.media;
+    fields.hidden = field.disabled = expected.disabled = useMedia;
+    prompt.hidden = question.disabled = !useMedia;
+    const eligible = showMedia && hits.every((h) => !selected.has(h.evidence_id) || reviewable(h));
+    help.textContent = useMedia
+      ? eligible
+        ? t(
+            '提交后会将问题和所选原件发送给已配置的模型。',
+            'Submitting sends your question and selected originals to the configured model.',
+          )
+        : t('请只选择 PDF、图片、音频或视频。', 'Select only PDFs, images, audio or video.')
+      : t(
+          '选择 1 至 6 个片段，按原文中的独立行“字段名：值”核对。',
+          'Pick 1–6 segments. Checks use complete “Field: value” lines.',
+        );
+    send.textContent = useMedia ? t('核对原件', 'Review media') : t('核对字段', 'Check field');
+    send.disabled = !n || (useMedia ? !eligible || !question.value.trim() : !field.value.trim());
+  }
+  sync(false);
+  if (check.result) outcome.append(lookupOutcome(check, hits));
+  const form = el('form', { id: 'lookupReview', autocomplete: 'off' }, controls);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (task.signal.aborted || controls.disabled || send.disabled || restricted()) return;
+    if (!check.media && /[:：=]/.test(check.field)) {
+      notify(
+        t('只需填写字段名，请去掉冒号或等号。', 'Omit the colon or equals sign from the field name.'),
+      );
+      field.focus();
+      return;
+    }
+    controls.disabled = true;
+    check.result = null;
+    outcome.replaceChildren(small(t('正在核对所选片段…', 'Checking selected segments…')));
+    try {
+      const result = await api('/api/review', {
+        method: 'POST',
+        signal: task.signal,
+        json: reviewRequest(lookup, check),
+      });
+      if (task.signal.aborted) return;
+      if (!reviewMatchesSelection(check, result)) {
+        throw new Error(t('返回的引用与所选片段不符。', 'Citations do not match the selection.'));
+      }
+      check.result = result;
+      outcome.replaceChildren(lookupOutcome(check, hits));
+    } catch (err) {
+      if (task.signal.aborted) return;
+      if (err.status === 404) staleLookup();
+      else outcome.replaceChildren(el('span', { class: 'danger' }, errorText(err)));
+    } finally {
+      controls.disabled = false;
+    }
+  };
+  output.append(form);
+}
+
+function renderResults(results, task) {
+  if (results.lookup) return renderLookup(results, task);
+  const {
+    result,
+    ask,
+    filter,
+    reviewing,
+    sequence,
+    moments,
+    withAttachments,
+    pages,
+    grouped,
+    threshold,
+  } = results;
   const output = $('output');
   const hits = ask ? result.citations : withAttachments ? result.hits : result;
   const ranges = ask ? verifiedRanges(hits, result.supports) : [];
@@ -2956,8 +3308,10 @@ async function details(record, evidence = true, ranges = [], play = false) {
     try {
       doc = await api('/api/evidence/' + enc(record.id), { signal: task.signal });
       if (task.signal.aborted) return;
+      if (record.evidence_id && lastResults?.lookup && !doc.is_current) return staleLookup();
     } catch (err) {
       if (task.signal.aborted) return;
+      if (record.evidence_id && lastResults?.lookup && err.status === 404) return staleLookup();
       if (state.view === 'chat' && err.status === 404) {
         const locked = chat.sources.some((hit) => hit.document_id === record.document_id);
         if (locked) invalidateChatScope();
@@ -2977,7 +3331,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
     div(
       'trail',
       small(doc.collection),
-      small('v' + doc.version),
+      small((record.evidence_id ? t('文档修订 ', 'Revision ') : 'v') + doc.version),
       where(doc) ? el('b', { class: 'where' }, where(doc)) : null,
     ),
   );

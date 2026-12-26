@@ -108,7 +108,8 @@ class Remote:
     def invoke(self, who: Principal, name: str, args: BaseModel) -> tuple[list, dict]:
         from mcp import types
 
-        arguments = args.model_dump()
+        # Preserve the caller's selection of field review or media review.
+        arguments = args.model_dump(exclude_unset=name in {"kb_lookup", "kb_review"})
         # Older bridges reject unknown fields, even an explicit default.
         if name == "kb_search":
             if arguments.get("group_by") == "evidence":

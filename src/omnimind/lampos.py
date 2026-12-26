@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .storage import check_collection
 from .types import Principal
 
@@ -382,6 +383,30 @@ def router(kb: KnowledgeBase) -> APIRouter:
     """Pin trust settings on startup and re-read grants on each tool call."""
     policy = _Policy(Path(os.environ["OMNIMIND_LAMP_CONFIG"]))
     api = APIRouter(prefix=_PREFIX, tags=["LampOS"])
+
+    @api.post("/lookup")
+    async def lookup_code(request: Request) -> dict:
+        who, raw = await policy.authorize(request, "lookup")
+        try:
+            q = LookupRequest.model_validate_json(raw)
+            if q.collection and q.collection not in who.collections:
+                raise HTTPException(403, "Collection unavailable")
+            return await run_in_threadpool(lookup, kb, who, q)
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid lookup arguments") from exc
+
+    @api.post("/review")
+    async def review(request: Request) -> dict:
+        who, raw = await policy.authorize(request, "review")
+        try:
+            q = ReviewRequest.model_validate_json(raw)
+            if q.collection and q.collection not in who.collections:
+                raise HTTPException(403, "Collection unavailable")
+            return await run_in_threadpool(review_evidence, kb, who, q, agent=True)
+        except (KeyError, FileNotFoundError) as exc:
+            raise HTTPException(422, "Evidence unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid review arguments") from exc
 
     @api.post("/search")
     async def search(request: Request) -> dict:

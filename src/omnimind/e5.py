@@ -17,6 +17,7 @@ from .types import Segment
 
 NAME = "e5-omni:3584:v1:bfloat16:e7679b8ddcc20bf351811bed"
 DIMENSION = 3584
+_DECODER_LAYERS = 28
 # Haon-Chen/e5-omni-7B at e7679b8ddcc20bf351811bedbca38e9cfee334d6
 _FILES = {
     "added_tokens.json": "e81a2cc3bd867a1217019eed202d1d8a07e1063ece716f22060dda14f6cc07d8",
@@ -65,7 +66,7 @@ def _verify(root: Path):
     return tuple(stamps)
 
 
-def _load_model(root, device, torch, stream):
+def _load_model(root, device, torch, stream, resident_layers=0):
     from safetensors import safe_open
     from transformers import Qwen2_5OmniProcessor, Qwen2_5OmniThinkerConfig
     from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import Qwen2_5OmniThinkerModel
@@ -115,7 +116,9 @@ def _load_model(root, device, torch, stream):
         from ._embeddings.e5_stream import StreamedDecoder
 
         model.language_model.layers = layers
-        decoder = StreamedDecoder(model.language_model, paths, torch)
+        decoder = StreamedDecoder(
+            model.language_model, paths, torch, resident_layers=resident_layers
+        )
     return processor, model, decoder
 
 
@@ -204,12 +207,18 @@ class E5Encoder:
         self._device = os.environ.get("OMNIMIND_E5_DEVICE", "cuda")
         if not re.fullmatch(r"cuda(?::\d+)?", self._device):
             raise ValueError("OMNIMIND_E5_DEVICE must be cuda or cuda:N")
-        self._root = Path(root).expanduser().resolve()
-        self._stamp = _verify(self._root)
         stream = os.environ.get("OMNIMIND_E5_STREAM", "0")
         if stream not in ("0", "1"):
             raise ValueError("OMNIMIND_E5_STREAM must be 0 or 1")
         self.streaming = stream == "1"
+        count = os.environ.get("OMNIMIND_E5_RESIDENT_LAYERS", "0")
+        if not re.fullmatch(r"[0-9]{1,5}", count) or int(count) > _DECODER_LAYERS:
+            raise ValueError(f"OMNIMIND_E5_RESIDENT_LAYERS must be 0 to {_DECODER_LAYERS}")
+        self.resident_layers = int(count)
+        if self.resident_layers and not self.streaming:
+            raise ValueError("OMNIMIND_E5_RESIDENT_LAYERS requires OMNIMIND_E5_STREAM=1")
+        self._root = Path(root).expanduser().resolve()
+        self._stamp = _verify(self._root)
         self._decoder = None
         self._lock = threading.Lock()
         self._model = None
@@ -227,7 +236,7 @@ class E5Encoder:
                     raise RuntimeError("E5-Omni requires CUDA with BF16 support")
                 self._device = f"cuda:{torch.cuda.current_device()}"
                 self._processor, self._model, self._decoder = _load_model(
-                    self._root, self._device, torch, self.streaming
+                    self._root, self._device, torch, self.streaming, self.resident_layers
                 )
             self._torch = torch
         except ImportError as exc:

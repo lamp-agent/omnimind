@@ -1,7 +1,7 @@
 # Read-only MCP for OmniMind
 
 An MCP host starts `omnimind-mcp` as a child process. It speaks JSON-RPC over
-stdin/stdout and exposes the same eight read-only tools in either mode. Choose
+stdin/stdout and exposes the same ten read-only tools in either mode. Choose
 embedded mode for an index on this machine or the HTTP bridge for one central
 OmniMind instance shared by several clients. Each process has a fixed tenant and
 an explicit set of collections.
@@ -78,7 +78,7 @@ the client's protected environment. Keep tokens out of checked-in files.
 Every tool call rechecks the current token against the same tenant and
 intersects the allowed collections with the process grant. Removing the token
 from the grant file stops subsequent calls. A writable bearer still gets only
-the eight read tools. A process launched without these settings trusts its local
+the ten read tools. A process launched without these settings trusts its local
 operator and uses only the explicit tenant and collections.
 
 ## Client examples for embedded mode
@@ -156,6 +156,8 @@ title and version. Say which details you could not verify.”
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `kb_collections` | `{}` | Readable collection names, document and segment counts |
+| `kb_lookup` | `{"code":"E17","required_tags":["Model-X","v2"]}` | Current excerpts containing the exact code, with evidence IDs and a truncation flag |
+| `kb_review` | `{"evidence_ids":["<hit.evidence_id>"],"field":"Action","expected":"Open Help"}` | Field comparison with quoted lines, or observations for a media question |
 | `kb_search` | `{"query":"projector setup","modalities":["pdf","video"],"limit":5}` | Ranked evidence with a short excerpt |
 | `kb_evidence` | `{"evidence_id":"<hit.id>"}` | Up to 4,000 more characters. Pass back `next_offset` as `offset` while present |
 | `kb_preview` | `{"evidence_id":"<hit.id>","kind":"audio"}` | A short WAV clip or a JPEG image plus a citation |
@@ -164,11 +166,12 @@ title and version. Say which details you could not verify.”
 | `kb_search_sequence` | `{"first":"red light","then":"blue light","max_gap":5,"collection":"training"}` | Pairs of ordered audio or video windows with separate citations and a gap in seconds |
 | `kb_related` | `{"evidence_id":"<hit.id>","limit":4}` | Explicit attachments, adjacent passages and neighbors with shared terms. Verify claims against the evidence. |
 
-All tools return JSON text and MCP `structuredContent`. Each citation carries an
-evidence `id`, `document_id`, title, version, collection, modality, page number
-or time range where applicable. Time values are in seconds. To read a citation,
-use its evidence `id` with `kb_evidence`. The server omits raw source paths and
-free-form metadata. `score` measures ranking relevance.
+All tools return JSON text and MCP `structuredContent`. To read a citation,
+pass its evidence identifier to `kb_evidence`. Use `evidence_id` from `kb_lookup`
+or `kb_review` and `id` from search hits. Citations also carry the `document_id`,
+title, version, collection, modality and, where applicable, a page number or
+time range in seconds. The server omits raw source paths and free-form
+metadata. `score` measures ranking relevance.
 
 Ordinary `kb_search` and `kb_search_media` calls accept `collection`, `modalities` and `limit` (1–10, default 5).
 Possible modalities are `text`, `pdf`, `image`, `video` and `audio`.
@@ -198,6 +201,47 @@ resized to fit 768 × 768 pixels. Sounds start at the evidence boundary and run
 for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
+
+### Verify a support instruction
+
+When a customer reports E17 on Model-X v2, call `kb_lookup` first.
+
+```json
+{"code":"E17","collection":"manuals","required_tags":["Model-X","v2"]}
+```
+
+The code must contain 2–64 ASCII letters or digits, with optional single
+`-`, `_`, `.` or `/` separators. Matching ignores ASCII case and keeps E17
+separate from E170 and E17/1. Both tools accept an optional collection and
+1–8 distinct tags, each of which must match exactly. Lookup returns up to
+`limit` excerpts (1–10, default 5). If `truncated` is true, narrow the scope
+before claiming that you have checked all instructions.
+
+Pass 1–6 distinct current evidence IDs to `kb_review` and repeat the filters.
+If any selection is stale, inaccessible or outside the filters, the whole
+request fails. Refresh the selection within the same scope.
+
+```json
+{"evidence_ids":["<manual-id>","<quick-guide-id>"],"collection":"manuals","required_tags":["Model-X","v2"],"field":"Action","expected":"Open Help"}
+```
+
+Field checks use standalone lines such as `Action: Open Help` in document
+text or PDF text layers. They do not call a model. Compare the quoted
+values in `citations`. Each `quote` spans Unicode characters from
+`quote_start` inclusive to `quote_end` exclusive within that evidence.
+Agreement gives `consistent` or, with `expected`, `matched` or `mismatch`.
+For `conflict`, cite the different instructions. For `insufficient`, inspect
+`missing_ids` and explain what is missing. A check only covers the selected excerpts.
+
+For a media question, omit `field` and `expected`. For example, send
+`{"evidence_ids":["<video-id>"],"question":"Which light flashes?"}`.
+This option is disabled by default. The operator must configure
+[media review](perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` on the
+process reading the index (the API server for a bridge, the MCP child for
+embedded mode). This allows the reviewer to receive the question and samples
+from the selected images, PDF pages, audio or video. For `observed`, cite the
+`reviewed` samples alongside the answer. An `insufficient` result leaves
+the question open.
 
 ### Follow up using earlier questions
 
@@ -427,6 +471,37 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**按编号核对处理办法。** 用户反馈 Model-X v2 报错 E17 时，先调用 `kb_lookup`。
+
+```json
+{"code":"E17","collection":"manuals","required_tags":["Model-X","v2"]}
+```
+
+编号长 2 至 64 个字符，由英文字母、数字组成，中间可用单个 `-`、`_`、`.` 或 `/` 分隔。
+匹配忽略英文字母大小写，E17 不会命中 E170 或 E17/1。两个工具均可指定集合和
+1 至 8 个不同标签，资料必须精确匹配全部标签。`limit` 控制查找条数，范围为 1 至 10，
+默认 5。若 `truncated` 为真，结果可能有遗漏，请缩小范围后再核对。
+
+从命中结果挑选 1 至 6 个不同的 `evidence_id`，带上相同的筛选条件调用 `kb_review`。
+任一证据过期、不可访问或不符合筛选条件时，整次调用失败。请在原范围内重新选取。
+
+```json
+{"evidence_ids":["<手册证据编号>","<速查表证据编号>"],"collection":"manuals","required_tags":["Model-X","v2"],"field":"处理办法","expected":"打开帮助页"}
+```
+
+字段核对直接读取文档或 PDF 文字层中形如 `处理办法: 打开帮助页` 的独立行，无需调用模型。
+`citations` 中的 `quote` 对应证据原文内从 `quote_start` 到 `quote_end` 的 Unicode 字符，
+含起点、不含终点。所选片段取值一致时返回 `consistent`，指定 `expected` 时返回 `matched`
+或 `mismatch`。若返回 `conflict`，请分别引用存在分歧的原文。若返回 `insufficient`，
+请查看 `missing_ids` 并说明所缺依据。结论只适用于本次选中的片段。
+
+需要查看原始音画时，省略 `field` 和 `expected`，例如传入
+`{"evidence_ids":["<视频证据编号>"],"question":"哪个指示灯在闪烁？"}`。
+此功能默认关闭。管理员需要在读取索引的进程中配置[音画复核服务](perception.md)
+并设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`。远程模式请配置 API 服务，本机直读模式请配置
+MCP 子进程。启用后，复核服务会收到问题和所选图片、PDF 页面、音视频的采样内容。
+返回 `observed` 时请结合 `reviewed` 中的采样位置引用答案，返回 `insufficient` 时请说明尚无法核实。
 
 **带上文问题追问。** 例如用户省略了场馆名称，可向 `kb_search` 传入
 `{"query":"入口在哪？","prior_questions":["附近有哪些博物馆？","枫叶美术馆在哪？"],"limit":5}`。

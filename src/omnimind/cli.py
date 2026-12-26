@@ -139,6 +139,55 @@ def ingest(
 
 
 @app.command()
+def demo():
+    """Run an offline support case in an isolated temporary library."""
+    from .support_demo import run_demo
+
+    output(run_demo())
+
+
+@app.command("lookup")
+def lookup_code(
+    code: str,
+    collection: Library = None,
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=10)] = 5,
+):
+    """Find a complete product code in current indexed text. Repeat --tag to require all tags."""
+    from .evidence_review import LookupRequest, lookup
+    from .storage import Catalog
+
+    request = LookupRequest(code=code, collection=collection, required_tags=tag, limit=limit)
+    who = _who()
+    output(lookup(Catalog(home()), who, request))
+
+
+@app.command("review")
+def review_selected(
+    evidence_ids: Annotated[list[str], typer.Argument()],
+    field: str | None = None,
+    expected: str | None = None,
+    question: str | None = None,
+    collection: Library = None,
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+):
+    """Check a --field across selected texts, or ask a --question about original media."""
+    from .evidence_review import ReviewRequest, review_evidence
+    from .storage import Catalog
+
+    request = ReviewRequest(
+        evidence_ids=evidence_ids,
+        field=field,
+        expected=expected,
+        question=question,
+        collection=collection,
+        required_tags=tag,
+    )
+    who = _who()
+    output(review_evidence(Catalog(home()), who, request))
+
+
+@app.command()
 def search(
     query: Annotated[str, typer.Argument()] = "",
     collection: Library = None,

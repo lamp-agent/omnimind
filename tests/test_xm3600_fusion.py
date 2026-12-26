@@ -187,6 +187,7 @@ def test_streaming_reads_several_blocks_with_same_seal(example, monkeypatch):
     assert len(list(directory.glob("*.npz"))) == 4
     seal = json.loads((directory / "seal.json").read_bytes())
     assert seal["model"]["stream"] == "1"
+    assert seal["model"]["resident_layers"] == "0"
     assert seal["model"]["encoder_sha256"] == fusion._sources()["encoder_sha256"]
     assert seal["model"]["safetensors"] == "test"
     original = fusion._sources()
@@ -204,6 +205,10 @@ def test_paused_run_rejects_mixed_execution(example, monkeypatch):
     model = fusion._model()
     fusion._blocks(directory, model, "query", values, lambda: encoder)
     assert [len(batch) for batch in encoder.calls] == [129]
+    monkeypatch.setenv("OMNIMIND_E5_RESIDENT_LAYERS", "4")
+    with pytest.raises(ValueError, match="identity"):
+        fusion._blocks(directory, fusion._model(), "query", values, lambda: encoder)
+    monkeypatch.delenv("OMNIMIND_E5_RESIDENT_LAYERS")
     monkeypatch.setenv("OMNIMIND_E5_STREAM", "0")
     with pytest.raises(ValueError, match="identity"):
         fusion._blocks(directory, fusion._model(), "query", values, lambda: encoder)

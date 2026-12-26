@@ -237,6 +237,16 @@
               maxlength="4096"
               placeholder="输入关键词，或拖入一张图片、一段音频或视频…"
             ></textarea>
+            <label id="lookupControl" hidden>
+              <span data-en="Tags (optional)">标签（可选）</span>
+              <input id="lookupTags" disabled autocomplete="off" aria-describedby="lookupHint" />
+              <span
+                id="lookupHint"
+                class="muted"
+                data-en="Separate tags with commas. Files must match every tag exactly."
+                >多个标签用逗号分隔，文件须同时精确匹配所有标签。</span
+              >
+            </label>
             <fieldset id="events" hidden disabled>
               <legend data-en="Find two segments in order in the same audio or video file.">
                 在同一音频或视频中，按先后顺序查找两个片段。
@@ -298,6 +308,7 @@
                 <select id="mode" aria-label="检索策略" data-en-label="Search method">
                   <option value="hybrid" data-en="Hybrid">混合检索</option>
                   <option id="lexical" value="lexical" data-en="Keyword">关键词检索</option>
+                  <option id="lookup" value="lookup" data-en="Code lookup">查编号</option>
                   <option value="dense" data-en="Vector">向量检索</option>
                   <option id="pages" value="pages" data-en="PDF pages">PDF 页面</option>
                   <option id="attachments" value="attachments" data-en="Docs &amp; media">

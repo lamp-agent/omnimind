@@ -25,3 +25,15 @@ remote_tools:
       side_effect_class: READ_ONLY
       untrusted_output: true
       secrets: {OMNIMIND: OMNIMIND_LAMP_HMAC}
+    - url: https://knowledge.example.com/integrations/lampos/lookup
+      allowed_agent_ids: [manual-expert]
+      allowed_app_ids: [support]
+      side_effect_class: READ_ONLY
+      untrusted_output: true
+      secrets: {OMNIMIND: OMNIMIND_LAMP_HMAC}
+    - url: https://knowledge.example.com/integrations/lampos/review
+      allowed_agent_ids: [manual-expert]
+      allowed_app_ids: [support]
+      side_effect_class: READ_ONLY
+      untrusted_output: true
+      secrets: {OMNIMIND: OMNIMIND_LAMP_HMAC}

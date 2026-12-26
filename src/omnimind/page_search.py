@@ -15,7 +15,6 @@ from . import lexical
 from .page_fusion import MAX_DEPTH, fuse
 from .page_index import join_page
 from .storage import FIELDS, JOIN, hit_view, scope
-from .types import Segment
 
 _PDF = " AND c.modality='pdf' AND c.page IS NOT NULL"
 
@@ -72,7 +71,7 @@ class _PageWords:
         return [self.keys[i] for i in sorted(scores, key=lambda i: (-scores[i], i))[:MAX_DEPTH]]
 
 
-def _vectors(db, kb, corpus, query):
+def _vectors(db, kb, corpus, query, who, collection):
     # Compare the exact first chunks in this ACL snapshot. A partial backfill
     # must not give previously processed pages an extra ranking signal.
     keys = corpus.keys
@@ -86,7 +85,7 @@ def _vectors(db, kb, corpus, query):
     ).fetchone()[0]
     if not keys or total != len(keys):
         return [], total, None
-    query_vector = kb.encode([Segment(text=query, meta={"is_query": True})])
+    query_vector = kb._retriever.query_cache.encode(kb, who, query, collection)
     if (
         query_vector.ndim != 2
         or query_vector.shape[0] != 1
@@ -167,7 +166,7 @@ class PageSearch:
             corpus = self._corpus(db, where, params, terms)
             if not corpus.keys:
                 return []
-            dense, count, encoded = _vectors(db, self.kb, corpus, query)
+            dense, count, encoded = _vectors(db, self.kb, corpus, query, who, collection)
             hits = self.kb._retriever.search(
                 who,
                 query,

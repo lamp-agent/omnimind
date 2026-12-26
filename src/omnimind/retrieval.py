@@ -14,6 +14,7 @@ import numpy as np
 
 from . import lexical
 from .embeddings import is_e5
+from .query_cache import QueryCache
 from .storage import FIELDS, JOIN, hit_view, scope
 from .types import Segment
 
@@ -56,6 +57,7 @@ def _sample_windows(stream, limit=32):
 class Retriever:
     def __init__(self, kb):
         self.kb = kb
+        self.query_cache = QueryCache(kb.encoder)
         self._cache = OrderedDict()
         self._size = 0
         self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
@@ -273,7 +275,17 @@ class Retriever:
         with transaction as db:
             queries = encoded
             if queries is None and mode != "lexical" and not only_audio:
-                queries = self._queries(db, who, query, file, evidence_id, as_of)
+                # Borrowed snapshots can contain conversation history or selected
+                # revisions. The PDF page pipeline only receives a standalone prompt.
+                if (
+                    file is None
+                    and not evidence_id
+                    and as_of is None
+                    and (snapshot is None or pdf_pages)
+                ):
+                    queries = self.query_cache.encode(self.kb, who, query, collection)
+                else:
+                    queries = self._queries(db, who, query, file, evidence_id, as_of)
             excluded = set()
             sound_query = {}
             while True:

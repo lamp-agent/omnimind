@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import wave
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -21,6 +22,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from omnimind.config import Access
+from omnimind.evidence_review import LookupRequest, ReviewRequest
 from omnimind.mcp_remote import Remote, _endpoint
 from omnimind.mcp_server import (
     _citation,
@@ -372,6 +374,20 @@ def _bridge_arguments(monkeypatch, scope, name, args):
 
 
 @pytest.mark.parametrize(
+    ("name", "model", "payload"),
+    [
+        ("kb_lookup", LookupRequest, {"code": "E17"}),
+        ("kb_review", ReviewRequest, {"evidence_ids": ["a" * 32], "field": "Action"}),
+        ("kb_review", ReviewRequest, {"evidence_ids": ["b" * 32], "question": "What is visible?"}),
+    ],
+)
+def test_review_bridge_preserves_arguments(monkeypatch, name, model, payload):
+    scope = Principal("team", frozenset({"manuals"}))
+    args = model.model_validate(payload)
+    assert _bridge_arguments(monkeypatch, scope, name, args) == payload
+
+
+@pytest.mark.parametrize(
     "value", [float("nan"), float("inf"), -float("inf"), True, False, "0.5", -0.01, 1.01]
 )
 def test_moment_threshold_requires_finite_number(value):
@@ -614,6 +630,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
 
     home = tmp_path / "index"
     monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.delenv("OMNIMIND_AGENT_MEDIA_REVIEW", raising=False)
     public, forbidden, foreign, image, photo = _fixture_corpus(home, tmp_path)
     path = tmp_path / "access.json"
     _grant_file(path)
@@ -651,6 +668,8 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         tools = (await client.list_tools()).tools
         assert {tool.name for tool in tools} == {
             "kb_collections",
+            "kb_lookup",
+            "kb_review",
             "kb_search",
             "kb_search_media",
             "kb_search_moments",
@@ -662,6 +681,15 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert all(tool.annotations.readOnlyHint for tool in tools)
         assert all(tool.inputSchema["additionalProperties"] is False for tool in tools)
         schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
+        assert set(schemas["kb_lookup"]) == {"code", "collection", "required_tags", "limit"}
+        assert set(schemas["kb_review"]) == {
+            "evidence_ids",
+            "collection",
+            "required_tags",
+            "field",
+            "expected",
+            "question",
+        }
         assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
         assert {name for name, props in schemas.items() if "prior_questions" in props} == {
             "kb_search"
@@ -836,6 +864,9 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         follow = await _check_source_search(
             client, request, home, tmp_path, hits[0]["id"], forbidden, foreign
         )
+        review = await _check_lookup_review(
+            client, request, home, tmp_path, forbidden, foreign, top["id"]
+        )
         denied = await client.call_tool("kb_search", {**lookup, "collection": "private"})
         assert denied.isError and top["id"] not in denied.content[0].text
         for invalid in (
@@ -853,6 +884,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             assert pair["first"]["id"] not in denied.content[0].text
         if remote:
             assert not (tmp_path / "unused").exists()
+            await _check_media_review(client, request, monkeypatch, top["id"])
             for change in (
                 {"tenant": "elsewhere"},
                 {"collections": ["manuals"]},
@@ -865,6 +897,9 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
                 denied = await client.call_tool("kb_collections", {})
                 assert denied.isError
         path.write_text('{"tokens":[]}', encoding="utf-8")
+        for name, payload in (("kb_lookup", {"code": "E17"}), ("kb_review", review)):
+            revoked = await client.call_tool(name, payload)
+            assert revoked.isError and review["evidence_ids"][0] not in revoked.content[0].text
         revoked = await client.call_tool("kb_search", history_query)
         assert revoked.isError and "lantern" not in revoked.content[0].text
         for expand in (False, True):
@@ -883,6 +918,93 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         denied = await client.call_tool("kb_evidence", {"evidence_id": hits[0]["id"]})
         assert denied.isError
         assert "北站" not in denied.content[0].text
+
+
+async def _check_lookup_review(client, request, home, tmp_path, forbidden, foreign, image_id):
+    from omnimind.core import KnowledgeBase
+
+    owner = Principal("team", frozenset({"manuals"}), True)
+    tags = ["Model-X", "v2"]
+    filters = {"collection": "manuals", "required_tags": tags}
+
+    def publish(version, action):
+        guide = tmp_path / f"guide-{version}.txt"
+        guide.write_text(f"故障码: E17\n处理办法: {action}\n", encoding="utf-8")
+        return kb.ingest(
+            owner, guide, "manuals", source=f"internal-path-{version}", tags=["Model-X", version]
+        )
+
+    with closing(KnowledgeBase(home)) as kb:
+        doc = publish("v2", "打开帮助页")
+        publish("v3", "打开设置页")
+        result = await request("kb_lookup", code="E17", **filters)
+        assert len(result.content) == 1 and "internal-path" not in result.content[0].text
+        assert result.structuredContent["truncated"] is False
+        (hit,) = result.structuredContent["hits"]
+        eid = hit["evidence_id"]
+        assert hit["document_id"] == doc["id"] and "E17" in hit["quote"]
+        excerpt = (await request("kb_evidence", evidence_id=eid)).structuredContent["text"]
+        assert excerpt[hit["quote_start"] : hit["quote_end"]] == hit["quote"]
+        query = {"evidence_ids": [eid], "field": "处理办法", **filters}
+        checked = await request("kb_review", **query, expected="打开帮助页")
+        assert len(checked.content) == 1 and "internal-path" not in checked.content[0].text
+        assert checked.structuredContent["status"] == "matched"
+        (citation,) = checked.structuredContent["citations"]
+        assert citation["evidence_id"] == eid and citation["value"] == "打开帮助页"
+
+        limited = await request("kb_lookup", code="E17", limit=1)
+        assert limited.structuredContent["truncated"] is True
+        broader = await request("kb_lookup", code="E17")
+        ids = [row["evidence_id"] for row in broader.structuredContent["hits"]]
+        conflict = await request("kb_review", evidence_ids=ids, field="处理办法")
+        assert conflict.structuredContent["status"] == "conflict"
+        assert {row["evidence_id"] for row in conflict.structuredContent["citations"]} == set(ids)
+
+        for name, payload in (
+            ("kb_lookup", {"code": "E17", "collection": "private"}),
+            ("kb_lookup", {"code": "E17", "tenant": "other"}),
+            ("kb_lookup", {"code": "E*"}),
+            ("kb_review", {**query, "collection": "private"}),
+            ("kb_review", {**query, "required_tags": ["v3"]}),
+            ("kb_review", {**query, "evidence_ids": [eid, forbidden]}),
+            ("kb_review", {**query, "evidence_ids": [eid, foreign]}),
+            ("kb_review", {**query, "evidence_ids": [eid, eid]}),
+            ("kb_review", {**query, "question": "What is visible?"}),
+            ("kb_review", {"evidence_ids": [image_id], "question": "What is visible?"}),
+        ):
+            denied = await client.call_tool(name, payload)
+            assert denied.isError
+            assert "打开帮助页" not in denied.content[0].text and eid not in denied.content[0].text
+
+        publish("v2", "打开设置页")
+        stale = await client.call_tool("kb_review", query)
+        assert stale.isError and eid not in stale.content[0].text
+        updated = await request("kb_lookup", code="E17", **filters)
+        (new_hit,) = updated.structuredContent["hits"]
+        assert new_hit["evidence_id"] != eid
+        return {**query, "evidence_ids": [new_hit["evidence_id"]]}
+
+
+async def _check_media_review(client, request, monkeypatch, image_id):
+    # Only the process serving the index can allow sending media to a reviewer.
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_URL", "http://127.0.0.1:8000/v1/chat/completions")
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_MODEL", "test")
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_INPUTS", "image")
+    query = {"evidence_ids": [image_id], "question": "What is visible?"}
+    with patch("omnimind.perception._post") as post:
+        denied = await client.call_tool("kb_review", query)
+        assert denied.isError
+        post.assert_not_called()
+        monkeypatch.setenv("OMNIMIND_AGENT_MEDIA_REVIEW", "1")
+        post.return_value = '{"claims":[{"text":"Red.","refs":["m1"]}]}'
+        result = await request("kb_review", **query)
+        post.assert_called_once()
+        assert len(result.content) == 1 and "base64" not in result.content[0].text
+        assert result.structuredContent["status"] == "observed"
+        assert result.structuredContent["answer"] == "Red. [1]"
+        (citation,) = result.structuredContent["citations"]
+        assert citation["evidence_id"] == image_id
+        assert citation["reviewed"] == [{"kind": "image", "page": None}]
 
 
 async def _check_history_search(client, request, manual):

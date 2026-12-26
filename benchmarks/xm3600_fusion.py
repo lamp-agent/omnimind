@@ -65,6 +65,7 @@ def _model():
     return {
         "encoder": _name(),
         "stream": os.environ.get("OMNIMIND_E5_STREAM", "0"),
+        "resident_layers": str(int(os.environ.get("OMNIMIND_E5_RESIDENT_LAYERS", "0"))),
         **_sources(),
         "python": platform.python_version(),
         "omnimind": __version__,
@@ -184,9 +185,20 @@ def _rank(root, directory, data, *, encoding):
         if (
             not isinstance(model, dict)
             or set(model)
-            != {"encoder", "python", "omnimind", "numpy", "stream", *_DEPENDENCIES, *_sources()}
+            != {
+                "encoder",
+                "python",
+                "omnimind",
+                "numpy",
+                "stream",
+                "resident_layers",
+                *_DEPENDENCIES,
+                *_sources(),
+            }
             or any(model[k] != value for k, value in _sources().items())
             or model["stream"] not in ("0", "1")
+            or model["resident_layers"] not in tuple(str(i) for i in range(29))
+            or (model["stream"] == "0" and model["resident_layers"] != "0")
             or model.get("encoder") != _name()
             or any(
                 not isinstance(value, str) or "/" in value or "\\" in value

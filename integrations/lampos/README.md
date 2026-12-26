@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.8.0) exposes four read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.9.0) exposes six read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
 Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
 
@@ -12,10 +12,38 @@ Use [the local model acceptance test](acceptance/README.md) to check whether an 
 | `omnimind_evidence` | `evidence_id` from an authorized hit, optional `offset` and `related_limit` (0–10, default 0) | `evidence` with up to 6,000 characters, a `truncated` flag and `next_offset` for continuation. Positive `related_limit` adds `related` |
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
+| `omnimind_lookup` | A complete `code`, optional `collection`, `required_tags` and `limit` (1–10, default 5) | `hits` with current evidence IDs, quotes and character offsets, plus `truncated` |
+| `omnimind_review` | `evidence_ids` and either `field` with optional `expected` or a media `question`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
 
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
-All four tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+All six tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+
+### Check a product code against a manual
+
+Suppose the manual is tagged `model:Maple` and contains a line `SKU: SKU-209`. Call `omnimind_lookup` with the full code.
+
+```json
+{"code":"SKU-209","collection":"published-manuals","required_tags":["model:Maple"]}
+```
+
+Codes are 2–64 ASCII letters or digits with optional internal separators `-`, `_`, `.` and `/`. Case is ignored. A lookup for `SKU-209` excludes `SKU-209/2`. Each document must have **all** the supplied tags (1–8 distinct exact strings). If `truncated` is true, narrow the scope before making a claim about all matches.
+
+Choose up to six distinct `evidence_id` values from the results. Send them to `omnimind_review`, repeating the same filters.
+
+```json
+{"evidence_ids":["<evidence_id>"],"collection":"published-manuals","required_tags":["model:Maple"],"field":"SKU","expected":"SKU-209"}
+```
+
+A field check reads complete lines in text or PDF passages. A matching line yields a citation with the original `quote`, the extracted `value` and character offsets `[quote_start, quote_end)` within the passage. Read `status` before using the value.
+
+- `matched` or `mismatch` compares the shared value with `expected`. Omit `expected` for a consistency check (`consistent`).
+- `conflict` means the cited values disagree. Show the differing values and their sources.
+- `insufficient` means the selection cannot establish a value. Check `missing_ids` for gaps.
+
+For media, use a separate call such as `{"evidence_ids":["<image_evidence_id>"],"question":"What color is the panel?"}`. Omit `field` and `expected`. This mode is disabled by default. To enable it, configure [the reviewer](../../docs/perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` for the OmniMind service. The reviewer receives the question and selected image, PDF page, audio or video samples. An `observed` response includes the model's `answer` and `reviewed` samples in its citations. Treat these observations as untrusted. With `insufficient`, leave the question open. Check that media preparation and inference together fit the manifest’s 60-second review timeout before enabling this mode.
+
+Both tools use current evidence only. If any selected ID is stale, unavailable or outside the filters, review returns 422 for the entire selection. Find current evidence under the original filters before retrying.
 
 ### Follow up using earlier questions
 
@@ -27,7 +55,7 @@ Each question must have nonblank text. Search trims the current question and joi
 
 The first two places go to current matches when available. Search then adds distinct evidence in order of rank for the combined text and fills any remaining places from the current question. Each hit retains its `evidence_id` and adds `question_rank` and `history_rank` respectively. Each rank starts at 1 or is `null` if absent. With `limit` 1 or 2, only the current search runs and `history_rank` is always `null`.
 
-This option applies only to retrieval. To upgrade from 1.7.x, deploy the service and refresh the 1.8.0 manifest. Tool grants stay the same.
+This option applies only to retrieval.
 
 ### Follow up within selected sources
 
@@ -61,7 +89,7 @@ Call `omnimind_evidence` with `{"evidence_id":"<segment-id>","related_limit":3}`
 
 **Only `binding` marks an explicit attachment recorded by a person.** Other neighbors may be inferred from shared terms or nearby positions in a document. Use them as leads and check the original evidence. Direct bindings rank first. Both directions carry the same `binding` object, for example `{"text_id":"abc","media_id":"def","start":3,"end":5}`. The range selects Unicode code points in the full stored text, starting at zero and excluding the end. For `A📷 北厅 blue`, it selects `北厅`. Media times stay in `start_seconds` and `end_seconds`.
 
-Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. The four Agent tools remain read-only.
+Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. The six Agent tools remain read-only.
 
 ### Find audio and video segments
 
@@ -107,7 +135,7 @@ For a personal Agent, use a separate approved service origin and configuration. 
 
 ## 2. Start the bridge
 
-1. Set `origin` to the public HTTPS origin of your OmniMind reverse proxy, without a trailing slash or path. HTTP is restricted to loopback development. Only expose POST `/integrations/lampos/search`, `/integrations/lampos/sequence`, `/integrations/lampos/moments` and `/integrations/lampos/evidence` to Runtime. Keep the dashboard, file routes, and administrative endpoints private. Set `OMNIMIND_ACCESS_FILE` for any remote deployment. A dedicated bridge worker can use a file containing `{"tokens":[]}` to deny ordinary API calls. Without this setting the service accepts only a loopback host and client.
+1. Set `origin` to the public HTTPS origin of your OmniMind reverse proxy, without a trailing slash or path. HTTP is restricted to loopback development. Only expose POST `/integrations/lampos/search`, `/integrations/lampos/sequence`, `/integrations/lampos/moments`, `/integrations/lampos/evidence`, `/integrations/lampos/lookup` and `/integrations/lampos/review` to Runtime. Keep the dashboard, file routes, and administrative endpoints private. Set `OMNIMIND_ACCESS_FILE` for any remote deployment. A dedicated bridge worker can use a file containing `{"tokens":[]}` to deny ordinary API calls. Without this setting the service accepts only a loopback host and client.
 2. Set `jwks_file` to a pinned **public** LampOS workload JWKS. Relative paths resolve from the config directory. Each runtime key must include `iss=spiffe://lamp/svc/runtime`, `kid`, `kty=OKP`, `crv=Ed25519` and the base64url public value `x`. Keep private signing material on LampOS.
 3. Set `OMNIMIND_LAMP_CONFIG` to the path of the local JSON configuration. Supply the same random `OMNIMIND_LAMP_HMAC` value to OmniMind and LampOS Runtime via deployment secret management. Use at least 32 random bytes encoded as text. Keep this value separate from business app credentials.
 4. Start [OmniMind](../../README.md) against the prepared knowledge store. Replace the local JSON file atomically to change `grants`. The next tool call rechecks the full grant, including in active conversations. An in-flight call keeps its snapshot. If the file is missing or invalid, the bridge returns 503 until the operator restores a valid policy. Restart workers after changing the origin, verification keys, or secret. For signing key rotation, deploy the old and new public keys together before switching the issuer.
@@ -116,7 +144,7 @@ The adapter verifies the raw HTTP body signature and the signed runtime passport
 
 ## 3. Approve and install the tools
 
-Copy [runtime.example.yaml](runtime.example.yaml) and [lamp-extension.yaml](lamp-extension.yaml) to the deployment directory. In both copies, replace the sample URLs with the configured origin plus the four paths. Update the approved app and Agent IDs. Merge the destinations into Runtime's `remote_tools.endpoints` and deploy that configuration. The extension alone cannot add a new trusted destination.
+Copy [runtime.example.yaml](runtime.example.yaml) and [lamp-extension.yaml](lamp-extension.yaml) to the deployment directory. In both copies, replace the sample URLs with the configured origin plus the six paths. Update the approved app and Agent IDs. Merge the destinations into Runtime's `remote_tools.endpoints` and deploy that configuration. The extension alone cannot add a new trusted destination.
 
 For the business app, use LampOS's authenticated management flow. From the trusted business backend, send the **unwrapped YAML file** to the following endpoint using the application's normal server-side identity headers.
 
@@ -125,7 +153,11 @@ POST /v1/agent-api/plugins/install?app_id=support
 Content-Type: application/yaml
 ```
 
-Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy. When updating from 1.4.x, deploy the new service and refresh the manifest to enable `attachment_limit` on `omnimind_search`. Existing tool permissions and routes are unchanged. When updating from 1.3.x, deploy the service first, then refresh the manifest to expose the new optional `related_limit` argument. All four routes and permissions stay the same. To upgrade from 1.2.0, deploy the service and add the `/integrations/lampos/moments` destination to the proxy and Runtime before refreshing the manifest. Grant `omnimind_moments` to Agents that need candidate time spans. Existing tools retain their routes and permissions. The new manifest also exposes `group_by` on `omnimind_search`. When upgrading from 1.1.0, add the sequence destination to the proxy and Runtime before deploying the updated manifest. Include `omnimind_sequence` in the Agent policy for ordered queries. The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
+Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy.
+
+When upgrading from 1.8.x, deploy OmniMind first. Add `/integrations/lampos/lookup` and `/integrations/lampos/review` to the proxy and Runtime before installing the 1.9.0 manifest. Grant `omnimind_lookup` and `omnimind_review` separately to Agents that need them. The original four tools keep their routes and permissions. For earlier versions, check all six destinations against the runtime example, including `sequence` and `moments`.
+
+The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
 
 ## 4. Verify each layer
 
@@ -151,7 +183,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces twelve PASS lines covering collection filtering, evidence expansion, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, a follow-up that finds another page within that PDF, explicit expansion to a different authorized manual, earlier questions preserving both leading hits and adding a relevant source, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Success produces fourteen PASS lines covering collection filtering, evidence expansion, exact code lookup with a tag, a cited field check, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, a follow-up that finds another page within that PDF, explicit expansion to a different authorized manual, earlier questions preserving both leading hits and adding a relevant source, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
 
 ### Business acceptance
 
@@ -160,7 +192,7 @@ Send a question about the test manual through the business Agent API. Verify a s
 | Status | Check |
 | --- | --- |
 | 401 | Pinned runtime public keys, signed body, exact public URL, clock and tool name |
-| 403 | App, Agent, account, participant and collection grant |
+| 403 | App, Agent, account, participant and collection grant. For a media question, also check the operator opt-in. |
 | 413 | Tool argument payload exceeds 16 KiB |
 | 422 | Invalid arguments or evidence unavailable in this scope. LampOS can request corrected input. The ordinary REST API still uses 404 for unavailable evidence. |
 | 503 | Check policy availability, startup trust settings and the configured inference service |

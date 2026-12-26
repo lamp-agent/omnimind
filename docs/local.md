@@ -31,6 +31,34 @@ Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The Po
 .\scripts\start-local.ps1 -Environment .venv-e5 -Encoder 'e5+gemma' -E5Path models\e5-omni-7B -GemmaPath models\embeddinggemma-2 -E5Stream -RgbImages -Port 8778 -OpenBrowser
 ~~~
 
+## 查询缓存与 E5 显存 · Query cache and E5 memory
+
+同一用户在相同授权范围和集合内重复搜索相同文字时，可以复用查询向量。
+首次查询仍需编码，每次检索都重新检查权限、读取资料库。缓存只在内存中保留向量，
+服务停止后清空。调整缓存或常驻层数都无需重建索引。
+
+- `-QueryCacheMB` 指定每个资料库的向量缓存上限（0–256 MiB），另有少量管理开销。
+  Gemma、Gemma+signal、E5 和 E5+Gemma 默认 4 MiB，轻量模式默认 0。
+- `-QueryCacheTTL` 指定向量有效期（0–86400 秒），默认 300 秒。容量或有效期设为 0 即关闭缓存。
+- `-E5ResidentLayers` 指定 E5 流式加载时常驻显存的前几层（0–28 层），默认 0。
+  非零值需同时传入 `-E5Stream`。增加层数可减少后续读取权重的次数，也会占用更多显存。
+
+启动器会清除继承的这三项环境变量，每次启动都请显式传入需要调整的参数。
+下列命令分别预检两层常驻和关闭缓存。预检不检测显存余量，如显存不足可减少常驻层数。
+确认参数后去掉 `-CheckOnly` 即可启动。
+
+~~~powershell
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5ResidentLayers 2 -QueryCacheMB 4 -QueryCacheTTL 120 -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -QueryCacheMB 0 -CheckOnly
+~~~
+
+The launcher ignores inherited `OMNIMIND_QUERY_CACHE_MB`, `OMNIMIND_QUERY_CACHE_TTL`
+and `OMNIMIND_E5_RESIDENT_LAYERS`. Pass the options above on each launch.
+Repeated text searches can reuse an in-memory query vector for the same user,
+permissions and collection. Each search checks access and reads the current library.
+Changing these options preserves the index. Preflight reports the settings and
+skips GPU memory checks.
+
 ## 可选 RGB 图片输入 · Optional RGB image input
 
 本地 Gemma 配置默认用 JPEG 处理图片。若要避免再压缩一次，可在每次启动时加上
@@ -300,10 +328,15 @@ Paths with spaces are supported. For example:
 | Parameter | Purpose |
 | --- | --- |
 | `-Environment` | Existing environment directory with `Scripts\python.exe` or `python.exe`. Defaults to the checkout's `.venv`. |
-| `-Encoder` | `local` by default. Providing `-GemmaPath` selects `gemma+signal` automatically. Conflicting arguments are rejected. |
+| `-Encoder` | Defaults to `local`. A single model path selects `gemma+signal` or `e5`. Pass `-Encoder 'e5+gemma'` explicitly to combine both paths. |
 | `-GemmaPath` | Local EmbeddingGemma 2 snapshot containing `model.safetensors`, processor, tokenizer and configuration files. |
-| `-RgbImages` | Use RGB input for image files in the local Gemma profile. Defaults to JPEG. Reimport existing images to apply the change. |
-| `-Device` | Gemma device. Defaults to `cpu`. Use `cuda` or `cuda:N` with compatible hardware and PyTorch. |
+| `-E5Path` | Local [E5-Omni-7B](e5.md) snapshot. Requires a BF16-capable CUDA device. |
+| `-E5Stream` | Load E5 decoder layers as needed to reduce GPU memory use. Disabled by default. |
+| `-E5ResidentLayers` | Keep the first 0–28 E5 decoder layers on the GPU. Defaults to 0. Positive values require `-E5Stream` and use more GPU memory to reduce repeated weight reads. |
+| `-QueryCacheMB` | Per-library query vector budget, 0–256 MiB plus bookkeeping. Defaults to 4 for local Gemma and E5 profiles, including combinations, and 0 for the lightweight profile. |
+| `-QueryCacheTTL` | Vector lifetime in seconds, 0–86400. Defaults to 300. Setting either cache option to 0 disables reuse. |
+| `-RgbImages` | Use RGB input for image files with Gemma or E5. Defaults to JPEG. Reimport existing images to apply the change. |
+| `-Device` | Defaults to `cpu` for Gemma and `cuda` with E5. Use `cuda:N` to select a specific GPU. Both models share the same device in the combined profile. |
 | `-WhisperPath` | Local faster-whisper model directory with `model.bin`, `tokenizer.json` and `config.json`. CPU int8 transcription. |
 | `-FactReader` | Use the specified local chat endpoint for an exact quotation and a separate support check. No reindexing required. |
 | `-SpanPath` | Local short-answer reader directory with a pinned tokenizer and INT8 ONNX model. Works with either base encoder and needs no reindexing. |

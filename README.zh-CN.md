@@ -15,6 +15,7 @@ git clone https://github.com/lamp-agent/omnimind.git
 cd omnimind
 python -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\omnimind demo
 .venv\Scripts\omnimind ingest examples/library -c 展览
 .venv\Scripts\omnimind search 潮汐
 .venv\Scripts\omnimind ask "潮汐声音展在哪里？"
@@ -25,13 +26,19 @@ python -m venv .venv
 
 根目录快捷方式不会自动启用 E5。按 [E5 安装说明](docs/e5.md)用 PowerShell 启动，示例中的单模型使用 `.omnimind-e5` 和端口 8777，[双模型](docs/e5.md#e5-with-embeddinggemma-2)使用 `.omnimind-e5-gemma` 和端口 8778。切换前按 Ctrl+C 停止旧服务，换库后重新导入原件。
 
+## 查故障码，核对适用的手册
+
+先运行 `omnimind demo`，看看两份资料对 E17 给出不同处理办法时，系统如何标出冲突。演示在临时目录运行，结束后清理。使用自己的资料时，在工作台选择「查编号」，输入 E17，填入型号和固件标签，如 `Model-X, v2`。勾选手册和速查表，核对「处理办法」，点击结果即可回看高亮原文。
+
+[离线演示](docs/support-demo.md) · [编号与证据核对](docs/evidence-review.md) · [60 道合成工单评测](docs/support-benchmark.md)
+
 ## 选择检索方案
 
 | 需求 | 推荐配置 |
 | --- | --- |
 | 不下载模型，先跑通流程 | 默认 local，结合关键词、颜色、形状、声音频谱等特征，适合查原句、简单属性和相似媒体 |
 | 本机语义检索 | [EmbeddingGemma 2](docs/gemma.md)，可联合处理图像、声音和视频采样帧 |
-| 用中文描述查找照片 | [E5 和 Gemma 等权融合](docs/e5.md#e5-with-embeddinggemma-2)或[单独使用 E5](docs/e5.md)。需要支持 BF16 的 NVIDIA 显卡。分层模式节省显存，每次查询要重新读盘 |
+| 用中文描述查找照片 | [E5 和 Gemma 等权融合](docs/e5.md#e5-with-embeddinggemma-2)或[单独使用 E5](docs/e5.md)。需要支持 BF16 的 NVIDIA 显卡。分层模式支持让部分层常驻显存。重复提问可复用[查询向量](docs/query-cache.md) |
 | 独立 GPU 推理服务 | [WeMM-Embedding-Omni](docs/embeddings.md)，配置官方 Transformers HTTP 接口 |
 | 用中英文描述查环境音和视频音轨 | 在主索引旁增加 [CLAP 声音索引](docs/clap.md)，中文查询可接入[本地翻译](docs/translation.md) |
 | 搜录音内容或截图文字 | 开启 [ASR 或 OCR](docs/enrich.md)，保留时间和区域信息 |
@@ -40,7 +47,7 @@ python -m venv .venv
 | 查多个来源 | 检索时按文档分组，或使用 `omnimind search 潮汐 --group-by document`，每份文档保留一个片段 |
 | 让文字直达原件 | 在工作台把一段文字[关联到图片、录音或视频片段](docs/bindings.md)，双向回查 |
 | 找原文中的单个事实 | 可用[本机抽取](docs/span-model.md)、[双模型核对](docs/quote-reader.md)或[短答与原文核对](docs/fact-reader.md)。Windows 可选 [`-FactReader`](docs/local.md)，工作台会高亮引文 |
-| 给 Agent 接入 | [MCP 八个只读工具](docs/mcp.md) 或 [LampOS 运行时扩展](integrations/lampos/README.zh-CN.md) |
+| 给 Agent 接入 | [MCP 十个只读工具](docs/mcp.md) 或 [LampOS 运行时扩展](integrations/lampos/README.zh-CN.md) |
 
 请在首次入库前选定主编码器。更换主编码器需要新建主索引。按[本机指南](docs/local.md)准备好模型后，双击 [Start-OmniMind-Audio.cmd](Start-OmniMind-Audio.cmd) 即可启用中英文声音检索。旧库可以用 `omnimind audio-index` 补建声音索引，原有引用保持不变。
 
@@ -72,7 +79,7 @@ python -m venv .venv
 
 ## 让多个 Agent 共用一份资料
 
-独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供四个只读工具，分别用于检索、展开证据、按先后顺序检索和用一句话查找音视频时段。搜索时加上 `attachment_limit` 可以同时返回多份文档关联的原件。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
+独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供六个只读工具，支持检索、展开证据、查事件顺序、定位音视频时段、查编号和核对证据。搜索时加上 `attachment_limit` 可以同时返回多份文档关联的原件。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
 
 [业务 Agent 验收](integrations/lampos/acceptance/README.zh-CN.md)提供可复跑的中文查证示例。它让本地模型通过 LampOS Agent API 查阅授权手册，再打开原文，核对答案和证据编号。
 

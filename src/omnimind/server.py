@@ -28,6 +28,7 @@ from . import __version__
 from .answer import reader_mode
 from .config import Access
 from .config import home as data_home
+from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .types import Principal
 
 if TYPE_CHECKING:
@@ -558,6 +559,16 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
             filename=label,
             content_disposition_type="inline" if inline else "attachment",
         )
+
+    @api.post("/lookup")
+    def lookup_code(who: Who, body: LookupRequest) -> dict:
+        """Find complete identifiers in current authorized texts, filtered by every required tag."""
+        return lookup(kb, who, body)
+
+    @api.post("/review")
+    def review(who: Who, body: ReviewRequest) -> dict:
+        """Check a literal field or inspect selected original media. No implicit fallback search."""
+        return review_evidence(kb, who, body)
 
     @api.post("/search", response_model=list[Hit])
     def search(who: Who, body: Search):

@@ -12,10 +12,38 @@
 | `omnimind_evidence` | `evidence_id`，可选 `offset` 和 `related_limit`（0 至 10，默认 0） | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取。`related_limit` 大于 0 时附带 `related` |
 | `omnimind_sequence` | 用 `first` 和 `then` 分别描述两个不同事件。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 60）和 `limit`（1 至 5 组，默认 3） | `pairs` 中每组包含 `first` 和 `then` 两条证据、间隔秒数 `gap` 和排序分数 `score` |
 | `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
+| `omnimind_lookup` | 完整编码 `code`，可选 `collection`、`required_tags` 和 `limit`（1 至 10，默认 5） | `hits` 中包含当前证据 ID、原文及字符位置，`truncated` 标明结果是否截断 |
+| `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `expected`），或用 `question` 复核原始音画。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
 
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
-四个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
+六个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
+
+### 查找产品编码并核对手册
+
+假设手册带有标签 `model:Maple`，其中一行写着 `SKU: SKU-209`。先用完整编码调用 `omnimind_lookup`。
+
+```json
+{"code":"SKU-209","collection":"published-manuals","required_tags":["model:Maple"]}
+```
+
+编码共 2 至 64 个字符，由英文字母和数字组成，中间可用 `-`、`_`、`.`、`/` 分隔。检索忽略字母大小写，查 `SKU-209` 时不会命中 `SKU-209/2`。可提供 1 至 8 个不同的标签，文档必须逐一精确匹配。若 `truncated` 为真，先缩小范围再判断全部匹配结果是否一致。
+
+从结果中选出 1 至 6 个不同的 `evidence_id`，沿用原来的集合和标签调用 `omnimind_review`。
+
+```json
+{"evidence_ids":["<evidence_id>"],"collection":"published-manuals","required_tags":["model:Maple"],"field":"SKU","expected":"SKU-209"}
+```
+
+字段核对会读取文本或 PDF 片段中独立完整的行。引用包含原文 `quote`、字段值 `value` 和原文在片段中的字符范围 `[quote_start, quote_end)`。请先看 `status` 再采用字段值。
+
+- `matched` 或 `mismatch` 表示各处取值一致，并给出与 `expected` 的比较结果。省略 `expected` 时，取值一致返回 `consistent`。
+- `conflict` 表示取值有冲突，应列出各个值及其来源。
+- `insufficient` 表示证据不足，可查 `missing_ids` 确认缺口。
+
+如需核对原始音画，可单独调用 `{"evidence_ids":["<图片证据ID>"],"question":"面板是什么颜色？"}`，省略 `field` 和 `expected`。此模式默认关闭。启用时由运营方配置[复核模型](../../docs/perception.md)，并为 OmniMind 服务设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`。模型会收到问题和选中的图片、PDF 页面、音频或视频采样。返回 `observed` 时，`answer` 是模型的观察，引用里的 `reviewed` 标明实际查看的内容。应核实观察结果，遇到 `insufficient` 时应说明证据不足。启用前请确认媒体处理和模型推理总耗时能控制在清单规定的 60 秒内。
+
+两个工具只使用当前版本。选中证据只要有一条已过期、不可读或不符合筛选条件，整次复核就会返回 422。请在原筛选范围内重新查找有效证据。
 
 ### 带上文问题追问
 
@@ -27,7 +55,7 @@
 
 前两条优先保留本轮命中，再按合并问题的排名去重加入片段，最后用本轮剩余结果补齐。每条命中保留原始 `evidence_id`，另附 `question_rank`（本轮排名）和 `history_rank`（合并问题排名）。排名从 1 开始，未命中为 `null`。`limit` 为 1 或 2 时只检索本轮问题，`history_rank` 为 `null`。
 
-此选项仅用于检索。从 1.7.x 升级时先部署服务，再更新到 1.8.0 清单，沿用原有工具授权。
+此选项仅用于检索。
 
 ### 限定上轮资料追问
 
@@ -61,7 +89,7 @@
 
 **只有带 `binding` 的引用才代表人工明确绑定。** 其余结果可能由共享词或相邻位置推断而来，请把它们当作线索，核实原文后再引用。直接绑定排在前面，双向返回同样的 `binding`，例如 `{"text_id":"abc","media_id":"def","start":3,"end":5}`。位置是相对于完整片段文字的 Unicode 码点偏移，从零开始，含起点、不含终点。在 `A📷 北厅 blue` 中，这个范围选中“北厅”。音视频时间仍用 `start_seconds` 和 `end_seconds` 表示。
 
-用关联项的 `evidence_id` 再次调用 `omnimind_evidence` 即可展开。若从媒体反查对应文字，可将 `binding.text_id` 作为 `evidence_id`，将 `binding.start` 作为 `offset`。每次请求都会重新核对当前授权。直接绑定仅在同一集合的两个当前版本之间生效。历史引用仍可按权限展开，但不返回关联项。运营方可通过单独的写权限[维护关联](../../docs/bindings.md#中文说明)，四个 Agent 工具仍然只读。
+用关联项的 `evidence_id` 再次调用 `omnimind_evidence` 即可展开。若从媒体反查对应文字，可将 `binding.text_id` 作为 `evidence_id`，将 `binding.start` 作为 `offset`。每次请求都会重新核对当前授权。直接绑定仅在同一集合的两个当前版本之间生效。历史引用仍可按权限展开，但不返回关联项。运营方可通过单独的写权限[维护关联](../../docs/bindings.md#中文说明)，六个 Agent 工具仍然只读。
 
 ### 查找音频和视频片段
 
@@ -75,7 +103,7 @@
 
 每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
 
-1.8.0 版的四个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+1.9.0 版的六个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
@@ -107,7 +135,7 @@ omnimind search "Tide sound exhibit" -c published-manuals
 
 ## 2. 启动知识库服务
 
-1. 把 `origin` 设为外部 HTTPS 入口，末尾不带路径或斜杠。HTTP 限本机回环开发。反向代理只向 Runtime 开放四个 POST 路径 `/integrations/lampos/search`、`/integrations/lampos/sequence`、`/integrations/lampos/moments` 和 `/integrations/lampos/evidence`。远程部署请设置 `OMNIMIND_ACCESS_FILE`，专供插件使用的实例可让它指向内容为 `{"tokens":[]}` 的文件以关闭普通数据 API。未配置时只接受本机回环访问。
+1. 把 `origin` 设为外部 HTTPS 入口，末尾不带路径或斜杠。HTTP 限本机回环开发。反向代理只向 Runtime 开放六个 POST 路径 `/integrations/lampos/search`、`/integrations/lampos/sequence`、`/integrations/lampos/moments`、`/integrations/lampos/evidence`、`/integrations/lampos/lookup` 和 `/integrations/lampos/review`。远程部署请设置 `OMNIMIND_ACCESS_FILE`，专供插件使用的实例可让它指向内容为 `{"tokens":[]}` 的文件以关闭普通数据 API。未配置时只接受本机回环访问。
 2. `jwks_file` 指向可信的 LampOS 服务**公钥**文件，使用相对路径时以配置文件目录为准。Runtime 公钥需要包含 `iss=spiffe://lamp/svc/runtime`、`kid`、`kty=OKP`、`crv=Ed25519` 和 base64url 编码的 `x`。签名私钥留在 LampOS。
 3. `OMNIMIND_LAMP_CONFIG` 指向步骤 1 保存的本地 JSON。用部署系统给 OmniMind 和 LampOS Runtime 注入同一个独立的 `OMNIMIND_LAMP_HMAC`，建议使用至少 32 个随机字节编码成的文本。业务应用密钥仅在业务后端管理。
 4. 按[主项目说明](../../README.md)启动 OmniMind，指向放有手册的知识库。更改 `grants` 后原子替换完整的授权文件。同一会话的下一次检索或展开会重新核对授权，已开始的请求沿用原授权快照。文件丢失或格式错误时，服务返回 503，直到恢复有效配置。修改外部入口地址、公钥或签名密钥后，需重启所有服务实例。轮换签名公钥时，先让验证方同时信任旧公钥和新公钥。
@@ -116,7 +144,7 @@ omnimind search "Tide sound exhibit" -c published-manuals
 
 ## 3. 安装扩展并发布业务调用
 
-先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将四个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
+先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将六个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
 
 由业务后端通过 LampOS 的应用管理身份发送以下请求。沿用平台规定的应用与操作者身份请求头，正文直接发送扩展清单的完整 YAML。
 
@@ -125,7 +153,11 @@ POST /v1/agent-api/plugins/install?app_id=support
 Content-Type: application/yaml
 ```
 
-通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。从 1.4.x 升级时，先部署新服务，再更新扩展清单，让 `omnimind_search` 支持 `attachment_limit`，工具权限与路径保持不变。从 1.3.x 升级时，先部署新服务，再更新扩展清单以启用可选参数 `related_limit`，四个工具的路径和权限均不变。从 1.2.0 升级时，先部署新服务，在反向代理和 Runtime 中添加 `/integrations/lampos/moments`，再更新扩展清单。向需要查找候选时间段的 Agent 授予 `omnimind_moments` 权限。原有工具的路径和权限保持不变，新清单也会让 Agent 看到 `omnimind_search` 的 `group_by` 参数。从 1.1.0 升级时，先在反向代理和 Runtime 中加入新的顺序查询路径，再部署新版清单，并向需要查询事件顺序的 Agent 授予 `omnimind_sequence` 权限。业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
+通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。
+
+从 1.8.x 升级时，先部署新版 OmniMind，在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`，再安装 1.9.0 清单。按需分别向 Agent 授予 `omnimind_lookup` 和 `omnimind_review` 权限。原有四个工具的路径和权限不变。更早的版本请对照 Runtime 配置示例核对全部六个路径，包括 `sequence` 和 `moments`。
+
+业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
 
 ## 4. 分层验收
 
@@ -151,7 +183,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-成功时应看到十二行 PASS，分别对应检索范围、证据展开、相似图片排序、文字和图片双向绑定、从首段查到后文绑定的图片并核实原文、核对已索引 PDF 的页面排名和引用、限定同一份 PDF 追问另一页内容、显式扩展到其他获授权的手册、带上文追问保留前两条命中并补充其他资料、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
+成功时应看到十四行 PASS，分别对应检索范围、证据展开、按标签查完整编码、核对字段及引用、相似图片排序、文字和图片双向绑定、从首段查到后文绑定的图片并核实原文、核对已索引 PDF 的页面排名和引用、限定同一份 PDF 追问另一页内容、显式扩展到其他获授权的手册、带上文追问保留前两条命中并补充其他资料、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
 
 ### 业务验收
 
@@ -160,7 +192,7 @@ go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 | 返回状态 | 核查内容 |
 | --- | --- |
 | 401 | Runtime 公钥、请求体签名、外部地址、时钟和工具名称 |
-| 403 | 应用、Agent、用户、实际参与者、知识集合的授权 |
+| 403 | 应用、Agent、用户、实际参与者、知识集合的授权。若按问题复核音画，还需检查运营方是否已开启该功能。 |
 | 413 | 请求体超过 16 KiB |
 | 422 | 工具参数无效，或证据无法读取。LampOS 可尝试更正输入。普通 REST API 仍使用 404 表示证据不可用。 |
 | 503 | 授权文件不可用、信任配置与启动时不一致，或模型处理不可用 |

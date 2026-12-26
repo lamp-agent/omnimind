@@ -1,4 +1,4 @@
-"""Contract tests for the four signed LampOS tools using an ephemeral test runtime."""
+"""Contract tests for the signed LampOS tools using an ephemeral test runtime."""
 
 import base64
 import contextlib
@@ -213,6 +213,9 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
         assert (await call("evidence", read)).status_code == 403
         assert (await call("evidence", {**read, "related_limit": 1})).status_code == 403
         assert (await call("moments", {"query": "red"})).status_code == 403
+        assert (await call("lookup", {"code": "SKU-209"})).status_code == 403
+        check = {"evidence_ids": ["clip01"], "field": "SKU"}
+        assert (await call("review", check)).status_code == 403
         assert (await call("sequence", {"first": "red", "then": "blue"})).status_code == 403
         update(initial)
         assert (await call("evidence", read)).status_code == 200
@@ -225,14 +228,18 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
 
 
 def test_runtime_example_matches_manifest():
+    manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
+    assert manifest["version"] == "1.9.0"
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
-    assert len(_TOOLS) == len(destinations) == 4
+    assert len(_TOOLS) == len(destinations) == 6
     for tool in _TOOLS:
         dest = destinations[tool["endpoint_url"]]
         assert dest["side_effect_class"] == tool["side_effect_class"] == "READ_ONLY"
-        assert tool["type"] == "HTTP_WEBHOOK" and dest["untrusted_output"]
+        assert (
+            tool["type"] == "HTTP_WEBHOOK" and dest["untrusted_output"] and tool["untrusted_output"]
+        )
         assert dest["secrets"][tool["signing_secret"]] == "OMNIMIND_LAMP_HMAC"
         assert grant["agent_id"] in dest["allowed_agent_ids"]
         assert grant["app_id"] in dest["allowed_app_ids"]
@@ -259,6 +266,126 @@ async def test_search_then_evidence_over_real_index(bridge, tmp_path):
         assert (await call("evidence", {"evidence_id": hidden_id})).status_code == 422
         assert (await call("search", {"evidence_id": hits[0]["evidence_id"]})).status_code == 200
         assert (await call("search", {"evidence_id": hidden_id})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_lookup_and_review_are_signed_and_strict(bridge):
+    schemas = {t["name"]: t["parameters_schema"] for t in _TOOLS}
+    assert schemas["omnimind_lookup"]["required"] == ["code"]
+    review = schemas["omnimind_review"]
+    assert review["required"] == ["evidence_ids"]
+    assert [mode["required"] for mode in review["oneOf"]] == [["field"], ["question"]]
+    assert review["properties"]["evidence_ids"]["uniqueItems"]
+
+    async with bridge(_Catalog()) as call:
+        for tool, args in (
+            ("lookup", {"code": "SKU-209"}),
+            ("review", {"evidence_ids": ["clip01"], "field": "SKU"}),
+        ):
+            denied = await call(tool, args, scopes=["tool:omnimind_search"])
+            assert denied.status_code == 401
+            assert (await call(tool, args, actor_id="other")).status_code == 403
+            assert (await call(tool, {**args, "collection": "internal"})).status_code == 403
+            for bad in (
+                {"tenant_id": "other"},
+                {"required_tags": []},
+                {"required_tags": ["a", "a"]},
+            ):
+                assert (await call(tool, {**args, **bad})).status_code == 422
+        for bad in ({"code": "SKU--209"}, {"code": "SKU-209", "limit": "2"}, {"code": 209}):
+            assert (await call("lookup", bad)).status_code == 422
+        for bad in (
+            {},
+            {"field": "SKU", "question": "Which SKU?"},
+            {"expected": "SKU-209", "question": "Which SKU?"},
+            {"field": "SKU", "evidence_ids": ["clip01", "clip01"]},
+            {"field": "SKU", "evidence_ids": ["a b"]},
+        ):
+            assert (await call("review", {"evidence_ids": ["clip01"], **bad})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_lookup_and_review_only_current_granted_evidence(bridge, tmp_path):
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "db")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    tags = ["model:Maple", "region:CN"]
+
+    def manual(name, sku, collection="published-manuals", labels=tags):
+        path = tmp_path / f"{name}.txt"
+        path.write_text(f"SKU: {sku}\n保修期: 18 个月", encoding="utf8")
+        doc = kb.ingest(owner, path, collection, tags=labels, source=f"private/{name}")
+        return kb.segments(owner, doc["id"])[0]["id"]
+
+    current = manual("Maple", "SKU-209")
+    other = manual("Maple2", "SKU-209/2")
+    private = manual("Hidden", "SKU-209", "internal")
+    excluded = manual("Overseas", "SKU-209", labels=tags[:1])
+    async with bridge(kb) as call:
+        query = {"code": "SKU-209", "required_tags": tags}
+        response = await call("lookup", query)
+        assert response.status_code == 200 and "private/" not in response.text
+        assert response.json()["truncated"] is False
+        (hit,) = response.json()["hits"]
+        assert hit["evidence_id"] == current and hit["collection"] == "published-manuals"
+        assert "SKU-209" in hit["quote"]
+        check = {"field": "保修期", "expected": "18 个月", "required_tags": tags}
+        read = {**check, "evidence_ids": [hit["evidence_id"]]}
+        result = await call("review", read)
+        assert result.json()["status"] == "matched" and "private/" not in result.text
+        (citation,) = result.json()["citations"]
+        assert citation["evidence_id"] == current and citation["value"] == "18 个月"
+        assert citation["quote"] == "保修期: 18 个月"
+        conflict = await call("review", {**check, "field": "SKU", "evidence_ids": [current, other]})
+        assert conflict.json()["status"] == "conflict"
+        for unavailable in (private, excluded, "unknown"):
+            denied = await call("review", {**check, "evidence_ids": [current, unavailable]})
+            assert denied.status_code == 422 and unavailable not in denied.text
+            assert current not in denied.text
+        manual("Maple", "SKU-210")
+        assert (await call("review", read)).status_code == 422
+        assert (await call("lookup", query)).json() == {"hits": [], "truncated": False}
+
+
+@pytest.mark.asyncio
+async def test_media_review_requires_operator_opt_in(bridge, tmp_path, monkeypatch):
+    from PIL import Image
+
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "db")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    path = tmp_path / "panel.png"
+    Image.new("RGB", (64, 64), "blue").save(path)
+    doc = kb.ingest(owner, path, "published-manuals", source="internal-path")
+    image_id = kb.segments(owner, doc["id"])[0]["id"]
+    monkeypatch.delenv("OMNIMIND_AGENT_MEDIA_REVIEW", raising=False)
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_URL", "http://127.0.0.1/v1/chat/completions")
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_MODEL", "fixture")
+    monkeypatch.setenv("OMNIMIND_PERCEPTION_INPUTS", "image")
+    calls = []
+
+    def post(cfg, content, **_):
+        calls.append(content)
+        if len(calls) > 1:
+            raise RuntimeError("private provider detail")
+        return '{"claims":[{"text":"Blue.","refs":["m1"]}]}'
+
+    monkeypatch.setattr("omnimind.perception._post", post)
+    async with bridge(kb) as call:
+        request = {"evidence_ids": [image_id], "question": "What color is the panel?"}
+        assert (await call("review", request)).status_code == 403
+        assert not calls
+        monkeypatch.setenv("OMNIMIND_AGENT_MEDIA_REVIEW", "1")
+        seen = await call("review", request)
+        assert seen.status_code == 200 and len(calls) == 1
+        assert seen.json()["status"] == "observed" and "Blue." in seen.json()["answer"]
+        (citation,) = seen.json()["citations"]
+        assert citation["evidence_id"] == image_id and citation["reviewed"]
+        assert "internal-path" not in seen.text and "base64" not in seen.text
+        failed = await call("review", request)
+        assert failed.status_code == 503 and "private provider detail" not in failed.text
 
 
 @pytest.mark.asyncio
@@ -963,8 +1090,6 @@ async def test_moments_retain_real_video_evidence(bridge, tmp_path):
 
 @pytest.mark.asyncio
 async def test_related_is_opt_in_and_range_checked(bridge):
-    manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.8.0"
     spec = next(t for t in _TOOLS if t["name"] == "omnimind_evidence")
     schema = spec["parameters_schema"]
     assert schema["required"] == ["evidence_id"]

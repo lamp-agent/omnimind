@@ -1,0 +1,163 @@
+{
+  "code_only": {
+    "queries": 12,
+    "retrieval": {
+      "hybrid": {
+        "covered_all": 7,
+        "exact_set": 7,
+        "irrelevant": 17,
+        "latency": {
+          "calls": 36,
+          "p50_ms": 1.9102,
+          "p95_ms": 2.2005
+        },
+        "negative_empty": 0,
+        "negatives": 3,
+        "positives": 9,
+        "returned": 56,
+        "top1_hits": 9
+      },
+      "lexical": {
+        "covered_all": 7,
+        "exact_set": 7,
+        "irrelevant": 12,
+        "latency": {
+          "calls": 36,
+          "p50_ms": 1.5057,
+          "p95_ms": 1.9135
+        },
+        "negative_empty": 1,
+        "negatives": 3,
+        "positives": 9,
+        "returned": 51,
+        "top1_hits": 8
+      },
+      "lookup": {
+        "covered_all": 9,
+        "exact_set": 9,
+        "irrelevant": 0,
+        "latency": {
+          "calls": 36,
+          "p50_ms": 1.3514,
+          "p95_ms": 1.6322
+        },
+        "negative_empty": 3,
+        "negatives": 3,
+        "positives": 9,
+        "returned": 41,
+        "top1_hits": 9
+      }
+    }
+  },
+  "code_with_tags": {
+    "field_review_on_reference_sets": {
+      "conflict": {
+        "fully_correct": 8,
+        "status_correct": 8,
+        "tickets": 8
+      },
+      "consistent": {
+        "fully_correct": 5,
+        "status_correct": 5,
+        "tickets": 5
+      },
+      "insufficient": {
+        "fully_correct": 8,
+        "status_correct": 8,
+        "tickets": 8
+      },
+      "matched": {
+        "fully_correct": 4,
+        "status_correct": 4,
+        "tickets": 4
+      },
+      "mismatch": {
+        "fully_correct": 8,
+        "status_correct": 8,
+        "tickets": 8
+      }
+    },
+    "lookup_and_review_correct": 48,
+    "queries": 48,
+    "retrieval": {
+      "hybrid": {
+        "covered_all": 33,
+        "exact_set": 16,
+        "irrelevant": 52,
+        "latency": {
+          "calls": 144,
+          "p50_ms": 1.919,
+          "p95_ms": 3.8564
+        },
+        "negative_empty": 3,
+        "negatives": 15,
+        "positives": 33,
+        "returned": 93,
+        "top1_hits": 33
+      },
+      "lexical": {
+        "covered_all": 33,
+        "exact_set": 23,
+        "irrelevant": 32,
+        "latency": {
+          "calls": 144,
+          "p50_ms": 1.488,
+          "p95_ms": 3.096
+        },
+        "negative_empty": 7,
+        "negatives": 15,
+        "positives": 33,
+        "returned": 73,
+        "top1_hits": 32
+      },
+      "lookup": {
+        "covered_all": 33,
+        "exact_set": 33,
+        "irrelevant": 0,
+        "latency": {
+          "calls": 144,
+          "p50_ms": 1.4135,
+          "p95_ms": 2.9801
+        },
+        "negative_empty": 15,
+        "negatives": 15,
+        "positives": 33,
+        "returned": 41,
+        "top1_hits": 33
+      },
+      "lookup_without_tags": {
+        "covered_all": 33,
+        "exact_set": 1,
+        "irrelevant": 123,
+        "latency": {
+          "calls": 144,
+          "p50_ms": 1.3764,
+          "p95_ms": 3.0282
+        },
+        "negative_empty": 12,
+        "negatives": 15,
+        "positives": 33,
+        "returned": 164,
+        "top1_hits": 9
+      }
+    }
+  },
+  "encoder": "local-v2",
+  "limit": 5,
+  "manifest_sha256": "7332e9021939aee2fb469949c3107932a15bb3c182f6d764143c53f64f3ec1fe",
+  "omnimind": "0.12.0",
+  "platform": "Windows",
+  "protocol": "omnimind-support-v1",
+  "python": "3.12.10",
+  "revision_and_scope": {
+    "current_public": 41,
+    "foreign_review_rejections": 2,
+    "retired_readable": 8,
+    "retired_review_rejections": 8
+  },
+  "seed": 20261226,
+  "sqlite": "3.49.1",
+  "synthetic": true,
+  "timed_passes": 3,
+  "warmup_passes": 1
+}

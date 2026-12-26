@@ -24,6 +24,7 @@ cd omnimind
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -e ".[dev]"
+omnimind demo
 omnimind ingest examples/library -c exhibit
 omnimind search "潮汐" -c exhibit
 omnimind ask "Where is the Tide sound exhibit?"
@@ -35,6 +36,12 @@ Open [the workspace](http://127.0.0.1:8765/) and try a photo or a short recordin
 The CLI defaults to `.omnimind` under the current working directory. Set `OMNIMIND_HOME` for CLI, server or local MCP processes. The Windows launcher selects its own profile directory and accepts `-DataDirectory` to override it. Choose one encoder per index. Reimport the originals into a fresh directory when changing encoders. For multiple agents, [share a single service](docs/shared-library.md) with separate grants.
 
 For [local Gemma](docs/gemma.md#photo-input) or [E5](docs/e5.md), use `-RgbImages` in the [PowerShell launcher](docs/local.md) or set `OMNIMIND_IMAGE_INPUT=rgb` for the server. New photo imports and file queries bypass an extra JPEG encode. Existing images keep their embeddings until reimported. Check the counts in Settings.
+
+## Check a support case
+
+Run `omnimind demo` to see two manuals disagree about E17. After a correction, both passages support the same action. The example uses a temporary library and runs offline. For your own manuals, choose **Code lookup**, enter the model and firmware tags, then check a field across the selected passages. Open a citation to see the exact line.
+
+[Offline walkthrough](docs/support-demo.md) · [Lookup and review](docs/evidence-review.md) · [60 synthetic tickets](docs/support-benchmark.md) · [Repeated query performance](docs/query-cache.md)
 
 ## What happens to a file?
 
@@ -52,7 +59,7 @@ For [local Gemma](docs/gemma.md#photo-input) or [E5](docs/e5.md), use `-RgbImage
 - Choose **PDF pages** or run `omnimind search-pages "Tide" -c exhibit` to see one passage per matching PDF page. The [optional page index](docs/pages.md) adds separate image and full-text vectors without changing existing citations.
 - Choose **Docs & media** or run `omnimind search-attachments "Tide" -n 5 --attachment-limit 5`. This follows [explicit links across the document](docs/bindings.md#find-attachments-across-a-document), keeping both the search hit and the exact passage that introduced the file.
 - [Compare two to six originals](docs/perception.md#compare-specific-originals) with an explicitly configured reviewer. The response must cite every selected item. Only send media that the model service is authorized to receive.
-- Connect Codex, Claude and OpenClaw to one backend via [eight read-only MCP tools](docs/mcp.md). Business agents can call [four LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
+- Connect Codex, Claude and OpenClaw to one backend via [ten read-only MCP tools](docs/mcp.md). Business agents can call [six LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
 
 ## Modes and boundaries
 

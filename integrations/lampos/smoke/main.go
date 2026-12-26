@@ -112,6 +112,41 @@ func checkDocumentAttachment(call func(string, map[string]any) []byte) {
 	fmt.Println("PASS document search found the image bound to a later passage and verified its quote")
 }
 
+func checkManualReview(call func(string, map[string]any) []byte, manual result) {
+	tags := []string{"model:Maple"}
+	var found struct {
+		Hits []struct {
+			result
+			Quote string
+		}
+		Truncated bool
+	}
+	args := map[string]any{"code": "SKU-209", "required_tags": tags}
+	check(json.Unmarshal(call("lookup", args), &found))
+	if found.Truncated || len(found.Hits) != 1 || found.Hits[0].EvidenceID != manual.EvidenceID ||
+		!strings.Contains(found.Hits[0].Quote, "SKU: SKU-209") {
+		panic("wrong product code lookup")
+	}
+	fmt.Println("PASS exact product code and tag resolved to the same manual")
+
+	var review struct {
+		Status    string
+		Citations []struct {
+			result
+			Value string
+		}
+	}
+	check(json.Unmarshal(call("review", map[string]any{
+		"evidence_ids": []string{found.Hits[0].EvidenceID}, "required_tags": tags,
+		"field": "SKU", "expected": "SKU-209",
+	}), &review))
+	if review.Status != "matched" || len(review.Citations) != 1 ||
+		review.Citations[0].EvidenceID != manual.EvidenceID || review.Citations[0].Value != "SKU-209" {
+		panic("wrong manual field or citation")
+	}
+	fmt.Println("PASS field check matched the SKU and cited the selected evidence")
+}
+
 func checkPages(call func(string, map[string]any) []byte, manual result) {
 	var response struct {
 		Hits []struct {
@@ -279,8 +314,8 @@ func main() {
 		scopes = append(scopes, "tool:"+tool.Name)
 		specs[tool.Name] = tool.RemoteToolSpec
 	}
-	if len(specs) != 4 {
-		panic("expected the four example tools")
+	if len(specs) != 6 {
+		panic("expected the six example tools")
 	}
 	bridge, err := remote.New(remote.Config{AllowedEndpoints: endpoints, ResolveSecret: func(dest, ref string) (string, bool) {
 		return mac, ref == "OMNIMIND"
@@ -349,6 +384,7 @@ func main() {
 		panic("wrong evidence")
 	}
 	fmt.Println("PASS evidence expansion preserved the ID and manual text")
+	checkManualReview(call, hit)
 
 	red := search(map[string]any{"query": "Sunrise", "modalities": []string{"image"}})
 	if red.Title != "Sunrise.png" {

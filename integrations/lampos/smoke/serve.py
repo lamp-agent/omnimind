@@ -106,8 +106,8 @@ def fixture_app(home: Path):
     manuals = {}
     for group, sku in (("internal", "SKU-990"), ("published-manuals", "SKU-209")):
         path = home / (group + ".txt")
-        path.write_text("Maple product version " + sku, encoding="utf8")
-        doc = kb.ingest(who, path, group, title=path.name)
+        path.write_text(f"Maple product version\nSKU: {sku}", encoding="utf8")
+        doc = kb.ingest(who, path, group, title=path.name, tags=["model:Maple"])
         manuals[group] = kb.segments(who, doc["id"])[0]
     colors = {"Sunrise": (253, 10, 0), "Crimson": (245, 20, 0), "Marine": (8, 25, 246)}
     for name, color in colors.items():
