@@ -97,6 +97,9 @@ def test_anchor_is_in_selected_piece_and_review_is_local(calls):
         ("T80 and T80", "T80"),
         ("aaaa", "aaa"),
         ("2028", "20"),
+        ("２０２８", "２０"),
+        ("١٢٣٤", "٣٤"),
+        ("T80２", "T80"),
         ("T801", "T80"),
         ("-13", "13"),
         ("−13", "13"),
@@ -116,9 +119,16 @@ def test_anchor_is_in_selected_piece_and_review_is_local(calls):
 )
 def test_ambiguous_invented_or_partial_value_never_reaches_judge(calls, text, value):
     requests, responses = calls
-    responses.append(proposal(value))
+    responses.extend([proposal(value), '{"direct":true}'])
     assert ask(Store(hit("a", text))) == _abstain(QUESTION)
     assert len(requests) == 1
+
+
+def test_whole_number_next_to_chinese_text_keeps_original_offsets(calls):
+    calls[1].extend([proposal("２０２８"), '{"direct":true}'])
+    out = ask(Store(hit("a", "📌研讨会在２０２８室。")))
+    assert out["answer"] == "２０２８ [1]"
+    assert out["supports"] == [{"citation": 1, "quote": "２０２８", "start": 5, "end": 9}]
 
 
 @pytest.mark.parametrize(

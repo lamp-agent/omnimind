@@ -170,7 +170,7 @@ def _locate(part: _Passage, base: int, value: str) -> int | None:
         return None
     # A number or Latin identifier copied from inside a longer one changes its meaning.
     for i in (start, end):
-        if 0 < i < len(text) and re.fullmatch(r"[a-zA-Z0-9_]{2}", text[i - 1 : i + 1]):
+        if 0 < i < len(text) and re.fullmatch(r"[a-zA-Z\d_]{2}", text[i - 1 : i + 1]):
             return None
     if value[0].isdecimal() and (
         text[max(0, start - 1) : start] in {"-", "−", "+"}
