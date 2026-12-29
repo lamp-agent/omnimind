@@ -27,7 +27,7 @@ def _payload(codec: str, raw: bytes) -> str:
         # Matroska ASS packets start with read order, layer, style and positioning fields.
         text = text.split(",", 8)[-1]
         text = re.sub(r"\{[^{}]*\}", "", text).replace(r"\N", "\n").replace(r"\h", " ")
-    return _plain_html(text).strip()
+    return _plain_html(text, webvtt=codec == "webvtt").strip()
 
 
 def _cues(container, index: int, origin: float, limits: Limits) -> Iterator[dict]:
