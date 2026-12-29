@@ -103,6 +103,12 @@ def test_anchor_is_in_selected_piece_and_review_is_local(calls):
         ("T801", "T80"),
         ("-13", "13"),
         ("−13", "13"),
+        ("－１３℃", "１３"),
+        ("＋１３", "１３"),
+        ("１０．４５", "１０"),
+        ("１０．４５", "４５"),
+        ("١٠٫٤٥", "١٠"),
+        ("١٬٠٠٠", "٠٠٠"),
         ("10.45", "10"),
         ("10.45", "45"),
         ("1,000", "000"),
@@ -124,11 +130,22 @@ def test_ambiguous_invented_or_partial_value_never_reaches_judge(calls, text, va
     assert len(requests) == 1
 
 
-def test_whole_number_next_to_chinese_text_keeps_original_offsets(calls):
-    calls[1].extend([proposal("２０２８"), '{"direct":true}'])
-    out = ask(Store(hit("a", "📌研讨会在２０２８室。")))
-    assert out["answer"] == "２０２８ [1]"
-    assert out["supports"] == [{"citation": 1, "quote": "２０２８", "start": 5, "end": 9}]
+@pytest.mark.parametrize(
+    "text,value,start",
+    [
+        ("📌研讨会在２０２８室。", "２０２８", 5),
+        ("📌温度为－１０．４５℃。", "－１０．４５", 4),
+        ("房间１２，３４已订。", "１２", 2),
+        ("١٬٠٠٠٫٥", "١٬٠٠٠٫٥", 0),
+    ],
+)
+def test_whole_number_keeps_original_offsets(calls, text, value, start):
+    calls[1].extend([proposal(value), '{"direct":true}'])
+    out = ask(Store(hit("a", text)))
+    assert out["answer"] == f"{value} [1]"
+    assert out["supports"] == [
+        {"citation": 1, "quote": value, "start": start, "end": start + len(value)}
+    ]
 
 
 @pytest.mark.parametrize(
