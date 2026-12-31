@@ -240,3 +240,55 @@ def test_named_firmware_and_model_cannot_be_overridden_by_prior_selection(librar
     for wording in ("型号: Kestrel", "Model: Unknown", "机型：Other"):
         result = ask(f"{wording} v3 报 QZ-54 怎么处理？", required_tags=filters)
         assert result["status"] == "insufficient" and not result["answer"]
+
+
+@pytest.mark.parametrize("category", ["部门:售后", "department：Support", "Region=East"])
+def test_extra_filter_cannot_supply_the_missing_product(library, category):
+    publish, ask = library
+    tags = [category, "v3"]
+    publish("typed-filter", _MANUAL, tags)
+    result = ask("固件 3 报 QZ-54 怎么处理？", required_tags=tags)
+    assert result["reason"] == "missing_tags"
+    assert not result["answer"] and not result["citations"]
+    publish("typed-filter", _MANUAL, [*tags, "Perch"])
+    assert ask("Perch 固件 3 报 QZ-54 怎么处理？", required_tags=tags)["answer"] == "更换滤芯"
+
+
+def test_two_untyped_product_filters_cannot_establish_a_unique_product(library):
+    publish, ask = library
+    tags = ["Perch", "Kestrel", "v3"]
+    publish("ambiguous", _MANUAL, tags)
+    result = ask("v3 报 QZ-54 怎么处理？", required_tags=tags)
+    assert result["reason"] == "ambiguous_tags" and not result["answer"]
+
+
+@pytest.mark.parametrize("name", ["型号Kestrel", "机型Kestrel", "产品型号Kestrel"])
+def test_chinese_model_without_spaces_cannot_be_overridden_by_filters(library, name):
+    publish, ask = library
+    tags = ["Model:Perch", "v3"]
+    publish("manual", _MANUAL, tags)
+    result = ask(f"{name}，v3 报 QZ-54 怎么处理？", required_tags=tags)
+    assert result["reason"] == "ambiguous_tags" and not result["answer"]
+    assert ask("型号Perch，v3 报 QZ-54 怎么处理？", required_tags=tags)["answer"] == "更换滤芯"
+
+
+@pytest.mark.parametrize("kind", ["型号：", "机型是", "型号为 ", "Model: "])
+def test_declared_chinese_model_must_match_the_selected_tag(library, kind):
+    publish, ask = library
+    tags = ["型号:云雀", "v3"]
+    publish("guide", _MANUAL, tags)
+    for model in ("青鸟", "云雀二代", "云雀S"):
+        result = ask(f"{kind}{model}，v3 报 QZ-54 怎么处理？", required_tags=tags)
+        assert result["reason"] == "ambiguous_tags" and not result["answer"]
+    assert ask(f"{kind}云雀，v3 报 QZ-54 怎么处理？", required_tags=tags)["answer"] == "更换滤芯"
+
+
+@pytest.mark.parametrize(
+    "label", ["固件版本号为", "版本是", "固件为 ", "Firmware is ", "Version: "]
+)
+def test_declared_numeric_version_cannot_conflict_with_selected_tag(library, label):
+    publish, ask = library
+    tags = ["Model:Perch", "v3"]
+    publish("guide", _MANUAL, tags)
+    assert not ask(f"Perch {label}4，QZ-54 怎么处理？", required_tags=tags)["answer"]
+    assert ask(f"Perch {label}3，QZ-54 怎么处理？", required_tags=tags)["answer"] == "更换滤芯"

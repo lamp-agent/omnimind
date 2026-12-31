@@ -28,12 +28,14 @@ if TYPE_CHECKING:
 _WORD = re.compile(CODE_PATTERN)
 _VERSION = re.compile(r"v\d+(?:[._-]\d+)*(?:-[a-z]+\d*)?", re.ASCII | re.I)
 _NAMED_FIRMWARE = re.compile(
-    r"(?:固件(?:版本)?|版本|(?<![a-z])(?:firmware(?:[ \t]+version)?|version|fw))"
+    r"(?:(?:固件(?:版本)?|版本)号?[ \t]*[为是]?|"
+    r"(?<![a-z])(?:firmware(?:[ \t]+version)?|version|fw)(?:[ \t]+is\b)?)"
     r"[ \t:：=]*([0-9]+(?:[._-][0-9]+)*(?:-[a-z]+[0-9]*)?)(?![a-z0-9._-])",
     re.ASCII | re.I,
 )
 _NAMED_MODEL = re.compile(
-    r"(?:型号|机型|(?<![a-z])model)[ \t:：=]+([a-z0-9]+(?:[._/-][a-z0-9]+)*)",
+    r"(?:(?:型号|机型)[ \t]*[为是]?[ \t:：=]*|(?<![a-z])model(?:[ \t]+is\b)?[ \t:：=]+)"
+    r"([a-z0-9\u3400-\u9fff]+(?:[._/-][a-z0-9\u3400-\u9fff]+)*)",
     re.ASCII | re.I,
 )
 _ACTION = re.compile(
@@ -133,22 +135,25 @@ def _parse(db, who, request):
             codes[word] = original
     versions = [t for t in tags if RecordScope.tag_kind(t)[0] == "version" or _VERSION.fullmatch(t)]
     typed = [t for t in tags if RecordScope.tag_kind(t)[0] == "model"]
-    declared = {value.lower() for value in _NAMED_MODEL.findall(request.question)}
-    if declared and not declared.issubset({_tag_word(t) for t in tags if t not in versions}):
+    # Unrecognized key/value tags (department, region, etc.) can narrow the
+    # search, but do not establish the product. Without a typed model, two
+    # ordinary labels cannot tell us which one names the product.
+    bare = [
+        t for t in tags if t not in versions and t not in typed and not re.search(r"[:：=＝]", t)
+    ]
+    models = typed or bare
+    declared = {value.lower() for value in _NAMED_MODEL.findall(question)}
+    if not declared.issubset({_tag_word(t) for t in models}):
         ambiguous = True
-    models = [t for t in tags if t not in versions]
-    # Extra explicit tags may narrow by department. Never treat another product
-    # in the question as such a filter if the selection already names a model.
-    ambiguous |= len(typed) > 1 or (
-        len(models) > 1 and any(t not in required and t not in typed for t in models)
-    )
+    if typed and any(t not in required for t in bare):
+        ambiguous = True
     code = next(iter(codes.values())) if len(codes) == 1 else None
     if len(codes) > 1:
         reason = "multiple_codes"
     elif code is None or not 2 <= len(code) <= 64:
         reason = "no_code"
         code = None
-    elif ambiguous or len(versions) > 1 or len(tags) > 8 or (len(models) > 1 and not required):
+    elif ambiguous or len(versions) > 1 or len(tags) > 8 or len(models) > 1:
         reason = "ambiguous_tags"
     elif not models or not versions:
         reason = "missing_tags"
