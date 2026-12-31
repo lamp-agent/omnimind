@@ -41,7 +41,12 @@ jobs:
       - run: python -m benchmarks.check work/development.json --mode hybrid --min recall@k=0.95 --min ndcg@k=0.9 --min qa.supported_fact_match=0.875 --min qa.abstention=1
       - run: python -m benchmarks --suite transfer --output work/transfer.json
       - run: python -m benchmarks.evidence_checks --output-dir work
-      - run: python -m build --wheel
+      - run: python -m build
+      - name: Compare distribution contents with the checkout
+        shell: bash
+        run: |
+          set -eo pipefail
+          python -I -B benchmarks/check_dist.py | tee work/packages.json
       - name: Install and verify the local wheel
         shell: bash
         env:

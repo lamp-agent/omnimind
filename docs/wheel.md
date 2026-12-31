@@ -4,7 +4,14 @@
 
 Use a disposable Python environment with OmniMind's runtime dependencies already installed. Run these commands from a clean checkout where `dist/` contains only the newly built wheel. The installation replaces any editable copy in that environment.
 
-The CI workflow builds the wheel with `python -m build --wheel`. An offline build needs the build frontend and Hatchling available in advance. In that case, use `python -m build --wheel --no-isolation`. The steps below start after the build and need no package index, API keys, model downloads or running service.
+In a clean checkout, build a source distribution and a wheel from that distribution. For offline builds, install the build frontend and Hatchling in advance, then add `--no-isolation` to the build command.
+
+~~~sh
+python -m build
+python -I -B benchmarks/check_dist.py
+~~~
+
+The source distribution contains the installable package and project metadata. For examples, tests, integrations and documentation, use a full Git checkout. The check compares file names and contents in both distributions with the source tree. In a Git checkout it reads the list of runtime files from the current commit. It reports the SHA-256 of each archive. The installation steps below need no package index, API keys, model downloads or running service.
 
 ### Bash
 
@@ -47,7 +54,7 @@ Success prints JSON with `ok`, `multimodal_tour_verified`, `citation_verified` a
 
 ## 中文说明
 
-请在已装好运行依赖的独立 Python 环境里操作。安装步骤会替换该环境中的可编辑版本。在项目根目录执行 `python -m build --wheel`，确保 `dist/` 中只有本次生成的 wheel，再按上面的 Bash 或 PowerShell 命令安装并验收。离线构建需预装 build 和 Hatchling，并使用 `python -m build --wheel --no-isolation`。
+请在已装好运行依赖的独立 Python 环境里操作。安装步骤会替换该环境中的可编辑版本。在干净的项目根目录运行 `python -m build`，再执行 `python -I -B benchmarks/check_dist.py`。确保 `dist/` 中只有本次的一个源码包和一个 wheel，核对程序文件、样例原件和版本，再按上面的 Bash 或 PowerShell 命令安装并验收。离线构建需预装 build 和 Hatchling，并使用 `python -m build --no-isolation`。安装用的源码包只包含程序和项目元数据。需要文档、示例、测试和 LampOS 接入文件时请使用完整的 Git 源码。
 
 验收会比对版本、安装包摘要与网页资源，检查 `omnimind` 和 `omnimind-mcp` 两个命令入口。安装后的 `omnimind tour --check` 会核对[展览样例](tour.md#中文说明)的五份文件、三处媒体链接、PDF 第二页和视频字幕时间，确认退出后没有残留临时库，也没有创建常用资料库。随后从源码目录外启动命令行，把示例文档写进临时库，重新打开并检索，核对回答的证据编号和引文位置。最后通过标准输入输出连接安装后的 `omnimind-mcp`，列出 14 个只读工具，检索同一个集合并重新打开同一条证据。无需监听网络端口、下载模型或配置密钥。临时资料随验收结束清理。
 

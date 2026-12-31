@@ -4,11 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lamp-omnimind"
-version = "0.36.0"
+version = "0.37.0"
 description = "Evidence-first multimodal retrieval for documents, images, audio and video"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
     "numpy>=1.26,<3", "scipy>=1.12", "pillow>=10.4", "pypdfium2>=4.30",
     "pypdf>=5", "av>=14", "python-docx>=1.1", "python-pptx>=1", "openpyxl>=3.1",
@@ -37,8 +38,26 @@ dev = ["pytest>=8", "ruff>=0.12", "pytest-asyncio>=0.24", "build>=1.2", "reportl
 omnimind = "omnimind.cli:main"
 omnimind-mcp = "omnimind.mcp_server:main"
 
+[tool.hatch.build]
+include = [
+    "/src/omnimind/**/*.py",
+    "/src/omnimind/_tour/assets/chime.wav",
+    "/src/omnimind/_tour/assets/guide.pdf",
+    "/src/omnimind/_tour/assets/poster.png",
+    "/src/omnimind/_tour/assets/tide.txt",
+    "/src/omnimind/_tour/assets/tide.webm",
+    "/src/omnimind/static/app.css",
+    "/src/omnimind/static/app.js",
+    "/src/omnimind/static/index.html",
+    "/src/omnimind/static/logo.svg",
+    "/src/omnimind/static/scoped-search.js",
+    "/src/omnimind/static/signal.svg",
+    "/src/omnimind/static/source-tools.js",
+    "/src/omnimind/static/workspace.css",
+]
+
 [tool.hatch.build.targets.wheel]
-packages = ["src/omnimind"]
+sources = ["src"]
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
