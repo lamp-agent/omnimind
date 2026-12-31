@@ -292,3 +292,59 @@ def test_declared_numeric_version_cannot_conflict_with_selected_tag(library, lab
     publish("guide", _MANUAL, tags)
     assert not ask(f"Perch {label}4，QZ-54 怎么处理？", required_tags=tags)["answer"]
     assert ask(f"Perch {label}3，QZ-54 怎么处理？", required_tags=tags)["answer"] == "更换滤芯"
+
+
+@pytest.mark.parametrize(
+    "label", ["错误码 ", "故障代码为", "Error code: ", "fault code is ", "Code="]
+)
+@pytest.mark.parametrize("code", ["404", "TIMEOUT"])
+def test_named_error_codes_are_not_lost_to_previous_filters(library, label, code):
+    publish, ask = library
+    publish("manual")
+    publish("other", f"故障码: {code}\n处理办法: 检查连接")
+    question = f"Perch v6.3.4 {label}{code}，怎么处理？"
+    stale = ask(question, code="QZ-54")
+    assert stale["reason"] == "multiple_codes"
+    assert not stale["answer"] and not stale["citations"]
+    fresh = ask(question)
+    assert fresh["code"] == code and fresh["answer"] == "检查连接"
+    assert ask(question, code=code.lower())["answer"] == "检查连接"
+
+
+@pytest.mark.parametrize(
+    ("wrong", "right"),
+    [
+        ("Product: Kestrel", "Product: Perch"),
+        ("Product name is Kestrel", "Product name is Perch"),
+        ("产品：Kestrel", "产品：Perch"),
+        ("产品为 Kestrel", "产品为 Perch"),
+        ("Firmware: 4.", "Firmware: 3."),
+        ("版本：4.1.", "版本：3."),
+    ],
+)
+def test_previous_scope_does_not_hide_a_new_product_or_firmware(library, wrong, right):
+    publish, ask = library
+    tags = ["model:Perch", "v3"]
+    publish("manual", _MANUAL, tags)
+    result = ask(f"QZ-54 what should I do? {wrong}", required_tags=tags)
+    assert not result["answer"] and not result["citations"]
+    assert ask(f"QZ-54 what should I do? {right}", required_tags=tags)["answer"] == "更换滤芯"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "由谁处理？",
+        "谁来处理？",
+        "处理人是谁？",
+        "支持什么操作系统？",
+        "处理器型号是什么？",
+        "What can I claim?",
+    ],
+)
+def test_non_remedy_question_does_not_receive_an_instruction(library, intent):
+    publish, ask = library
+    publish("manual")
+    result = ask(f"Perch v6.3.4 QZ-54 {intent}")
+    assert result["status"] == "insufficient"
+    assert not result["answer"] and not result["citations"]

@@ -1,0 +1,20 @@
+{
+  "protocol": "omnimind-lampos-support-v1",
+  "synthetic": true,
+  "protocol_sha256": "e5078106fab8e9d50fbdf6ba31f922090cea94911b49e4c5dc9122d57bab47f7",
+  "omnimind": "0.21.0",
+  "gateway_binary_sha256": "81b453af6d203ec5e9dfcd14e6ae9e9834da677cfa0ddff566c9ee007dd67509",
+  "model_alias_sha256": "56feaf4c70427f2a921dbba370bccca77f73d3fc63bcf3a5d1c3ecdafd4da7e5",
+  "planned_tickets": 5,
+  "scored_tickets": 0,
+  "unscored_tickets": 5,
+  "results": [],
+  "status": "incomplete",
+  "failure": "model_timeout",
+  "pending": {
+    "name": "current",
+    "phase": "model_timeout",
+    "step": 1,
+    "elapsed_us": 45023251
+  }
+}

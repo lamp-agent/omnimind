@@ -223,11 +223,27 @@ def test_invalid_request_cannot_turn_into_an_empty_match(args):
         check(**args)
 
 
-@pytest.mark.parametrize("separator", ["/", "，", "、", "；", " or ", " AND "])
+@pytest.mark.parametrize(
+    "separator",
+    ["/", "／", "，", "、", "；", " or ", " AND ", "&", "＆", "及", "和", "与", " 以及 "],
+)
 def test_do_not_discard_a_potentially_applicable_list(separator):
-    grouped = _ZH.replace("运营部", "运营部" + separator + "法务部")
+    for departments in (f"运营部{separator}法务部", f"财务部{separator}运营部"):
+        grouped = _ZH.replace("运营部", departments).replace("300 元", "500 元")
+        with pytest.raises(ValueError, match="list of departments"):
+            check(grouped + "\n\n" + _ZH)
+        expired = grouped.replace("有效期至", "失效日期")
+        [active] = check(expired + "\n\n" + _ZH)
+        assert active["value"] == "300 元"
+
+
+def test_combined_departments_preserve_literal_names():
+    other = _ZH.replace("运营部", "协和运营部")
+    assert check(other) == []
+    assert check(other, department="协和运营部")[0]["value"] == "300 元"
+    assert check(_EN.replace("Field Operations", "R&D"), department="R&D", field="Limit")
     with pytest.raises(ValueError):
-        check(grouped + "\n\n" + _ZH)
+        check(_EN.replace("Field Operations", "R&D and Sales"), department="R&D", field="Limit")
 
 
 @pytest.mark.parametrize(

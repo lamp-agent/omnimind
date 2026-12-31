@@ -49,7 +49,7 @@ omnimind ticket "Perch v2 报 E17，怎么处理？" -c manuals
 | `conflict` | 展示各方引文，暂停给出操作建议。 |
 | `insufficient` | 查看 `reason`，补全型号、固件、编号和字段，或缩小集合。候选超过六条也会暂停作答。 |
 
-自动识别适合由英文字母或数字组成的单个型号、带 `v` 的固件及包含字母和数字的编号。「固件3」这类带有明确标签的写法也会参加版本核对。如果提到的型号、版本与筛选条件不符，先澄清适用范围。用户问处理方式时，默认查找中文字段「处理办法」。英文手册、自定义字段、产品中文名及纯数字编号可用 `field`、`required_tags` 和 `code` 明确指定。预先提供的标签需要逐字匹配，问题中出现的其他可见标签仍会参与筛选。没有明确标签的普通词可能是部门或产品名，建议将型号标成 `Model:Perch` 或 `型号:甲`。不同产品共用一个手册时，建议正文和标签都标明型号。系统无法从一组普通分类标签中确定未写明的适用范围。
+提问时写明单个型号、固件和故障码。字母与数字混合的编号可以直接写。纯数字或纯字母编号前加明确的名称，例如“错误码 404”或“Error code: TIMEOUT”。问题里的编号与预填的 `code` 不同，会返回 `multiple_codes`，请确认后再查。「固件3」这类带有明确标签的写法也会参加版本核对。如果提到的型号、版本与筛选条件不符，先澄清适用范围。用户问处理方式时，默认查找中文字段「处理办法」。问处理人、保修和费用时，请明确指定手册里的实际字段名。英文手册、自定义字段和产品中文名可用 `field`、`required_tags` 和 `code` 明确指定。预先提供的标签需要逐字匹配，问题中出现的其他可见标签仍会参与筛选。没有明确标签的普通词可能是部门或产品名，建议将型号标成 `Model:Perch` 或 `型号:甲`。不同产品共用一个手册时，建议正文和标签都标明型号。系统无法从一组普通分类标签中确定未写明的适用范围。
 
 部门、地区等带键名的标签只能缩小范围。例如 `部门:售后` 和 `v3` 缺少型号。只有一个普通标签时可将它用作产品名。如果同时有 `Perch` 和 `Kestrel` 两个普通标签，需先明确产品。建议用 `Model:Perch`、`v3`、`部门:售后` 分开表示。问题里明确写着“型号为云雀”或“固件版本号为 3”时，即使有预选标签，系统也会检查两者是否相符。中文型号请放在 `required_tags` 中，问题中也可以写成“型号：云雀，固件 3”这样有明确分隔的形式。
 
@@ -59,7 +59,7 @@ omnimind ticket "Perch v2 报 E17，怎么处理？" -c manuals
 
 Use the manual and CLI commands above, or call `POST /api/ticket` or the MCP tool `kb_ticket` with the example JSON. Only `question` is required. A request must resolve to a single code, product and firmware. For an English manual, specify the exact field label, e.g. `"field":"Remedy"`. The default for action questions is the literal Chinese field `处理办法`. For multi-product manuals, use `Model:Perch` and `v2` tags and repeat the model and firmware on each record. Unstructured category labels alone cannot establish which record applies.
 
-Labels such as `department:Support` and `region:East` narrow a request. They cannot supply a missing model. A single untyped label can name the product, but several untyped labels are ambiguous. Use `Model:Perch` with `v3` and `department:Support` to make the scope explicit. The resolver checks clear model and firmware declarations in the question against the selected filters.
+Labels such as `department:Support` and `region:East` narrow a request. They cannot supply a missing model. A single untyped label can name the product, but several untyped labels are ambiguous. Use `Model:Perch` with `v3` and `department:Support` to make the scope explicit. The resolver checks clear model and firmware declarations in the question against the selected filters. Prefix numbers or letters with a code label such as `Error code: 404` or `Fault code: TIMEOUT`. A declared code that differs from a prefilled `code` yields `multiple_codes`. For an owner, price or warranty period, request the actual field name.
 
 A `consistent` response contains the current value. With `expected`, compare `matched` or `mismatch` against the value in `answer`. On `conflict` show the cited alternatives, and on `insufficient` use `reason` to clarify the request. Both leave `answer` empty. Narrow the scope when `reason` is `truncated`. At most six evidence segments can be checked at once. Citations include the revision's ingestion time, the field and code spans, and any explicit model or version lines in `scope`. Reopen `evidence_id` and slice its stored text using zero-based Unicode character positions with an exclusive end.
 

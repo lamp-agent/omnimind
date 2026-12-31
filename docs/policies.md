@@ -28,9 +28,9 @@ omnimind policy TR-7 --department 研发部 --on 2026-10-08 --field 住宿上限
 
 **日期范围**。`生效日期` 包含当天。结束条件二选一。`失效日期` 从当天起不再适用，`有效期至` 包含当天，也可明确写成 `有效期至：长期有效`。省略结束条件时无法核对。调用方必须提供具体日历日期。时区和业务事件的选择由调用方确定。
 
-**资料范围**。[LampOS](../integrations/lampos/README.zh-CN.md) 业务 Agent 需在授权名单中明确加入 `omnimind_policy`，传入与下方 HTTP 示例相同的字段。只检查当前授权可见、符合集合和所有指定标签的现行原文。每份 `.txt` 需完整放进一个片段，建议不超过 1,000 个字符。每条记录从制度编号开始，每行一个键值对，记录之间空一行。部门名称和业务字段按原文逐字匹配，编号忽略英文大小写。独立保存不同部门的规则。部门继承、同义词、例外条款和任意自然语言需要人工核对。需要查过去有效的标准时，保留带日期的旧条款，例如上面的第一条。覆盖同名文件后，旧修订可以在版本历史中查看，但不再参与制度核对。
+**资料范围**。[LampOS](../integrations/lampos/README.zh-CN.md) 业务 Agent 需在授权名单中明确加入 `omnimind_policy`，传入与下方 HTTP 示例相同的字段。只检查当前授权可见、符合集合和所有指定标签的现行原文。每份 `.txt` 需完整放进一个片段，建议不超过 1,000 个字符。每条记录从制度编号开始，每行一个键值对，记录之间空一行。部门名称和业务字段按原文逐字匹配，编号忽略英文大小写。每个部门单独写一条。如果一条记录的适用部门写成“财务部及运营部”，核对运营部时会返回 `invalid_record`，请先拆成两条再查。部门继承、同义词、例外条款和任意自然语言需要人工核对。需要查过去有效的标准时，保留带日期的旧条款，例如上面的第一条。覆盖同名文件后，旧修订可以在版本历史中查看，但不再参与制度核对。
 
-**多字段与附加条件**。一个条目只查一个业务值时，按示例直接写字段名即可。如果同一条目还有其他输出值，每个业务字段都要加 `字段.` 前缀，例如分别写两行 `字段.住宿上限：420 元` 和 `字段.提交时间：09:30`，查询时仍输入 `住宿上限`。请勿将适用地区或例外条款标成输出值。含额外条件的制度应由人工核对。一个部门单独写一条。值内不接受等号或额外冒号，24 小时制的 `HH:MM` 除外。
+**多字段与附加条件**。一个条目只查一个业务值时，按示例直接写字段名即可。如果同一条目还有其他输出值，每个业务字段都要加 `字段.` 前缀，例如分别写两行 `字段.住宿上限：420 元` 和 `字段.提交时间：09:30`，查询时仍输入 `住宿上限`。请勿将适用地区或例外条款标成输出值。含额外条件的制度应由人工核对。值内不接受等号或额外冒号，24 小时制的 `HH:MM` 除外。
 
 **如何区分时间**。`on` 是业务发生的日期。`created_at` 是入库时间。历史检索的 `as_of` 用于还原某个时间点的资料库。比如 12 月导入的文件可以说明 10 月的标准，但它不会出现在 10 月的资料库快照里。
 
@@ -64,7 +64,7 @@ Current, authorized documents are checked in one database snapshot. Optional `re
 
 Start every entry with the ID, put one literal field on each line and separate entries by a blank line. Keep each file in a single text segment, generally up to 1,000 Unicode characters. IDs are 2–64 ASCII letters or digits with optional separators such as `-`. Only English case is ignored in IDs. Use exact department and field names. The checker cannot infer the effect of exceptions, convert currencies, apply department hierarchies or interpret prose.
 
-Use one department per entry. When an entry has more than one output field, prefix **each** with `Value.`. For example, put `Value.Lodging limit: CNY 500` and `Value.Check-in: 14:00` on separate lines. Query `Lodging limit` without the prefix. Leave additional conditions such as location and exceptions for manual review. Values may include a clock in `HH:MM` format, but no other colons or equals signs.
+Use one department per entry. A list such as `Sales & Support` can make a check for `Support` return `invalid_record`. To cover both, repeat the record with each department's exact name. When an entry has more than one output field, prefix **each** with `Value.`. For example, put `Value.Lodging limit: CNY 500` and `Value.Check-in: 14:00` on separate lines. Query `Lodging limit` without the prefix. Leave additional conditions such as location and exceptions for manual review. Values may include a clock in `HH:MM` format, but no other colons or equals signs.
 
 ## 处理结果 · Interpreting results
 

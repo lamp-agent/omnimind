@@ -4,7 +4,7 @@ The [Windows launcher](local.md) and `omnimind serve` both default to loopback. 
 
 ## Docker on a local machine
 
-Build the image from the checkout. The default CPU encoder runs without a model download. The image starts as UID 10001, uses `/data` for durable state and refuses a network listener without an access file. The example below runs in a POSIX shell with Docker and an installed OmniMind CLI. Choose a new, private configuration directory on the host.
+Build the image from the checkout. The default CPU encoder runs without a model download. The image starts as UID 10001, uses `/data` for durable state and refuses a network listener without an access file. The example below runs in a POSIX shell with Docker and an installed OmniMind CLI. Use a fresh volume for the demo. If `omnimind-data` already exists, choose another name.
 
 ```sh
 docker build -t omnimind:local .
@@ -22,7 +22,7 @@ docker run --rm --name omnimind-local -d -p 127.0.0.1:8765:8765 \
   -e OMNIMIND_ACCESS_FILE=/grants/access.json omnimind:local
 ```
 
-Keep `owner.json` private. It contains the generated client token. Only the digest directory is mounted into the container. Enter the token in the [workspace](http://127.0.0.1:8765/) and select the authorized collection `exhibit` for the first upload. You can also run this check in the same shell.
+Keep `owner.json` private. It contains the generated client token. Only the digest directory is mounted into the container. Wait for `docker ps` to show a healthy container. Enter the token in the [workspace](http://127.0.0.1:8765/) and select the authorized collection `exhibit` for the first upload. You can also run this check in the same shell.
 
 ```sh
 python - "$config/owner.json" <<'PY'
@@ -56,10 +56,14 @@ The [0.19 deployment report](../benchmarks/results/docker-0.19.json) records the
 
 ## HTTPS behind a local reverse proxy
 
-The CLI ignores proxy headers. To publish the workspace via a TLS proxy on the same host, set `OMNIMIND_ACCESS_FILE` first and run the ASGI server directly. The following assumes only your trusted proxy connects to this private loopback listener.
+This example starts a **native service** for an existing host library. Docker's named volume stays with Docker. To move that library to the host, [back up and restore](recovery.md) it first. Set the restored path, original encoder configuration and the matching host grant file. Without `OMNIMIND_HOME`, the server opens `.omnimind` under its working directory and can create an empty library.
+
+The CLI ignores proxy headers. Run the ASGI server directly when only your trusted proxy can connect to this private loopback listener. The example checks that the selected catalog exists before startup.
 
 ```sh
-export OMNIMIND_ACCESS_FILE="$config/grants/access.json"
+export OMNIMIND_HOME=/srv/omnimind/live
+export OMNIMIND_ACCESS_FILE=/srv/omnimind/config/access.json
+test -f "$OMNIMIND_HOME/catalog.sqlite3" &&
 python -m uvicorn omnimind.server:create_app --factory --proxy-headers \
   --forwarded-allow-ips=127.0.0.1 --host 127.0.0.1 --port 8765 --no-access-log
 ```
@@ -89,6 +93,8 @@ The command opens the existing database read-only without loading a model. It ch
 ## 中文说明
 
 个人电脑可使用[本机启动器](local.md)。Docker 默认在容器内监听所有网卡，必须配置摘要授权文件。上方示例只把服务映射到宿主机回环地址，数据保存在独立卷中。请妥善保管宿主机上的 `owner.json`，其中包含访问令牌。只给 Agent 授予所需集合的只读权限。
+
+[反向代理示例](#https-behind-a-local-reverse-proxy)在宿主机上直接启动服务，不会自动读取 Docker 卷。若要迁移容器中的资料，请先[备份并恢复](recovery.md)，再将 `OMNIMIND_HOME` 指向宿主机上的恢复库，沿用配套的编码器和授权文件。漏设路径时，服务可能在当前工作目录创建空库。
 
 `GET /healthz` 正常时返回空的 `204`，打不开原件目录、授权文件异常或索引身份不匹配时返回空的 `503`。它不占查询额度，也不调用模型。启用服务后，请再用只读身份访问 `/api/status`，核对租户、文档数，并提问一次、打开原文。出现异常时先检查挂载卷和目录权限，避免服务重启后指向空库。
 

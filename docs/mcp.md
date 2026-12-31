@@ -60,10 +60,17 @@ selected evidence and citations.
 1. Install the project and index some material using the [quickstart](../README.md).
 2. Locate the executable with `command -v omnimind-mcp` or
    `(Get-Command omnimind-mcp).Source` in PowerShell with the environment active.
-3. Replace the sample paths, tenant, collection names and encoder below. Store
-   the configuration on the machine that starts the child process.
-4. Restart the client, then request `kb_collections`. Confirm the names and counts
-   match the grant before asking a question.
+3. Replace the sample paths, tenant, collection names and encoder below. Check
+   that `OMNIMIND_HOME` contains the intended `catalog.sqlite3`. Starting the
+   embedded client with the wrong path can create an empty library.
+4. Restart the client and request `kb_collections`. Check the names and counts
+   of authorized collections with current documents. Empty collections are omitted.
+
+For the CLI quickstart with default settings, use tenant `local`, the absolute
+path to the checkout's `.omnimind` directory and the collection passed to
+`ingest -c` (`exhibit` in the English guide or `展览` in the Chinese guide).
+The Windows launcher uses a separate profile directory. The examples below
+assume you have indexed your own `manuals` and `training` collections.
 
 | Process setting | Meaning |
 | --- | --- |
@@ -229,7 +236,7 @@ separate from E170 and E17/1. Both tools accept an optional collection and
 `limit` excerpts (1–10, default 5). If `truncated` is true, narrow the scope
 before claiming that you have checked all instructions.
 
-Pass 1–6 distinct current evidence IDs to `kb_review`. Repeat the code and filters.
+Pass 1–6 distinct current evidence IDs to `kb_review`. For a field check, repeat the code and filters.
 A field check with a code returns both the identifier and the field offsets.
 If no field belongs to the requested entry, report missing evidence.
 If any selection is stale, inaccessible or outside the filters, the whole
@@ -239,15 +246,16 @@ request fails. Refresh the selection within the same scope.
 {"evidence_ids":["<manual-id>","<quick-guide-id>"],"collection":"manuals","required_tags":["Model-X","v2"],"code":"E17","field":"Action","expected":"Open Help"}
 ```
 
-Field checks use standalone lines such as `Action: Open Help` in document
-text or PDF text layers. They do not call a model. Compare the quoted
+Field checks use lines such as `Action: Open Help` in document text or PDF
+text layers. With a code, they can also check unambiguous rows in a
+[native PDF table](pdf-tables.md). They do not call a model. Compare the quoted
 values in `citations`. Each `quote` spans Unicode characters from
 `quote_start` inclusive to `quote_end` exclusive within that evidence.
 Agreement gives `consistent` or, with `expected`, `matched` or `mismatch`.
 For `conflict`, cite the different instructions. For `insufficient`, inspect
 `missing_ids` and explain what is missing. A check only covers the selected excerpts.
 
-For a media question, omit `field` and `expected`. For example, send
+For a media question, omit `code`, `field` and `expected`. For example, send
 `{"evidence_ids":["<video-id>"],"question":"Which light flashes?"}`.
 This option is disabled by default. The operator must configure
 [media review](perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` on the
@@ -474,12 +482,15 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 客户端无需准备同一份资料或模型。图片、音频和视频查询会发送到指定服务器。
 
 **本机直读索引。** 将以上本机示例中的可执行文件和数据目录换为客户端机器上的绝对路径。
+先确认 `OMNIMIND_HOME` 下有预期的 `catalog.sqlite3`，路径填错可能创建空库。
+按中文快速入门导入示例时，默认租户为 `local`，集合为 `展览`，库在仓库目录的
+`.omnimind` 下。Windows 启动器另用独立的资料目录。
 三个客户端如需共用知识，使用同一目录和入库时相同的编码器。每个进程只能绑定一个租户，
 必须显式列出允许访问的集合。不同业务权限请分开启动进程，修改启动配置后重启对应进程。
 若要共用 HTTP 服务的权限设置，需要向 MCP 进程同时提供 `OMNIMIND_ACCESS_FILE` 和
 `OMNIMIND_MCP_TOKEN`。每次调用时按当前令牌授权与启动配置的交集读取，撤销令牌后下次调用即被拒绝。
 
-连接后先让客户端调用 `kb_collections`，确认只看到已授权的集合。再尝试提问
+连接后先让客户端调用 `kb_collections`，核对已授权的集合与资料数。没有当前文档的集合不会列出。再尝试提问
 “检索投影仪安装说明和培训视频，列出手册页码、视频时间段和证据编号。资料不足时说明缺少什么。”
 检索结果中的 `id` 可以继续查询原文、查看画面或收听短片段。用 `kb_related` 探索共享标签或相邻段落，回答前要核对原文。对视频使用
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
@@ -499,7 +510,7 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 1 至 8 个不同标签，资料必须精确匹配全部标签。`limit` 控制查找条数，范围为 1 至 10，
 默认 5。若 `truncated` 为真，结果可能有遗漏，请缩小范围后再核对。
 
-从命中结果挑选 1 至 6 个不同的 `evidence_id`，将相同的编号和筛选条件传给 `kb_review`。
+从命中结果挑选 1 至 6 个不同的 `evidence_id`，核对字段时将相同的编号和筛选条件传给 `kb_review`。
 字段引文中包含编号和字段各自的位置。若本条目缺少字段，不能借用下一条目的处理办法。
 任一证据过期、不可访问或不符合筛选条件时，整次调用失败。请在原范围内重新选取。
 
@@ -507,13 +518,14 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 {"evidence_ids":["<手册证据编号>","<速查表证据编号>"],"collection":"manuals","required_tags":["Model-X","v2"],"code":"E17","field":"处理办法","expected":"打开帮助页"}
 ```
 
-字段核对直接读取文档或 PDF 文字层中形如 `处理办法: 打开帮助页` 的独立行，无需调用模型。
+字段核对直接读取文档或 PDF 文字层中形如 `处理办法: 打开帮助页` 的原文行，无需调用模型。
+指定编号后，还可以核对行列关系明确的[原生 PDF 表格](pdf-tables.md)。
 `citations` 中的 `quote` 对应证据原文内从 `quote_start` 到 `quote_end` 的 Unicode 字符，
 含起点、不含终点。所选片段取值一致时返回 `consistent`，指定 `expected` 时返回 `matched`
 或 `mismatch`。若返回 `conflict`，请分别引用存在分歧的原文。若返回 `insufficient`，
 请查看 `missing_ids` 并说明所缺依据。结论只适用于本次选中的片段。
 
-需要查看原始音画时，省略 `field` 和 `expected`，例如传入
+需要查看原始音画时，省略 `code`、`field` 和 `expected`，例如传入
 `{"evidence_ids":["<视频证据编号>"],"question":"哪个指示灯在闪烁？"}`。
 此功能默认关闭。管理员需要在读取索引的进程中配置[音画复核服务](perception.md)
 并设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`。远程模式请配置 API 服务，本机直读模式请配置

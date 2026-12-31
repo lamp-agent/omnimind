@@ -2,15 +2,15 @@
 
 [中文说明](#中文说明) · [LampOS](../integrations/lampos/README.md) · [MCP](mcp.md)
 
-Run the Python service from an installed checkout. This example uses the offline local encoder, a single worker and the `.omnimind` directory in the working directory.
+Start the service after [installation](../README.md#try-it-locally). By default it uses the offline local encoder, a single worker and the `.omnimind` directory in the server's working directory. Set `OMNIMIND_HOME` before starting the server to select a different library.
 
 ```sh
-python -m uvicorn omnimind.server:create_app --factory --host 127.0.0.1 --port 8765
+omnimind serve --host 127.0.0.1 --port 8765
 ```
 
 Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The [route browser](http://127.0.0.1:8765/api/docs) and [OpenAPI JSON](http://127.0.0.1:8765/api/openapi.json) are self-contained. These two contract endpoints, the static frontend and the empty [readiness response](deployment.md#readiness-access-and-recovery) at `GET /healthz` do not require a token. The default profile accepts loopback clients only. It gives local processes read and write access to the selected tenant. Configure grants on multi-user machines.
 
-The authenticated `GET /api/status` response and `omnimind status` include `photo_input` for local Gemma libraries. Its `mode` is the current file input (`jpeg` or `rgb`). The `jpeg` and `rgb` counts cover current standalone image files in all collections visible to this caller. They exclude historical revisions, embedded figures and video frames. Other encoders report null. See [local setup](local.md) for what changes after reimport.
+`GET /api/status` and `omnimind status` include `photo_input` for local Gemma, E5-Omni and E5 + Gemma libraries. Its `mode` is the current file input (`jpeg` or `rgb`). The `jpeg` and `rgb` counts cover current standalone image files in all collections visible to this caller. They exclude historical revisions, embedded figures and video frames. Other encoders report null. See [local setup](local.md) for what changes after reimport.
 
 ## Follow-up search
 
@@ -20,7 +20,14 @@ Use [Chat](chat.md) at `/?chat` or submit a question with one current evidence I
 
 ## A round trip
 
-Run in an empty scratch directory. These requests create a synthetic document and return retrievable references. The final two requests illustrate follow-up by evidence ID and retrieval of an original byte range.
+The example writes `note.txt` to the server's `demo` collection. Changing the client directory has no effect on the destination. Start a separate test server in a POSIX shell with an unused port and a fresh data directory.
+
+~~~sh
+scratch=$(mktemp -d) &&
+OMNIMIND_HOME="$scratch" OMNIMIND_ENCODER=local omnimind serve --port 8770
+~~~
+
+After that server starts, run this client in another terminal. If the test server uses grants, supply a test token with write access to `demo` in `OMNIMIND_CLIENT_TOKEN`. The last two requests search by evidence ID and read an original byte range. Stop the test server with Ctrl+C when finished. Its files remain in `$scratch` in the first shell.
 
 ```python
 import os
@@ -29,7 +36,9 @@ import httpx
 
 token = os.getenv("OMNIMIND_CLIENT_TOKEN")  # client-side variable for this example
 headers = {"Authorization": f"Bearer {token}"} if token else {}
-with httpx.Client(base_url="http://127.0.0.1:8765/api/", headers=headers, timeout=120) as api:
+with httpx.Client(
+    base_url="http://127.0.0.1:8770/api/", headers=headers, timeout=120, trust_env=False
+) as api:
     document = api.post(
         "documents",
         data={"collection": "demo", "tags": "astronomy,planets"},
@@ -45,14 +54,14 @@ with httpx.Client(base_url="http://127.0.0.1:8765/api/", headers=headers, timeou
     assert original.content == b"Saturn"
 ```
 
-For an image, audio or video query, upload a file to `/api/search/media`. This is an ephemeral query. To put a file into the index, use `/api/documents` separately.
+The remaining HTTP examples use the default local listener on port 8765. For an image, audio or video query, upload a file to `/api/search/media`. This is an ephemeral query. To put a file into the index, use `/api/documents` separately.
 
 ```sh
 curl --fail http://127.0.0.1:8765/api/search/media \
   -F file=@example.jpg -F "modalities=image,video" -F limit=8
 ```
 
-In the web app, **Search** returns matching segments by default. Select **One per file** to keep the highest-ranked segment from each document, including when searching with an attachment. Changing the checkbox reruns an active search. Distinct files with the same name remain separate.
+In the web app, **Search** returns matching segments by default. Select **One per file** to keep the highest-ranked segment per `document_id`, including when searching with an attachment. Changing the checkbox reruns an active search. Web uploads use the filename as the source. In the same tenant and collection, uploading changed content under that name creates a new revision. To keep two same-named files separately searchable, use different collections or specify distinct `source` values via the API.
 
 ## Linking text to media
 
@@ -140,7 +149,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `POST /search/attachments` | [Document search with original attachments](bindings.md#find-attachments-across-a-document). Text `query`, optional `collection`, `limit` (1–20) and `attachment_limit` (1–10). Both limits default to 5. Returns `hits` and `attachments` |
 | `POST /search/moments` | Free-text `query`, optional `collection`, `limit`, `max_gap` (default 3 seconds), `min_query_score` and `as_of`. Returns a time range with one to four contributing `segments` |
 | `POST /search/sequence` | Two text events `first` and `then`, optional `collection`, `as_of`, `limit` and `max_gap` seconds. One ordered pair of evidence windows per source revision. |
-| `POST /search/media` | Multipart `file` and optional `query`. Supports the same filters, with comma-separated modalities |
+| `POST /search/media` | Multipart `file` and optional `query`. Use `hybrid` or `dense` mode, with optional `collection`, `limit`, `group_by`, `as_of` and comma-separated `modalities` |
 | `GET /evidence/{id}` | Exact evidence, with document ID, text, revision, metadata, page or time range |
 | `GET /evidence/{id}/preview` | JPEG for visual evidence |
 | `GET /evidence/{id}/attachments` | Current text or PDF revision’s explicitly bound media, one entry per media document in source order. Optional `?limit=` (1–100, default 5) |
@@ -199,11 +208,11 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 
 可用 `POST /api/search/attachments` 在一次请求中查找文档及其明确关联的附件。请求示例为 `{"query":"展厅","limit":5,"attachment_limit":3}`。返回的 `hits` 为主结果，`attachments` 最多包含三份其他原件。已有片段 ID 时用 `GET /api/evidence/{id}/attachments` 查看所在文档的关联原件。[原文范围和版本规则](bindings.md#中文说明)。
 
-服务默认使用本机回环地址。打开首页后可导入资料、上传查询样本、查看原件和引文。访问 `/api/docs` 可离线展开每个接口的参数，`/api/openapi.json` 提供机器可读契约。
+服务默认使用本机回环地址。打开首页后可导入资料、上传查询样本、查看原件和引文。访问 `/api/docs` 可离线展开每个接口的参数，`/api/openapi.json` 提供机器可读契约。[读写示例](#a-round-trip)会上传测试文件。请在启动测试服务时指定独立的 `OMNIMIND_HOME` 和端口，切换客户端工作目录无法隔离写入。
 
 - 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。
 - 搜索返回的 `id` 对应证据，`document_id` 对应原件。使用带时区的 `as_of` 查询历史版本。音视频时间使用秒，文档页码从 1 开始。
-- 网页「检索」默认显示匹配片段。勾选「每份资料一条」后，每份资料只显示排名最高的片段，同名的不同文件仍分别展示。附件查询也支持此选项。切换勾选状态会重新执行当前检索。
+- 网页「检索」默认显示匹配片段。勾选「每份资料一条」后，每个 `document_id` 只显示排名最高的片段。附件查询也支持此选项。网页上传以文件名作为来源，同一租户和集合中用同名文件上传新内容会发布新版本。若两份同名资料都需独立检索，请分集合上传，或通过接口传入不同的 `source`。
 - 有写权限时，在文本或 PDF 片段中选中原文，点击「关联媒体」，也可在弹窗内选字。选择同一知识库中的图片、音频或视频片段，核对预览后点击「确认关联」。两端均需为当前版本。再次关联同一对片段会更新选文范围。
 - 在「已关联媒体」中可查看原图或从目标时刻播放，在「已关联原文」中可回看高亮原话。只读用户也可双向查看。有写权限者点击关联旁的叉号并确认「解除关联」可移除连接，两个文件均保留。
 - 在「问答」中点击引用编号或来源卡片可查看原始片段。服务返回 `supports` 时，卡片预览命中原话，「引用原文」面板显示完整上下文，可用箭头切换同一片段中的多处高亮。只有位置和文字均吻合时才高亮。连接设置中可查看当前问答模式。

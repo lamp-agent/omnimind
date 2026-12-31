@@ -47,3 +47,19 @@ Three fresh processes used the [0.18.1 source](https://github.com/lamp-agent/omn
 Caching alone preserved every measured score and rank. Batching changed some concurrent scores. Compared with the serial embeddings, the minimum cosine was 0.999960041 and the maximum absolute coordinate difference was 0.001291811. All 24 top-five orders were unchanged on these eight cues. The six batches demonstrate fewer forward passes. Timing varied considerably even between unbatched serial phases. Opening took 3.0–53.2 seconds and first ingestion 39.9–50.6 seconds. Peak process RSS ranged from 1.00 to 1.02 GiB.
 
 同一问题连问 32 次，4 MiB 缓存省去了 32 次推理。四人同时问一个新问题，只调用一次模型。四人问不同问题，允许等待 6 毫秒后，24 个问题用六批完成。浮点分数有差异，这批问题的前五名顺序一致。短问题的串行时延也有明显波动，不能把单次计时差都归给配置变化。这个小库没有测长音视频或百万向量检索。
+
+## CPU with the default Gemma precision
+
+Use `--encoder gemma --device cpu --gemma /path/to/embeddinggemma-2 --gemma-dtype float32` with the [0.22.0 benchmark](https://github.com/lamp-agent/omnimind/tree/45a2990aeb3cfa6551e161c38569297b2052b4d4). Each process used one PyTorch thread, the same host and the software versions above. Each row measures a separate process. The comparison command rejects different encoder fingerprints, platforms and PyTorch thread counts.
+
+| Profile | 24 new | 32 repeats | 4 identical | 24 concurrent |
+| --- | ---: | ---: | ---: | ---: |
+| [No cache](../benchmarks/results/latency/gemma-cpu-fp32-off.json) | 643 / 24 | 429 / 32 | 929 / 4 | 1,185 / 24 |
+| [4 MiB](../benchmarks/results/latency/gemma-cpu-fp32-on.json) | 418 / 24 | 11 / 0 | 391 / 1 | 1,326 / 24 |
+| [4 MiB, 6 ms batch wait](../benchmarks/results/latency/gemma-cpu-fp32-batch.json) | 311 / 24 | 4 / 0 | 295 / 1 | 949 / 6 |
+
+The cells give P95 milliseconds and encoder calls. With FP32 the process peaked at 4.85 GiB of resident memory. Opening took 50.8–61.5 seconds and indexing the eight cues took 46.7–83.4 seconds. Cache hits preserved all scores. Batched concurrent embeddings differed by up to 0.000000119 in one coordinate without changing any top-five order. The runs shared the machine with other jobs, so similar workloads can show different timings.
+
+All three profiles ranked the intended cue first on 23 of 24 new queries. The visitor question used for the repeat phase missed its target on every run, as did a separate cold question about lunch hours. Repeating the same question measures avoided computation, including when the cached vector leads to the wrong result.
+
+CPU 默认精度是 FP32。小样本里 24 个新问题有 23 个首条命中。连问 32 次的访客问题和冷启动时的用餐问题都没有排对第一条。缓存省掉了重复推理，也保留了原有误差。上面的时延只覆盖检索，不包含下载、启动、入库和大模型生成。

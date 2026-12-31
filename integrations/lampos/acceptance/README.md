@@ -227,9 +227,17 @@ Run the same five cases with `--suite ticket --report work/ticket-agent.json` in
 
 The library resolves scope and checks the field in a single snapshot. The verifier checks the committed call, applied tags, code, field, result, original lines, offsets, revision and citation IDs. An absent code must produce `reason=no_match`. A known code with no remedy must produce `reason=missing_field`. Extra filters, repeated attempts or an unsupported correct guess fail the workflow check.
 
-The report uses `omnimind-lampos-ticket-v1` with a `valid_tickets` count per case. The two suites use the same questions, materials and final answer checks. Their prompts, available tools and workflow rules differ. Report them separately.
+The report uses `omnimind-lampos-ticket-v2` with a `valid_tickets` count per case. The two suites use the same questions, materials and final answer checks. Their prompts, available tools and workflow rules differ. Report them separately.
+
+### Different product and wording
+
+Run `--suite transfer --report work/transfer-agent.json` after rebuilding the gateway. The [five new cases](transfer.py) cover a label printer, a different firmware series, near-miss codes, a superseded revision and two customer identities. They use exactly the same [instructions](support.py), tools, 45-second limit per model request and scoring rules as ticket v2. The prompt names the `body` field of the LampOS room message. The model still chooses freely between both tools and a direct answer.
+
+The prompt was fixed using a question from the first set before the second set was opened. Report `omnimind-lampos-transfer-v1` separately. These five examples test a different product and phrasing. Neither set estimates accuracy on customer traffic.
 
 ### Results on 0.21.0
+
+For the earlier ticket v1 prompt and the matching gateway contract, use [the 0.21.0 sources](https://github.com/lamp-agent/omnimind/tree/fef80091c56b9ec07c037aa7f3537cbe3d2694e2).
 
 The same acceptance code and manifest were used for both sets of runs. Every case requires correct tool use, decision and citations.
 
@@ -237,5 +245,19 @@ The same acceptance code and manifest were used for both sets of runs. Every cas
 | --- | --- | --- |
 | Windows, scripted local tool choices | [5/5](../../../benchmarks/results/agents/scripted-support-0.21.json), 14 steps | [5/5](../../../benchmarks/results/agents/scripted-ticket-0.21.json), 10 steps |
 | Ubuntu 24.04 under WSL, Qwen3.5-2B-Q4_K_M | [Interrupted](../../../benchmarks/results/agents/cpu-support-0.21.json) after three failed workflows, timeout on case four, step two | [0/5](../../../benchmarks/results/agents/cpu-ticket-0.21.json), no tool receipts |
+| Ubuntu 24.04 under WSL, [Qwen3.5-9B-Q4_K_M](../../../docs/fact-reader.md) | [Timed out](../../../benchmarks/results/agents/cpu-9b-support-0.21.json) on the first model request | [0/5](../../../benchmarks/results/agents/cpu-9b-ticket-0.21.json), no tool receipts |
 
-Local inference used llama.cpp b13171 with eight generation threads, twelve prompt threads, one slot and prompt caching on a shared i9-13900KF. Only the absent-code decision was correct in the single-call trial. Check the committed arguments, tool results and cited sources before using a reply. Escalate cases with no verified receipt.
+Local inference used llama.cpp b13171 with eight generation threads, twelve prompt threads, one slot and prompt caching on a shared i9-13900KF. The 2B model only got the absent-code decision right in the single-call trial. The 9B model got none right. Check the committed arguments, tool results and cited sources before using a reply. Escalate cases with no verified receipt.
+
+### Ticket v2 and transfer on 0.22.0
+
+The [frozen code](https://github.com/lamp-agent/omnimind/tree/45a2990aeb3cfa6551e161c38569297b2052b4d4) and both runs use one prompt. Qwen3.5-2B-Q4_K_M ran locally on the CPU with the same llama.cpp setup as above. The Windows control deliberately chooses the right tool and copies the results. It checks transport and scoring only.
+
+| Set and runner | Correct tool receipt | Correct decision | Required references copied | All checks |
+| --- | ---: | ---: | ---: | ---: |
+| [Ticket, scripted](../../../benchmarks/results/agents/scripted-ticket-0.22.json) | 5/5 | 5/5 | 3/3 | 5/5 |
+| [Transfer, scripted](../../../benchmarks/results/agents/scripted-transfer-0.22.json) | 5/5 | 5/5 | 3/3 | 5/5 |
+| [Ticket, CPU 2B](../../../benchmarks/results/agents/cpu-ticket-0.22.json) | 5/5 | 4/5 | 0/3 | 1/5 |
+| [Transfer, CPU 2B](../../../benchmarks/results/agents/cpu-transfer-0.22.json) | 5/5 | 4/5 | 0/3 | 1/5 |
+
+On each set the model sent five exact questions to the right tool, omitted the complete IDs on all three cases requiring citations and missed the missing-field decision. Only the absent code passed every check. The [scripted two-step control](../../../benchmarks/results/agents/scripted-support-0.22.json) passed all five cases. No business data was used.

@@ -30,20 +30,32 @@ _VERSION = re.compile(r"v\d+(?:[._-]\d+)*(?:-[a-z]+\d*)?", re.ASCII | re.I)
 _NAMED_FIRMWARE = re.compile(
     r"(?:(?:固件(?:版本)?|版本)号?[ \t]*[为是]?|"
     r"(?<![a-z])(?:firmware(?:[ \t]+version)?|version|fw)(?:[ \t]+is\b)?)"
-    r"[ \t:：=]*([0-9]+(?:[._-][0-9]+)*(?:-[a-z]+[0-9]*)?)(?![a-z0-9._-])",
+    r"[ \t:：=]*([0-9]+(?:[._-][0-9]+)*(?:-[a-z]+[0-9]*)?)(?![a-z0-9_-]|\.[a-z0-9])",
     re.ASCII | re.I,
 )
 _NAMED_MODEL = re.compile(
-    r"(?:(?:型号|机型)[ \t]*[为是]?[ \t:：=]*|(?<![a-z])model(?:[ \t]+is\b)?[ \t:：=]+)"
+    r"(?:(?:型号|机型)[ \t]*[为是]?[ \t:：=]*|产品(?:名称)?[ \t]*[为是:：=][ \t:：=]*|"
+    r"(?<![a-z])(?:product(?:[ \t]+(?:name|model))?|model(?:[ \t]+name)?)"
+    r"(?:[ \t]+is\b)?[ \t:：=]+)"
     r"([a-z0-9\u3400-\u9fff]+(?:[._/-][a-z0-9\u3400-\u9fff]+)*)",
     re.ASCII | re.I,
 )
+# Codes such as 404 and TIMEOUT are unambiguous after an explicit label.
+# Keep unrelated numbers and ordinary words out of the implicit code list.
+_NAMED_CODE = re.compile(
+    r"(?:(?:故障|错误|报错|告警|异常|报警)(?:码|代码|编码|编号|号)[ \t]*[为是]?[ \t:：=]*|"
+    r"(?<![a-z])(?:error|fault|alarm|diagnostic)[ _-]*code(?:[ \t]+is\b)?[ \t:：=]+|"
+    r"(?:(?<![a-z])code|代码|编号)[ \t]*[:：=][ \t]*)"
+    rf"[《“‘\x22']?({CODE_PATTERN})",
+    re.ASCII | re.I,
+)
 _ACTION = re.compile(
-    r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|操作|应当做|"
-    r"\b(?:fix|remedy|resolve|resolution|troubleshoot|what (?:should|can|do) (?:i|we))\b",
+    r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|(?:如何|怎么|怎样)操作|操作(?:步骤|方法)|应当做|"
+    r"\b(?:fix|remedy|resolve|resolution|troubleshoot|what (?:should|can|do) (?:i|we) (?:do|try))\b",
     re.ASCII | re.I,
 )
 _OTHER = re.compile(
+    r"谁|处理人|处理器|操作系统|经办人|负责人|联系人|处理进度|处理状态|"
     r"原因|为什么|为何|含义|意思|代表什么|售价|价格|保修|费用|额度|时长|多久|用时|耗时|收费|成本|责任人|截止|"
     r"\b(?:cause|meaning|means?|why|warranty|price|costs?|duration|fees?|how (?:long|much))\b",
     re.ASCII | re.I,
@@ -110,6 +122,8 @@ def _parse(db, who, request):
     codes = {}
     if request.code is not None:
         codes[request.code.lower()] = request.code
+    for declared_code in _NAMED_CODE.findall(question):
+        codes.setdefault(declared_code.lower(), declared_code)
     explicit = {_tag_word(tag): tag for tag in required}
     for word, original in words.items():
         if word in codes:

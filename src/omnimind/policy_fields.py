@@ -28,7 +28,11 @@ _SEPARATOR = re.compile(r"[:：]")
 # A literal clock is the only embedded separator in this short record format.
 _CLOCK = re.compile(r"(?<![0-9])(?:[01][0-9]|2[0-3])[:：][0-5][0-9](?![0-9])")
 _ASSIGNMENT = re.compile(r"[:：=＝]")
-_DEPT_LIST = re.compile(r"[,，、;；|/]|\s+(?:or|and|&)\s+", re.IGNORECASE)
+# A Chinese conjunction alone can be part of a name. Require an organizational suffix.
+_DEPT_SEPARATOR = (
+    r"[,，、;；|/／&＆]|\s+(?i:or|and)\s+"
+    r"|(?:(?<=[部处室科组局院所办队])|(?<=中心))\s*(?:以及|[及和与或])(?=\s*\S)"
+)
 _OUTPUT = re.compile(r"^(?:字段|value)\.", re.IGNORECASE)
 _OPEN = {"长期有效", "open-ended"}
 
@@ -159,7 +163,11 @@ def parse_policy(text: str, *, code: str, department: str, on: date, field: str)
             continue
         label = scope["department"]["value"]
         if label != department:
-            if any(part.strip() == department for part in _DEPT_LIST.split(label)):
+            # Check both boundaries without splitting names such as R&D.
+            if re.search(
+                rf"(?:^|{_DEPT_SEPARATOR})\s*{re.escape(department)}\s*(?:$|{_DEPT_SEPARATOR})",
+                label,
+            ):
                 raise ValueError("Split a list of departments into separate policy records")
             continue
         if field not in fields:

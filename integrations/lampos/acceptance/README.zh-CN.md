@@ -176,9 +176,17 @@ Windows 上[改用 8 个解码线程和 12 个提示处理线程的 CPU 记录](
 
 模型要选中一次 `omnimind_ticket`。只传 `question`，完整保留用户给出的型号、固件、故障码和标点。知识库在同一快照中完成查找和字段核对。程序核验真实回执中的编号、适用标签、字段、状态、原文位置、新旧版本和证据 ID，同时核对最终回答。找不到编号时必须是 `reason=no_match`，查到编号但缺少字段时必须是 `reason=missing_field`。擅自加上过滤条件、重复调用或只猜对了结论均无法通过。
 
-报告的 `protocol` 为 `omnimind-lampos-ticket-v1`，逐题列出 `valid_tickets`。题面、资料和答案判定与两阶段方案相同。工具集、提示词和调用要求不同，两份报告请分开阅读。
+报告的 `protocol` 为 `omnimind-lampos-ticket-v2`，逐题列出 `valid_tickets`。题面、资料和答案判定与两阶段方案相同。工具集、提示词和调用要求不同，两份报告请分开阅读。
+
+### 换一个产品和问法
+
+重新构建网关后，用 `--suite transfer --report work/transfer-agent.json` 单独验证[另五道题](transfer.py)。这组题改用标签打印机，涉及不同的固件、相近的编号、已替换的手册和两个客户身份。两组都用[同一版中文提示词](support.py)，只提供同样的两个工具，每次模型请求限时 45 秒，评分规则相同。提示词说明了 LampOS 群聊消息的用户原话位于 `body`。模型依然可以自己选工具或直接作答。
+
+提示词只用第一组的开发题调整，固定后才打开第二组题。新题的报告名为 `omnimind-lampos-transfer-v1`。请分组看结果。这些合成题可以检验换产品和问法后的表现，无法估算真实客服工单的通过率。
 
 ### 0.21.0 的结果
+
+复现初版 `ticket-v1` 提示词和网关，请使用 [0.21.0 的代码](https://github.com/lamp-agent/omnimind/tree/fef80091c56b9ec07c037aa7f3537cbe3d2694e2)。
 
 在同一份工具清单和验收协议下，分别使用固定回复和本地推理。五道合成题中，每道题都需要同时通过工具流程、结论和完整引用三项检查。
 
@@ -186,5 +194,19 @@ Windows 上[改用 8 个解码线程和 12 个提示处理线程的 CPU 记录](
 | --- | --- | --- |
 | Windows，本地预设工具调用 | [5/5](../../../benchmarks/results/agents/scripted-support-0.21.json)，14 步 | [5/5](../../../benchmarks/results/agents/scripted-ticket-0.21.json)，10 步 |
 | Ubuntu 24.04（WSL），Qwen3.5-2B-Q4_K_M | [中断](../../../benchmarks/results/agents/cpu-support-0.21.json)，前三题流程均失败，第四题第二步超时 | [0/5](../../../benchmarks/results/agents/cpu-ticket-0.21.json)，五题都没有工具回执 |
+| Ubuntu 24.04（WSL），[Qwen3.5-9B-Q4_K_M](../../../docs/fact-reader.md) | [首题第一步超时](../../../benchmarks/results/agents/cpu-9b-support-0.21.json)，无已评分工单 | [0/5](../../../benchmarks/results/agents/cpu-9b-ticket-0.21.json)，五题都没有工具回执 |
 
-真实推理使用本地 llama.cpp b13171，解码 8 线程，处理提示 12 线程，单槽位，开启提示缓存。共享的 i9-13900KF 同时有其他任务。单次核对中，模型只答对了“没有这个编号”的结论。业务方应在会话事件中核实调用参数、工具回执和引用。没有成功回执时，保留工单交给人工处理。
+真实推理使用本地 llama.cpp b13171，解码 8 线程，处理提示 12 线程，单槽位，开启提示缓存。共享的 i9-13900KF 同时有其他任务。单次核对中，2B 只答对了“没有这个编号”的结论，9B 五个结论均未答对。业务方应在会话事件中核实调用参数、工具回执和引用。没有成功回执时，保留工单交给人工处理。
+
+### 0.22.0 的新旧两组工单
+
+两组都用[同一份代码](https://github.com/lamp-agent/omnimind/tree/45a2990aeb3cfa6551e161c38569297b2052b4d4)和同一段提示词。Qwen3.5-2B-Q4_K_M 沿用上文的本地 CPU 配置。Windows 上的固定回复会按预设流程调用工具并照抄结果，只用于检验网关和评分程序。
+
+| 题组和运行方式 | 工具回执正确 | 结论正确 | 完整引用 | 全部通过 |
+| --- | ---: | ---: | ---: | ---: |
+| [开发题，固定回复](../../../benchmarks/results/agents/scripted-ticket-0.22.json) | 5/5 | 5/5 | 3/3 | 5/5 |
+| [新题，固定回复](../../../benchmarks/results/agents/scripted-transfer-0.22.json) | 5/5 | 5/5 | 3/3 | 5/5 |
+| [开发题，CPU 2B](../../../benchmarks/results/agents/cpu-ticket-0.22.json) | 5/5 | 4/5 | 0/3 | 1/5 |
+| [新题，CPU 2B](../../../benchmarks/results/agents/cpu-transfer-0.22.json) | 5/5 | 4/5 | 0/3 | 1/5 |
+
+模型在两组里都把五个问题原样传给了正确的工具。三道需要引用的题均漏了完整编号，已找到故障码但缺少处理办法的题也答错了。每组只有“没有这个编号”通过全部检查。[两阶段固定回复](../../../benchmarks/results/agents/scripted-support-0.22.json)为 5/5。全部试验使用合成资料。
