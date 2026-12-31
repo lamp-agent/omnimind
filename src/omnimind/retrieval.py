@@ -25,6 +25,44 @@ _KINDS = {"text", "audio", "video", "pdf", "image"}
 _CANDIDATE_JOIN = "chunks c CROSS JOIN documents d ON d.id=c.doc"
 
 
+def _lexical(db, expression, where, params, k, *, window=True):
+    """Return the exact first k authorized scores in BM25 order, including ties."""
+    if window:
+        # Avoid fetching two catalog rows for every matching posting. The fixed
+        # prefix has the same order as a full search. Apply the entire scope in
+        # SQL, before any ID or score reaches Python. Equal costs use the PK.
+        width = 2 * k
+        hits = dict(
+            db.execute(
+                f"""WITH best AS (
+                       SELECT rowid AS seq, bm25(words,1.75,1.0) AS cost
+                       FROM words WHERE words MATCH ?
+                       ORDER BY cost, rowid LIMIT ?
+                   )
+                   SELECT c.seq, -best.cost
+                   FROM best CROSS JOIN chunks c ON c.seq=best.seq
+                   CROSS JOIN documents d ON d.id=c.doc
+                   WHERE {where}
+                   UNION ALL SELECT NULL, NULL WHERE (SELECT count(*) FROM best)=?
+                   ORDER BY 2 DESC, 1 ASC LIMIT ?""",
+                [expression, width, *params, width, k],
+            )
+        )
+        # The NULL marker sorts last. It survives only when a full prefix
+        # yielded fewer than k visible hits. Then more may exist past the cut.
+        if None not in hits:
+            return hits
+    return dict(
+        db.execute(
+            f"""SELECT c.seq, -bm25(words,1.75,1.0)
+                FROM words JOIN chunks c ON c.seq=words.rowid JOIN documents d ON d.id=c.doc
+                WHERE words MATCH ? AND {where}
+                ORDER BY bm25(words,1.75,1.0),c.seq LIMIT ?""",
+            [expression, *params, k],
+        )
+    )
+
+
 def _row_scores(vecs, queries, measure=None, *, signed=False):
     """Return one independent score per row, without keeping any input vectors alive."""
     # MaxSim across media windows. A short match should survive unrelated minutes.
@@ -372,14 +410,15 @@ class Retriever:
                 lexical_hits = {}
                 semantic_hits = {}
                 if words and mode != "dense" and not only_audio:
-                    lexical_hits = dict(
-                        db.execute(
-                            f"""SELECT c.seq, -bm25(words,1.75,1.0)
-                        FROM words JOIN chunks c ON c.seq=words.rowid JOIN documents d ON d.id=c.doc
-                        WHERE words MATCH ? AND {page_where}
-                        ORDER BY bm25(words,1.75,1.0),c.seq LIMIT ?""",
-                            [expression, *args, pool],
-                        )
+                    lexical_hits = _lexical(
+                        db,
+                        expression,
+                        page_where,
+                        args,
+                        pool,
+                        # Narrow scopes and later pages commonly need results
+                        # outside the global prefix. Use one scoped pass there.
+                        window=not (excluded or modalities or as_of or evidence_id or snapshot),
                     )
                     sparse.update(lexical_hits)
                 if queries is not None:

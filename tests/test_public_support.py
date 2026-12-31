@@ -263,3 +263,48 @@ def test_bad_reranking_profile_refused_before_opening_any_index(tmp_path):
     with pytest.raises(ValueError, match="requires local retrieval"):
         run.evaluate(data=tmp_path, index_only=True, compare_rerank=model)
     assert not (tmp_path / "indexes").exists()
+
+
+def test_fts_comparison_times_both_arms_and_rejects_score_drift(tiny, monkeypatch):
+    from omnimind import retrieval
+
+    directory, _ = tiny
+    original = retrieval._lexical
+    calls = []
+
+    def track(*args, window=True):
+        calls.append(window)
+        return original(*args, window=window)
+
+    monkeypatch.setattr(retrieval, "_lexical", track)
+    opts = dict(data=directory, corpus="full", queries="all", compare_fts=True)
+    report = run.evaluate(**opts)
+    assert report["protocol"] == "omnimind-beir-tex-fts-v1"
+    assert report["warmup_per_mode_and_plan"] == 1
+    # Two modes per question, AB followed by BA. Four warm-up calls precede these.
+    assert calls[-16:] == [False, True] * 4 + [True, False] * 2 + [False, True] * 2
+    for mode in ("lexical", "hybrid"):
+        result = report["paired_search"][mode]
+        assert result["equal_rankings"] == 3 and result["equal_hits"] >= 3
+        for measure in ("cpu", "wall"):
+            for arm in ("join_first", "score_first"):
+                assert result[measure][arm]["calls"] == 3
+            assert result[measure]["score_first_minus_join_first_ms"]["resamples"] == 10000
+    assert "Private title" not in json.dumps(report) and str(directory) not in json.dumps(report)
+
+    def drift(*args, **kwargs):
+        result = track(*args, **kwargs)
+        if calls[-1] and result:
+            result[next(iter(result))] *= 2
+        return result
+
+    monkeypatch.setattr(retrieval, "_lexical", drift)
+    with pytest.raises(RuntimeError, match="different ordered evidence"):
+        run.evaluate(**opts)
+
+
+def test_fts_comparison_rejects_conflicting_modes(tmp_path):
+    for options in ({"compare_rerank": tmp_path}, {"index_only": True}, {"check_data": True}):
+        with pytest.raises(ValueError, match="FTS comparison"):
+            run.evaluate(data=tmp_path, compare_fts=True, **options)
+    assert not (tmp_path / "indexes").exists()

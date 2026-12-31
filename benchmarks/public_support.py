@@ -14,7 +14,7 @@ import tempfile
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
-from time import perf_counter, perf_counter_ns
+from time import perf_counter, perf_counter_ns, process_time_ns
 from unittest.mock import patch
 
 import numpy as np
@@ -158,10 +158,13 @@ def _score(ids, relevant):
     }
 
 
-def _rank(kb, allowed, query, mode, *, reranked=False):
+def _rank(kb, allowed, query, mode, *, reranked=False, capture=None):
+    cpu = process_time_ns() if capture is not None else 0
     t = perf_counter_ns()
     hits = kb.search(READER, query, collection="tex", mode=mode, limit=K, group_by="document")
     duration = perf_counter_ns() - t
+    if capture is not None:
+        capture.update(cpu=process_time_ns() - cpu, hits=hits)
     if (
         mode == "hybrid"
         and len(hits) >= 2
@@ -340,6 +343,71 @@ def _compare_reranker(kb, panel, allowed, path):
     }
 
 
+def _compare_fts(kb, panel, allowed):
+    """Alternate both SQL paths on the same queries. Keep only aggregate timings."""
+    from omnimind import retrieval
+
+    modes = ("lexical", "hybrid")
+    plans = ("join_first", "score_first")
+    normal = retrieval._lexical
+    samples = {mode: {plan: [] for plan in plans} for mode in modes}
+    matched = Counter()
+    hits = Counter()
+    attempts = Counter()
+
+    def search(query, mode, plan):
+        def route(*args, window=True):
+            if window:
+                attempts[mode, plan] += 1
+            return normal(*args, window=window and plan == "score_first")
+
+        capture = {}
+        with patch.object(retrieval, "_lexical", route):
+            ids, wall = _rank(kb, allowed, query, mode, capture=capture)
+        return ids, capture["hits"], (wall, capture["cpu"])
+
+    # Prime vector blocks and SQLite's file cache without charging the first arm.
+    warm = next(iter(panel.questions.values()))
+    for mode in modes:
+        for plan in plans:
+            search(warm, mode, plan)
+    attempts.clear()
+    for i, query in enumerate(panel.questions.values()):
+        for mode in modes if i % 4 < 2 else modes[::-1]:
+            observed = []
+            for plan in plans if i % 2 == 0 else plans[::-1]:
+                ids, evidence, pair = search(query, mode, plan)
+                observed.append((ids, evidence))
+                samples[mode][plan].append(pair)
+            if observed[0] != observed[1]:
+                raise RuntimeError("SQL paths returned different ordered evidence or scores")
+            matched[mode] += 1
+            hits[mode] += len(ids)
+        if (i + 1) % 16 == 0:
+            print(f"Paired FTS {i + 1}/{len(panel.questions)}", file=sys.stderr, flush=True)
+    report = {}
+    for mode in modes:
+        if any(attempts[mode, p] != matched[mode] for p in plans):
+            raise RuntimeError("Expected one initial FTS window per search")
+        result = {"equal_rankings": matched[mode], "equal_hits": hits[mode]}
+        for col, measure in enumerate(("wall", "cpu")):
+            times = {p: [x[col] for x in samples[mode][p]] for p in plans}
+            deltas = [
+                (b - a) / 1e6
+                for a, b in zip(times["join_first"], times["score_first"], strict=True)
+            ]
+            result[measure] = {
+                **{p: _latency(times[p]) for p in plans},
+                "score_first_minus_join_first_ms": _paired(deltas),
+            }
+        report[mode] = result
+    return {
+        "protocol": "omnimind-beir-tex-fts-v1",
+        "paired_search": report,
+        "warmup_per_mode_and_plan": 1,
+    }
+
+
 def evaluate(
     *,
     data=DATA,
@@ -354,6 +422,7 @@ def evaluate(
     check_data=False,
     cache_mb=256,
     compare_rerank=None,
+    compare_fts=False,
 ):
     if max_new is not None and (not index_only or max_new < 1):
         raise ValueError("Use --max-new with --index-only and a positive count")
@@ -361,6 +430,10 @@ def evaluate(
         raise ValueError("Expected a vector cache in 0..65536 MiB")
     config = _configuration(encoder, gemma_path, device, dtype)
     config["OMNIMIND_CACHE_MB"] = str(cache_mb)
+    if compare_fts and (
+        index_only or check_data or compare_rerank is not None or encoder != "local"
+    ):
+        raise ValueError("FTS comparison requires local retrieval on the scored queries")
     if compare_rerank is not None:
         if check_data or index_only or encoder != "local":
             raise ValueError("Rerank comparison requires local retrieval on the scored queries")
@@ -400,7 +473,9 @@ def evaluate(
             if index_only:
                 return report
             report["access"] = _grants(kb, panel, allowed)
-            if compare_rerank is None:
+            if compare_fts:
+                report.update(_compare_fts(kb, panel, allowed))
+            elif compare_rerank is None:
                 report.update(_measure(kb, panel, allowed))
             else:
                 report["reranker"] = rerank_profile
@@ -424,6 +499,11 @@ def main():
         type=Path,
         metavar="MODEL_DIR",
         help="Compare two hybrid runs on local-v2 with the pinned ONNX model",
+    )
+    mode.add_argument(
+        "--compare-fts",
+        action="store_true",
+        help="Time both lexical query plans and require identical ordered search results",
     )
     mode.add_argument("--index-only", action="store_true")
     mode.add_argument("--check-data", action="store_true")
