@@ -294,7 +294,7 @@ def _query(kb, mode, who, target, rows, approx):
     return elapsed, ids, correct
 
 
-def _measure(kb, mode, targets, rows, workers, approx):
+def _measure(kb, mode, targets, rows, workers, approx, *, collect=None):
     def worker(slot):
         barrier.wait(timeout=30)
         return [
@@ -317,6 +317,8 @@ def _measure(kb, mode, targets, rows, workers, approx):
     ordered = [result for _, result in sorted(results)]
     elapsed = sorted(t for t, _, _ in ordered)
     rankings = [ids for _, ids, _ in ordered]
+    if collect is not None:
+        collect.extend(rankings)
     positives = sum(t != rows for t in targets)
     return {
         "workers": workers,

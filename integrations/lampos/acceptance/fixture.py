@@ -83,7 +83,15 @@ async def verify(tickets):
                 return
             if not line.endswith(b"\n"):
                 raise ValueError("Oversized transcript")
-            print(json.dumps(ticket.score(json.loads(line))), flush=True)
+            try:
+                result = ticket.score(json.loads(line))
+            except support.ScopeMarker:
+                result = {"error": "scope_marker"}
+            except (AttributeError, KeyError, TypeError, ValueError):
+                result = {"error": "invalid_transcript"}
+            print(json.dumps(result), flush=True)
+            if "error" in result:
+                return
     await asyncio.to_thread(sys.stdin.buffer.readline)
 
 

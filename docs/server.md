@@ -8,7 +8,7 @@ Run the Python service from an installed checkout. This example uses the offline
 python -m uvicorn omnimind.server:create_app --factory --host 127.0.0.1 --port 8765
 ```
 
-Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The [route browser](http://127.0.0.1:8765/api/docs) and [OpenAPI JSON](http://127.0.0.1:8765/api/openapi.json) are self-contained. These two contract endpoints and the static frontend do not require a token. The default profile accepts loopback clients only. It gives local processes read and write access to the selected tenant. Configure grants on multi-user machines.
+Open [the knowledge desk](http://127.0.0.1:8765/) to ingest or search files. The [route browser](http://127.0.0.1:8765/api/docs) and [OpenAPI JSON](http://127.0.0.1:8765/api/openapi.json) are self-contained. These two contract endpoints, the static frontend and the empty [readiness response](deployment.md#readiness-access-and-recovery) at `GET /healthz` do not require a token. The default profile accepts loopback clients only. It gives local processes read and write access to the selected tenant. Configure grants on multi-user machines.
 
 The authenticated `GET /api/status` response and `omnimind status` include `photo_input` for local Gemma libraries. Its `mode` is the current file input (`jpeg` or `rgb`). The `jpeg` and `rgb` counts cover current standalone image files in all collections visible to this caller. They exclude historical revisions, embedded figures and video frames. Other encoders report null. See [local setup](local.md) for what changes after reimport.
 

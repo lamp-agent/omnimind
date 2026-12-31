@@ -24,6 +24,10 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5ResidentLayers 2 -QueryCacheMB 4 -QueryCacheTTL 120 -CheckOnly
 .EXAMPLE
 .\scripts\start-local.ps1 -VectorCacheMB 64 -VectorSpillMB 256 -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -RequestsPerMinute 120 -MaxInflight 4 -MaxUploadMB 64 -Audit -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5DecoderMB 8192 -QueryBatchMS 6 -QueryBatchSize 4 -CheckOnly
 #>
 [CmdletBinding()]
 param(
@@ -68,7 +72,14 @@ param(
     [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $VectorCacheMB,
     [ValidatePattern('\A[0-9]{1,5}\z')]
-    [string] $VectorSpillMB
+    [string] $VectorSpillMB,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $RequestsPerMinute,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $MaxInflight,
+    [ValidatePattern('\A[0-9]+\z')]
+    [string] $MaxUploadMB,
+    [switch] $Audit
 )
 
 Set-StrictMode -Version Latest
@@ -165,6 +176,10 @@ if ($PSBoundParameters.ContainsKey('QueryCacheMB')) { $parameters += "--query-ca
 if ($PSBoundParameters.ContainsKey('QueryCacheTTL')) { $parameters += "--query-cache-ttl=$QueryCacheTTL" }
 if ($PSBoundParameters.ContainsKey('VectorCacheMB')) { $parameters += "--vector-cache-mb=$VectorCacheMB" }
 if ($PSBoundParameters.ContainsKey('VectorSpillMB')) { $parameters += "--vector-spill-mb=$VectorSpillMB" }
+if ($PSBoundParameters.ContainsKey('RequestsPerMinute')) { $parameters += "--requests-per-minute=$RequestsPerMinute" }
+if ($PSBoundParameters.ContainsKey('MaxInflight')) { $parameters += "--max-inflight=$MaxInflight" }
+if ($PSBoundParameters.ContainsKey('MaxUploadMB')) { $parameters += "--max-upload-mb=$MaxUploadMB" }
+if ($Audit) { $parameters += '--audit' }
 @'
 import os
 import re
@@ -197,6 +212,8 @@ limits = {
     "--query-cache-ttl": ("-QueryCacheTTL", 86400),
     "--vector-cache-mb": ("-VectorCacheMB", 65536),
     "--vector-spill-mb": ("-VectorSpillMB", 65536),
+    "--requests-per-minute": ("-RequestsPerMinute", 60000),
+    "--max-inflight": ("-MaxInflight", 4096),
 }
 parsed = {}
 for option in options:
@@ -205,10 +222,15 @@ for option in options:
         sys.exit("Duplicate launcher option.")
     if name in limits:
         flag, maximum = limits[name]
-        if not re.fullmatch(r"[0-9]{1,5}", value) or int(value) > maximum:
-            sys.exit(f"{flag} requires an integer from 0 to {maximum}.")
+        minimum = 2 if name == "--query-batch-size" else 0
+        if not re.fullmatch(r"[0-9]{1,5}", value) or not minimum <= int(value) <= maximum:
+            sys.exit(f"{flag} requires an integer from {minimum} to {maximum}.")
         parsed[name] = int(value)
-    elif not separator and name in {"--fact-reader", "--e5-stream"}:
+    elif name == "--max-upload-mb":
+        if not re.fullmatch(r"[0-9]+", value):
+            sys.exit("-MaxUploadMB requires a positive integer.")
+        parsed[name] = value
+    elif not separator and name in {"--fact-reader", "--e5-stream", "--audit"}:
         parsed[name] = True
     else:
         sys.exit("Unexpected launcher options.")
@@ -222,10 +244,19 @@ cache_mb = parsed.get("--query-cache-mb", 4 if neural else 0)
 cache_ttl = parsed.get("--query-cache-ttl", 300)
 vector_mb = parsed.get("--vector-cache-mb", 64)
 spill_mb = parsed.get("--vector-spill-mb", 0)
+rate = parsed.get("--requests-per-minute", 0)
+inflight = parsed.get("--max-inflight", 0)
+audit = "--audit" in parsed
+# Keep the existing upload setting when no explicit override was supplied.
+# Reject invalid values before opening the catalog, even during preflight.
+try:
+    upload_mb = int(parsed.get("--max-upload-mb", os.getenv("OMNIMIND_MAX_UPLOAD_MB", "512")))
+    if upload_mb < 1:
+        raise ValueError
+except ValueError:
+    sys.exit("-MaxUploadMB or OMNIMIND_MAX_UPLOAD_MB must be a positive integer.")
 if decoder_mb and (not stream or resident):
     sys.exit("-E5DecoderMB requires -E5Stream and no fixed resident layers.")
-if batch_size < 2:
-    sys.exit("-QueryBatchSize requires 2 through 8.")
 if batch_ms and not (neural and cache_mb and cache_ttl):
     sys.exit("-QueryBatchMS needs a local neural encoder and an enabled query cache.")
 if resident and not stream:
@@ -256,7 +287,11 @@ os.environ.update(OMNIMIND_HOME=data, OMNIMIND_ENCODER=encoder, OMNIMIND_OCR=ocr
                   OMNIMIND_QUERY_CACHE_MB=str(cache_mb), OMNIMIND_QUERY_CACHE_TTL=str(cache_ttl),
                   OMNIMIND_QUERY_BATCH_MS=str(batch_ms), OMNIMIND_QUERY_BATCH_SIZE=str(batch_size),
                   OMNIMIND_CACHE_MB=str(vector_mb), OMNIMIND_VECTOR_SPILL_MB=str(spill_mb),
+                  OMNIMIND_REQUESTS_PER_MINUTE=str(rate), OMNIMIND_MAX_INFLIGHT=str(inflight),
+                  OMNIMIND_AUDIT="1" if audit else "0",
                   HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+if "--max-upload-mb" in parsed:
+    os.environ["OMNIMIND_MAX_UPLOAD_MB"] = str(upload_mb)
 if e5:
     os.environ.update(OMNIMIND_E5_PATH=snapshot, OMNIMIND_E5_DEVICE=device)
     if stream:
@@ -443,6 +478,8 @@ try:
           f"{cache_mb} MiB | TTL {cache_ttl} s"
           + (" | Vector budget excludes bookkeeping." if cache_enabled else ""), flush=True)
     print(f"Indexed vectors: RAM {vector_mb} MiB | Temporary disk {spill_mb} MiB", flush=True)
+    print(f"Per grant: requests/min {rate or 'off'} | In flight {inflight or 'off'}", flush=True)
+    print(f"Upload limit: {upload_mb} MiB/file | Audit: {'on' if audit else 'off'}", flush=True)
     if neural:
         print(f"Image input: {images}", flush=True)
         if images == "rgb":

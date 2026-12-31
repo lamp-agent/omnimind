@@ -33,6 +33,8 @@ class Access:
     def _load(self) -> dict[str, Principal]:
         assert self.path is not None
         entries = json.loads(self.path.read_text(encoding="utf-8-sig"))["tokens"]
+        if not isinstance(entries, list):
+            raise ValueError("Expected a list of access grants")
         result = {}
         for item in entries:
             digest = item["sha256"]
@@ -53,6 +55,15 @@ class Access:
             result[digest] = Principal(tenant, frozenset(collections), write, subject)
         return result
 
+    def ready(self) -> bool:
+        """Check for an unreadable or malformed grant file without requiring a client token."""
+        try:
+            if not self.local:
+                self._load()
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return False
+        return True
+
     def authorize(self, token: str | None) -> Principal:
         if self.local:
             return default_principal()
@@ -62,6 +73,6 @@ class Access:
                 for digest, principal in self._load().items():
                     if hmac.compare_digest(candidate, digest):
                         return principal
-            except (OSError, ValueError, KeyError, TypeError) as exc:
+            except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
                 raise PermissionError("Access configuration unavailable") from exc
         raise PermissionError("A valid bearer token is required")

@@ -55,16 +55,37 @@ class KnowledgeBase(Catalog):
             db.execute("INSERT OR IGNORE INTO settings VALUES('epoch','0')")
             db.execute("INSERT OR IGNORE INTO settings VALUES('catalog_id',?)", (uuid4().hex,))
             db.execute("INSERT OR IGNORE INTO settings VALUES('encoder',?)", (self.encoder.name,))
-            if (
-                db.execute("SELECT value FROM settings WHERE key='encoder'").fetchone()[0]
-                != self.encoder.name
-            ):
+            identity = dict(
+                db.execute("SELECT key,value FROM settings WHERE key IN ('catalog_id','encoder')")
+            )
+            self._catalog_id = identity["catalog_id"]
+            if identity["encoder"] != self.encoder.name:
                 raise ValueError("Encoder mismatch. Reindex into a new OMNIMIND_HOME.")
         from .page_search import PageSearch
         from .retrieval import Retriever
 
         self._retriever = Retriever(self)
         self._pages = PageSearch(self)
+
+    def ready(self) -> bool:
+        """Check the live catalog identity and object directory without creating a new database."""
+        uri = (self.root / "catalog.sqlite3").as_uri() + "?mode=ro"
+        try:
+            with os.scandir(self.objects) as entries:
+                next(entries, None)
+            with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
+                db.execute("BEGIN")
+                if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+                    return False
+                db.execute("SELECT seq FROM chunks LIMIT 1").fetchone()
+                identity = dict(
+                    db.execute(
+                        "SELECT key,value FROM settings WHERE key IN ('catalog_id','encoder')"
+                    )
+                )
+                return identity == {"catalog_id": self._catalog_id, "encoder": self.encoder.name}
+        except (OSError, sqlite3.Error):
+            return False
 
     def close(self):
         """Dispose of temporary vector files after active readers finish."""

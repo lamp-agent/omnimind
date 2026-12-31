@@ -7,7 +7,7 @@ import mimetypes
 import os
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from html import escape
 from ipaddress import ip_address
 from pathlib import Path
@@ -472,26 +472,42 @@ def _errors(app: FastAPI) -> None:
 
 def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     """Construct the app once per worker. The data directory is never served statically."""
-    if kb is None:
-        from .core import KnowledgeBase
-
-        kb = KnowledgeBase(data_home())
     access = Access()
     max_bytes = int(os.getenv("OMNIMIND_MAX_UPLOAD_MB", "512")) * (1 << 20)
     if max_bytes < 1:
         raise ValueError("OMNIMIND_MAX_UPLOAD_MB must be positive")
+    usage = Usage()
+    owned = kb is None
+    if owned:
+        from .core import KnowledgeBase
+
+        kb = KnowledgeBase(data_home())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            if owned:
+                await run_in_threadpool(kb.close)
+
     app = FastAPI(
         title="OmniMind",
+        lifespan=lifespan,
         version=__version__,
         openapi_url="/api/openapi.json",
         docs_url=None,
         redoc_url=None,
         form_limits={"max_fields": 12, "max_files": 1, "max_part_size": 32 * 1024},
     )
-    usage = Usage()
     app.add_middleware(_Boundary, access=access, max_bytes=max_bytes, usage=usage)
     _errors(app)
     api = APIRouter(prefix="/api", dependencies=[Depends(HTTPBearer(auto_error=False))])
+
+    @app.get("/healthz", include_in_schema=False)
+    def health() -> Response:
+        """Anonymous readiness probe. Never return catalog metadata or error details."""
+        return Response(status_code=204 if access.ready() and kb.ready() else 503)
 
     @api.get("/usage")
     def usage_for_grant(who: Who) -> dict:

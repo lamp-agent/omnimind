@@ -95,8 +95,9 @@ independent read grant to a different knowledge tenant.
 Model choices, arguments and final answers travel through LampOS unchanged. A short
 Chinese instruction defines the answer format. Use both exact tags, retain the code
 and pass all lookup IDs into a later review for `处理办法`. An empty lookup needs
-no review. Five model steps and four tool calls are available per case. The support
-suite has a 780-second outer timeout.
+no review. Each case gets five model steps and four tool calls. Each model request
+has a 45-second timeout. The five cases share a 750-second gateway context.
+The Go test timeout is 780 seconds. The runner allows another 15 seconds for cleanup.
 
 The [scorer](support.py) checks committed Agent API session events against the
 original text, revisions, identifiers and character ranges saved before the first
@@ -108,16 +109,42 @@ question. A correct final answer alone cannot pass. Each case records three verd
 - `citations` checks the complete set of evidence IDs without duplicates. The missing
   and absent cases require no ID. `fully_correct` counts cases meeting all three checks.
 
-`--report` is optional and requires a new path. A complete run writes the JSON report
-even when a case fails. The command exits with an error unless all five cases pass.
-An incomplete run or an out-of-scope event fails without a complete report.
+### Check whether the run completed
+
+`--report` is optional and requires a new path. Read `status` first. Only
+`passed` returns exit code zero.
+
+| `status` | Interpretation |
+| --- | --- |
+| `passed` | All five cases passed and the gateway test exited successfully. |
+| `failed` | All five cases were scored. At least one decision, citation or workflow was incorrect. See `fully_correct` for the number passing all three checks. |
+| `incomplete` | The run stopped or could not be verified. Even five correct rows need a successful gateway test and process exit. The report omits suite scores, latency aggregates and `both_actors_verified`. |
+
+For example, if the second request of case three times out, `failure` is
+`model_timeout`, `scored_tickets` is 2 and `unscored_tickets` is 3. The first
+two verdicts remain in `results`. Leave the three unscored cases out of any
+accuracy calculation. When available, `pending` gives the case name, phase,
+step within the case and microseconds since submission at the last checkpoint.
+Otherwise it is `null`. A malformed or out-of-order result stream invalidates
+the recorded verdicts.
+
+- `model_http_error` indicates a model endpoint HTTP error. For this and other
+  request failures (`model_error`), check service availability, protocol and local resources.
+- `unavailable_tool` means the model chose a tool outside the two offered. An
+  incorrect answer in a complete session receives the ordinary case verdicts.
+- `scope_marker` means a protected string appeared. Check input and session isolation.
+  A match alone cannot distinguish retrieved text from a model guess.
+  `invalid_transcript` means the event history could not be verified.
+- `suite_timeout` and `runner_timeout` identify the outer limits. `gateway_failed`
+  indicates missing gateway confirmation. `incomplete_results` indicates missing scores.
+
 The file includes the case names, verdicts, step and token counts, OmniMind version,
 digests of the protocol, gateway binary and model alias, and latency from message
 submission through completion. `both_actors_verified` requires passing both E18
 sessions with their distinct remedies and references.
 Token counts depend on provider reporting. The median and maximum describe these
-five synthetic sessions only. The file omits prompts, responses, credentials and
-evidence IDs. Record the model build, hardware and LampOS revision separately
+five synthetic sessions only. The file omits prompts, responses, credentials,
+evidence IDs and raw errors. Record the model build, hardware and LampOS revision separately
 before comparing runs.
 
 ## Read the default result
@@ -161,3 +188,9 @@ and removes its temporary catalog on exit.
 
 This checks one guided first-turn workflow. It does not measure general
 accuracy, streaming, the full tool catalog or an external deployment.
+
+## Reading the five-case reports
+
+The [scripted tool responses](../../../benchmarks/results/agents/scripted-0.19.json) exercise the LampOS gateway and a temporary OmniMind service on Windows. Both actors completed all five cases in 14 model steps. The loopback responder chose predetermined calls. Its token counts and times do not measure language model performance.
+
+A [separate CPU attempt](../../../benchmarks/results/agents/cpu-timeout-0.19.json) with Qwen3.5-2B-Q4_K_M under load reached the 45-second model limit at step one. All five cases remained unscored. Use `status` and `scored_tickets` before interpreting any totals. The model file, server options and hardware affect completion within the time budget.

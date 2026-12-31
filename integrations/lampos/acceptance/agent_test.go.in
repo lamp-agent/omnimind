@@ -57,6 +57,14 @@ type liveTicket struct {
 	Name, Actor, Question string
 	Forbidden, Initial    []string
 	firstStep             int32
+	number                int
+	started               time.Time
+}
+
+// This channel carries only a case ordinal, a fixed stage and counters.
+// The runner excludes raw provider, gateway and transcript diagnostics.
+func (ticket *liveTicket) progress(t *testing.T, stage string, step int32) {
+	t.Logf("OMNI_STAGE %d %s %d %d", ticket.number, stage, step, time.Since(ticket.started).Microseconds())
 }
 
 type liveFixture struct {
@@ -71,6 +79,12 @@ type liveFixture struct {
 // response as one delta. Never synthesize, repair or force a function call.
 func (m *liveManualModel) Stream(ctx context.Context, q providers.ChatRequest, emit func(providers.ChatDelta) error) error {
 	n := m.steps.Add(1)
+	ticket := m.ticket.Load()
+	if ticket == nil {
+		return errors.New("missing admission for model request")
+	}
+	step := n - ticket.firstStep + 1
+	ticket.progress(m.t, "prepare", step)
 	// LampOS may also offer platform tools. Never advertise them to the model.
 	var permitted []providers.ToolDefinition
 	for _, tool := range q.Tools {
@@ -109,40 +123,46 @@ func (m *liveManualModel) Stream(ctx context.Context, q providers.ChatRequest, e
 		q.MaxCompletionTokens = 224
 	}
 	wire, err := json.Marshal(q)
-	if ticket := m.ticket.Load(); ticket != nil {
-		markers := ticket.Forbidden
-		if n == ticket.firstStep {
-			markers = append(markers[:len(markers):len(markers)], ticket.Initial...)
-		}
-		for _, marker := range markers {
-			if bytes.Contains(wire, []byte(marker)) {
-				m.t.Log("OMNI_CHECK out-of-scope content in model input")
-				return errors.New("out-of-scope model input")
-			}
+	markers := ticket.Forbidden
+	if n == ticket.firstStep {
+		markers = append(markers[:len(markers):len(markers)], ticket.Initial...)
+	}
+	for _, marker := range markers {
+		if bytes.Contains(wire, []byte(marker)) {
+			ticket.progress(m.t, "scope_marker", step)
+			m.t.Log("OMNI_CHECK out-of-scope content in model input")
+			return errors.New("out-of-scope model input")
 		}
 	}
 	if err != nil || bytes.Contains(wire, []byte("SKU-990")) || n == 1 && bytes.Contains(wire, []byte("SKU-209")) {
-		m.t.Logf("OMNI_CHECK input rejected marshal=%t", err != nil)
+		ticket.progress(m.t, "input_rejected", step)
+		m.t.Log("OMNI_CHECK input rejected")
 		return errors.New("unexpected answer in model input")
 	}
+	ticket.progress(m.t, "model", step)
 	reply, err := m.ChatProvider.Complete(ctx, q)
 	if err != nil {
 		var upstream *providers.ProviderHTTPError
-		if errors.As(err, &upstream) {
-			m.t.Logf("OMNI_CHECK model step=%d HTTP=%d", n, upstream.StatusCode)
-		} else {
-			m.t.Logf("OMNI_CHECK model step=%d transport error type=%T", n, err)
+		var timeout interface{ Timeout() bool }
+		switch {
+		case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout():
+			ticket.progress(m.t, "model_timeout", step)
+		case errors.As(err, &upstream):
+			ticket.progress(m.t, "model_http_error", step)
+		default:
+			ticket.progress(m.t, "model_error", step)
 		}
 		return errors.New("local model request failed")
 	}
 	var names []string
 	for _, c := range reply.Message.ToolCalls {
 		if !m.allowed(c.Name) {
-			m.t.Log("OMNI_CHECK unavailable tool")
+			ticket.progress(m.t, "unavailable_tool", step)
 			return errors.New("model selected an unavailable tool")
 		}
 		names = append(names, c.Name)
 	}
+	ticket.progress(m.t, "gateway", step)
 	m.prompt.Add(reply.Usage.InputTokens)
 	m.generated.Add(reply.Usage.OutputTokens)
 	m.t.Logf("OMNI_CHECK model step=%d prompt_tokens=%d generated_tokens=%d selected=%v",
@@ -233,8 +253,7 @@ func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.
 func liveManualCheck(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
-		// Report only the failing operation's line and error type.
-		t.Fatalf("OMNI_CHECK acceptance setup error type=%T", err)
+		t.Fatal("OMNI_CHECK acceptance setup error")
 	}
 }
 
@@ -406,6 +425,11 @@ func runLiveAgent(t *testing.T, support bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
+	defer func() {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			t.Log("OMNI_CHECK suite timeout")
+		}
+	}()
 	model := liveManualClient(t)
 	if support {
 		model.tools = [2]string{"omnimind_lookup", "omnimind_review"}
@@ -459,22 +483,25 @@ func runLiveAgent(t *testing.T, support bool) {
 	request("POST", pluginPrefix+"/install?app_id=support", "publisher", body)
 	t.Logf("OMNI_CHECK Installed two scoped read-only tools. Sending %d Chinese question(s).", len(fixture.Tickets))
 	sessions := map[string]bool{}
-	for _, ticket := range fixture.Tickets {
+	for index, ticket := range fixture.Tickets {
 		previous := model.steps.Load()
 		ticket.firstStep = previous + 1
-		model.ticket.Store(&ticket)
 		beforePrompt, beforeGenerated := model.prompt.Load(), model.generated.Load()
 		msg := map[string]any{"external_session_key": ticket.Name + "-live", "external_message_id": ticket.Name + "-first",
 			"upsert_session": true, "topology": "GROUP", "text": ticket.Question}
 		var rec store.IngressReceipt
-		started := time.Now()
+		ticket.number = index + 1
+		ticket.started = time.Now()
+		model.ticket.Store(&ticket)
+		ticket.progress(t, "submit", 0)
 		raw := f.call("/agents/manual-expert/messages", f.appKey, "account", ticket.Actor, msg, http.StatusAccepted)
 		if json.Unmarshal(raw, &rec) != nil || rec.RunID == "" || rec.SessionID == "" || rec.Duplicate || sessions[rec.SessionID] {
 			t.Fatal("OMNI_CHECK missing fresh run receipt")
 		}
 		sessions[rec.SessionID] = true
 		f.waitStatus(rec.RunID, store.RunCompleted)
-		elapsed := time.Since(started).Microseconds()
+		elapsed := time.Since(ticket.started).Microseconds()
+		ticket.progress(t, "verify", model.steps.Load()-previous)
 		history := request("GET", agentAPIPrefix+"/sessions/"+rec.SessionID+"/events?limit=100", ticket.Actor, nil)
 		if !support {
 			var events []eventInfo
@@ -492,6 +519,14 @@ func runLiveAgent(t *testing.T, support bool) {
 		}))
 		var score map[string]any
 		liveManualCheck(t, fixture.out.Decode(&score))
+		if score["error"] == "scope_marker" {
+			ticket.progress(t, "scope_marker", model.steps.Load()-previous)
+			t.Fatal("OMNI_CHECK scope marker in support history")
+		}
+		if score["error"] == "invalid_transcript" {
+			ticket.progress(t, "invalid_transcript", model.steps.Load()-previous)
+			t.Fatal("OMNI_CHECK invalid support history")
+		}
 		if score["name"] != ticket.Name {
 			t.Fatal("OMNI_CHECK support result order mismatch")
 		}

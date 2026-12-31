@@ -78,6 +78,10 @@ def seed(library, home: Path) -> list[Ticket]:
     return tickets
 
 
+class ScopeMarker(ValueError):
+    """A protected string occurred in the transcript, irrespective of its source."""
+
+
 def _json(value: str):
     result = json.loads(value)
     if not isinstance(result, dict):
@@ -188,7 +192,7 @@ class Ticket:
         question = self.inputs()["question"]
         serialized = json.dumps(events, ensure_ascii=False)
         if any(marker in serialized for marker in self.forbidden):
-            raise ValueError("Unexpected out-of-scope event")
+            raise ScopeMarker("Unexpected out-of-scope event")
         seen = set()
         pending = {}
         user = False

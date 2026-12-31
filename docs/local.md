@@ -40,30 +40,40 @@ Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The Po
 - `-QueryCacheMB` 指定每个资料库的查询向量缓存上限（0–256 MiB），另有少量管理开销。
   Gemma、Gemma+signal、E5 和 E5+Gemma 默认 4 MiB，轻量模式默认 0。
 - `-QueryCacheTTL` 指定向量有效期（0–86400 秒），默认 300 秒。容量或有效期设为 0 即关闭缓存。
+- `-QueryBatchMS` 默认 0，设为 1–8 毫秒可将同一用户、权限和集合下的不同短问题合批。
+  `-QueryBatchSize` 默认 4，允许 2–8 个问题。需要内置神经模型和有效的查询缓存。
+  单个新问题会多等一会儿，相近结果的排序也可能变化。建议先[对照测试](encoder-latency.md)。
 - `-E5ResidentLayers` 指定 E5 流式加载时常驻显存的前几层（0–28 层），默认 0。
   非零值需同时传入 `-E5Stream`。增加层数可减少后续读取权重的次数，也会占用更多显存。
+- 使用 `-E5Stream` 时，也可以用 `-E5DecoderMB` 为解码层权重设置预算（0–65536 MiB，默认 0）。
+  设置正数时请保持固定常驻层数为 0。首次加载时才会估算常驻层数，推理和其他模型另需显存。
 
-启动器会清除继承的这三项环境变量，每次启动都请显式传入需要调整的参数。
-下列命令分别预检两层常驻和关闭缓存。预检不检测显存余量，如显存不足可减少常驻层数。
+启动器忽略上述参数对应的环境变量，每次启动都请显式传入需要调整的参数。
+下列命令分别预检两层常驻、关闭缓存和按预算常驻并合批。预检不检测显存余量。
 确认参数后去掉 `-CheckOnly` 即可启动。
 
 ~~~powershell
 .\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5ResidentLayers 2 -QueryCacheMB 4 -QueryCacheTTL 120 -CheckOnly
 .\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -QueryCacheMB 0 -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5DecoderMB 8192 -QueryBatchMS 6 -QueryBatchSize 4 -CheckOnly
 ~~~
 
-The launcher ignores inherited `OMNIMIND_QUERY_CACHE_MB`, `OMNIMIND_QUERY_CACHE_TTL`
-and `OMNIMIND_E5_RESIDENT_LAYERS`. Pass the options above on each launch.
+Pass query cache, batching and E5 memory options on each launch. The launcher ignores their inherited settings.
 Repeated text searches can reuse an in-memory query vector for the same user,
 permissions and collection. Each search checks access and reads the current library.
-Changing these options preserves the index. Preflight reports the settings and
-skips GPU memory checks.
+Optional [query batching](query-cache.md) collects short questions under the same grant and collection.
+Compare latency and rankings before enabling it. A single miss can wait longer and close matches can change order.
+With [E5 streaming](e5.md), use either a fixed resident layer count or a decoder weight budget.
+The model chooses the layer count on first load. Other weights and inference need additional GPU memory.
+Preflight reports the settings and skips GPU memory checks. These options preserve the index.
 
 ## 已入库向量缓存 · Indexed vector cache
 
 精确检索可复用已入库的向量块。`-VectorCacheMB` 控制内存预算，默认 64 MiB。
 `-VectorSpillMB` 控制临时磁盘预算，默认 0。两项分别接受 0–65536 的整数，
 设为 0 关闭对应缓存。启用磁盘缓存前，请确认资料库所在磁盘有足够空间。
+临时文件含向量和序号，保存在资料库目录，请使用受保护的本地磁盘。
+关闭资料库且最后一个读写请求结束后，系统自动释放这些文件。
 
 ~~~powershell
 .\scripts\start-local.ps1 -VectorCacheMB 64 -VectorSpillMB 256 -CheckOnly
@@ -74,10 +84,32 @@ skips GPU memory checks.
 这两项独立于上面的查询向量缓存。参阅[向量块缓存](vector-cache.md)和[负载评测](scale.md)。
 
 Exact search can reuse [indexed vector blocks](vector-cache.md). The example sets a 64 MiB
-memory budget and allows up to 256 MiB of temporary disk storage. Check free space on the
-library volume first. The launcher ignores inherited values for both settings. Check the
+memory budget and allows up to 256 MiB of temporary disk storage. Temporary files contain vectors
+and sequence IDs under the library directory. Use private local storage with enough free space.
+Closing the library releases these files once active readers and writers finish.
+The launcher ignores inherited values for both settings. Check the
 `Indexed vectors` line, then remove `-CheckOnly` to start with the same budgets.
 Use the [load benchmark](scale.md) to compare configurations.
+
+## 请求限额与审计 · Request limits and audit
+
+~~~powershell
+.\scripts\start-local.ps1 -RequestsPerMinute 120 -MaxInflight 4 -MaxUploadMB 64 -Audit -CheckOnly
+~~~
+
+去掉 `-CheckOnly` 后，上例为每个授权范围设置每分钟 120 次请求、最多 4 个同时处理的请求，
+单个上传文件上限为 64 MiB。未配置授权文件时，本机客户端共享额度。请求频率或并发数超限返回
+HTTP 429 和建议等待秒数，文件过大返回 HTTP 413。可通过 `GET /api/usage` 查看[当前授权的用量](usage.md)。
+
+请求频率、并发限制和审计默认关闭，启动器忽略对应的继承值。启用 `-Audit` 后，服务将脱敏的
+请求事件写入标准错误输出。请限制日志访问权限。省略 `-MaxUploadMB` 时保留原有
+`OMNIMIND_MAX_UPLOAD_MB` 设置，未设置则每个文件上限为 512 MiB。
+
+Remove `-CheckOnly` to apply these [per-grant limits](usage.md). Requests in local mode share one
+allowance. Rate and concurrency limits return HTTP 429 with `Retry-After`. Oversized uploads return HTTP 413.
+Use `GET /api/usage` to inspect the current grant. The launcher ignores inherited request rate,
+concurrency and audit settings. The upload cap follows `-MaxUploadMB`, then `OMNIMIND_MAX_UPLOAD_MB`,
+then the 512 MiB default. Keep audit output private.
 
 ## 可选 RGB 图片输入 · Optional RGB image input
 
@@ -353,8 +385,11 @@ Paths with spaces are supported. For example:
 | `-E5Path` | Local [E5-Omni-7B](e5.md) snapshot. Requires a BF16-capable CUDA device. |
 | `-E5Stream` | Load E5 decoder layers as needed to reduce GPU memory use. Disabled by default. |
 | `-E5ResidentLayers` | Keep the first 0–28 E5 decoder layers on the GPU. Defaults to 0. Positive values require `-E5Stream` and use more GPU memory to reduce repeated weight reads. |
+| `-E5DecoderMB` | Decoder weight budget, 0–65536 MiB. Defaults to 0. Positive values require `-E5Stream` and zero fixed resident layers. |
 | `-QueryCacheMB` | Per-library query vector budget, 0–256 MiB plus bookkeeping. Defaults to 4 for local Gemma and E5 profiles, including combinations, and 0 for the lightweight profile. |
 | `-QueryCacheTTL` | Query vector lifetime in seconds, 0–86400. Defaults to 300. Setting either query cache option to 0 disables reuse. |
+| `-QueryBatchMS` | Collect short text questions for 1–8 ms. Defaults to 0 (off). Requires a local neural profile and an enabled query cache. |
+| `-QueryBatchSize` | Maximum distinct questions per group, 2–8. Defaults to 4. |
 | `-VectorCacheMB` | Memory budget for indexed vector blocks, 0–65536 MiB. Defaults to 64. |
 | `-VectorSpillMB` | Temporary disk budget for indexed vector blocks, 0–65536 MiB. Defaults to 0 (off). |
 | `-RgbImages` | Use RGB input for image files with Gemma or E5. Defaults to JPEG. Reimport existing images to apply the change. |
@@ -370,6 +405,10 @@ Paths with spaces are supported. For example:
 | `-OcrFrames` | Enable OCR and also inspect additional sampled video frames. This costs more time. |
 | `-DataDirectory` | Explicit catalog and object-store location. Defaults to separate `.omnimind-local` and `.omnimind-gemma-signal` directories under the checkout. |
 | `-Port` | Local TCP port, default 8765. The listener is fixed to 127.0.0.1. |
+| `-RequestsPerMinute` | Request starts per grant in a rolling minute, 0–60000. Defaults to 0 (off). |
+| `-MaxInflight` | Simultaneous requests per grant, 0–4096. Defaults to 0 (off). |
+| `-MaxUploadMB` | Positive integer in MiB per uploaded file. Overrides the inherited upload limit for this launch. |
+| `-Audit` | Emit redacted JSON request events to standard error. Disabled by default. |
 | `-CheckOnly` | Check dependencies, model fingerprints, selected CUDA device and existing index compatibility. No web server, inference or index creation. |
 | `-OpenBrowser` | Open the workspace in your default browser after the web app responds. Otherwise follow the URL in the terminal. |
 
@@ -408,9 +447,10 @@ the stored JPEG preview through image search.
 MCP 的 `kind=auto` 复用原向量，`kind=image` 则使用已保存的 JPEG 预览。
 在工作台设置中可以查看当前输入方式和有权限的所有集合中两种输入方式的图片文件数。
 
-The launcher preserves `OMNIMIND_ACCESS_FILE`, `OMNIMIND_TENANT` and
-`OMNIMIND_MAX_UPLOAD_MB` if configured. It uses `OMNIMIND_TOKEN` only for
+The launcher preserves `OMNIMIND_ACCESS_FILE` and `OMNIMIND_TENANT` if configured.
+It keeps `OMNIMIND_MAX_UPLOAD_MB` unless you specify `-MaxUploadMB`. It uses `OMNIMIND_TOKEN` only for
 page and sound coverage checks and indexing and removes it from the child environment.
+`-FactReader` also keeps the local answer endpoint, model and optional API key.
 Other inherited `OMNIMIND_*` settings,
 including external API endpoints and LampOS integrations, are cleared in the
 child. For a custom deployment, use `omnimind serve` with explicit settings

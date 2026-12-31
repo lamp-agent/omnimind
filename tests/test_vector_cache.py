@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -192,19 +193,74 @@ def test_never_reuse_across_tenants_revisions_or_catalogs(tmp_path, monkeypatch)
 def test_reduced_merge_matches_reference_with_ties_and_holes(k, signed):
     rng = np.random.default_rng(1701)
     queries = np.eye(2, 4, dtype=np.float32)
-    expected = []
+    all_ids, all_scores = [], []
     top = _TopK(k)
     for i in range(71):
         n = 1024 if i < 70 else 17
         ids = (np.arange(n, dtype=np.int64) + 1024 * i) * 3 + 7
         vectors = rng.integers(-5, 6, (n, 4)).astype(np.float32) / 5
         scores = np.einsum("ij,kj->ik", vectors, queries, optimize=False).max(axis=1)
-        best = np.argpartition(-scores, k - 1)[:k] if n > k else range(n)
-        expected.extend(
-            (int(ids[r]), float(scores[r])) for r in best if signed or scores[r] > 0.00001
-        )
+        all_ids.append(ids)
+        all_scores.append(scores)
         top.add(*_best_rows((ids, vectors), queries, k, signed=signed))
-    assert list(top.finish().items()) == sorted(expected, key=lambda x: (-x[1], x[0]))[:k]
+    # A full reference sort must not discard the same tied rows as the block selector.
+    ids, scores = np.concatenate(all_ids), np.concatenate(all_scores)
+    order = np.lexsort((ids, -scores))[:k]
+    expected = [(int(ids[r]), float(scores[r])) for r in order if signed or scores[r] > 0.00001]
+    assert list(top.finish().items()) == expected
+
+
+def test_cutoff_ties_use_sequence_even_when_input_is_permuted():
+    ids = np.arange(1, 24, 2, dtype="<i8")
+    vectors = np.full((len(ids), 1), 0.5, dtype="<f4")
+    vectors[-1] = 1
+    for order in (slice(None), slice(None, None, -1)):
+        top = _TopK(3)
+        top.add(*_best_rows((ids[order], vectors[order]), np.ones((1, 1), dtype="<f4"), 3))
+        assert list(top.finish().items()) == [(23, 1.0), (1, 0.5), (3, 0.5)]
+
+
+@pytest.mark.parametrize("ram,spill", [(0, 0), (1, 0), (0, 1), (1, 1), (3, 0)])
+@pytest.mark.parametrize("signed", [False, True])
+def test_exact_ties_and_adjacent_scores_across_cache_boundaries(
+    tmp_path, monkeypatch, ram, spill, signed
+):
+    monkeypatch.setenv("OMNIMIND_ANN", "exact")
+    monkeypatch.setenv("OMNIMIND_VECTOR_SPILL_MB", str(spill))
+    ids = np.arange(2065, dtype="<i8") * 3 + 7
+    cutoff = np.float32(-0.5 if signed else 0.5)
+    scores = np.full(len(ids), cutoff, dtype="<f4")
+    # A lower ID cannot beat a higher score, even one float32 step away.
+    scores[:1008] = np.nextafter(cutoff, np.float32(-1))
+    scores[[1028, -1]] = np.nextafter(cutoff, np.float32(1))
+    vectors = np.column_stack((scores, np.sqrt(1 - scores * scores)))
+    query = np.array([[1, 0]], dtype="<f4")
+    expected = sorted(zip(ids.tolist(), scores.tolist(), strict=True), key=lambda x: (-x[1], x[0]))
+    with (
+        closing(sqlite3.connect(":memory:")) as db,
+        closing(Retriever(SimpleNamespace(root=tmp_path, encoder=object()))) as retriever,
+    ):
+        db.executescript("""
+            CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT);
+            INSERT INTO settings VALUES('epoch','1'),('catalog_id','test');
+            CREATE TABLE documents(id INTEGER PRIMARY KEY);
+            INSERT INTO documents VALUES(1);
+            CREATE TABLE chunks(seq INTEGER PRIMARY KEY, doc INTEGER);
+            CREATE TABLE vectors(seq INTEGER PRIMARY KEY, vec BLOB);
+        """)
+        db.executemany(
+            "INSERT INTO vectors VALUES(?,?)",
+            ((int(i), row.tobytes()) for i, row in zip(ids, vectors, strict=True)),
+        )
+        db.execute("INSERT INTO chunks SELECT seq,1 FROM vectors")
+        block_bytes = 1024 * (8 + 4 * vectors.shape[1])
+        retriever._budget = ram * block_bytes
+        retriever._cache.disk_limit = spill * block_bytes
+        for _ in range(2):
+            hits = retriever._dense(db, "d.id=?", [1], query, 60, signed=signed)
+            assert list(hits.items()) == expected[:60]
+        assert bool(retriever._size) == bool(ram)
+        assert bool(retriever._cache.disk_bytes) == bool(spill)
 
 
 @pytest.mark.parametrize("value", ["-1", "1.1", "65537", "foo", "９"])

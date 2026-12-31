@@ -33,13 +33,25 @@ def _best_rows(block, queries, k, measure=None, *, signed=False):
         if not np.isfinite(scores).all():
             raise RuntimeError("Nonfinite dense cosine similarity")
         np.clip(scores, -1.0, 1.0, out=scores)
+    ids = np.asarray(ids)
+    floor = 0.00001
     if len(scores) > k:
-        best = np.argpartition(-scores, k - 1)[:k]
-        ids, scores = np.asarray(ids)[best], scores[best]
+        # Inspect both sides of the cutoff. A score-only partition may discard
+        # smaller sequence IDs that a later merge can no longer recover.
+        split = np.argpartition(-scores, (k - 1, k))
+        best = split[:k]
+        cutoff = scores[split[k - 1]]
+        if cutoff == scores[split[k]] and (signed or cutoff > floor):
+            higher = best[scores[best] > cutoff]
+            tied = np.flatnonzero(scores == cutoff)
+            slots = k - len(higher)
+            smallest = np.argpartition(ids[tied], slots - 1)[:slots]
+            best = np.concatenate((higher, tied[smallest]))
+        ids, scores = ids[best], scores[best]
     if not signed:
-        keep = scores > 0.00001
-        ids, scores = np.asarray(ids)[keep], scores[keep]
-    return np.asarray(ids), scores
+        keep = scores > floor
+        ids, scores = ids[keep], scores[keep]
+    return ids, scores
 
 
 def _score_block(block, queries, k, measure=None, *, signed=False):
@@ -48,7 +60,7 @@ def _score_block(block, queries, k, measure=None, *, signed=False):
 
 
 class _TopK:
-    """Keep only the best k rows across groups without changing intra-block ties."""
+    """Merge blocks by descending unrounded score, then ascending sequence ID."""
 
     def __init__(self, k):
         self.limit = k

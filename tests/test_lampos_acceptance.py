@@ -65,6 +65,8 @@ def test_runner_scopes_process_and_rejects_missing_success(
         reply = (
             "other output\n"
             "    omnimind_live_agent_test.go:71: OMNI_CHECK result synthetic-only\n"
+            "    omnimind_live_agent_test.go:72: OMNI_CHECK model step=1 prompt_tokens=21 "
+            "generated_tokens=9 selected=[omnimind_search]\n"
             f"--- PASS: {result} (0.01s)\n"
         )
         return subprocess.CompletedProcess(cmd, code, stdout=reply.encode())
@@ -72,7 +74,7 @@ def test_runner_scopes_process_and_rejects_missing_success(
     monkeypatch.setattr(accept.subprocess, "run", execute)
     assert accept.run(args) == expected
     out = capsys.readouterr().out
-    assert "result [redacted]" in out
+    assert "selected=[omnimind_search]" in out and "result synthetic-only" not in out
     assert "other output" not in out and "synthetic-only" not in out
     args.port = 0
     with pytest.raises(SystemExit):
@@ -188,7 +190,9 @@ def _measurements():
 
 
 @pytest.mark.parametrize("bad", ["none", "citation", "missing", "raw", "unknown"])
-def test_support_report_is_complete_and_aggregate_only(tmp_path, monkeypatch, capsys, bad):
+def test_support_report_separates_incomplete_results_from_scores(
+    tmp_path, monkeypatch, capsys, bad
+):
     binary = tmp_path / "gateway.test.exe"
     binary.touch()
     report = tmp_path / "results" / "report.json"
@@ -214,15 +218,155 @@ def test_support_report_is_complete_and_aggregate_only(tmp_path, monkeypatch, ca
     monkeypatch.setattr(accept.subprocess, "run", execute)
     assert accept.run(args) == int(bad != "none")
     assert "sensitive-raw" not in capsys.readouterr().out
-    if bad not in ("none", "citation"):
-        assert not report.exists()
-        return
     raw = report.read_text(encoding="utf8")
     result = json.loads(raw)
-    assert "private-alias" not in raw
+    assert "private-alias" not in raw and "sensitive-raw" not in raw
+    assert result["planned_tickets"] == 5
+    if bad not in ("none", "citation"):
+        assert result["status"] == "incomplete" and "fully_correct" not in result
+        assert result["scored_tickets"] == (4 if bad == "missing" else 0)
+        assert result["failure"] == (
+            "incomplete_results" if bad == "missing" else "invalid_results"
+        )
+        return
+    assert result["status"] == ("passed" if bad == "none" else "failed")
+    assert result["unscored_tickets"] == 0
     assert result["tickets"] == 5 and result["fully_correct"] == 5 - int(bad == "citation")
     assert result["exact_citations"] == 3 - int(bad == "citation")
     assert result["correct_abstentions"] == 2 and result["p50_ms"] == 76.1
     with pytest.raises(SystemExit):
         accept.run(args)
     assert report.read_text(encoding="utf8") == raw
+
+
+@pytest.mark.parametrize(
+    ("phase", "failure"),
+    [
+        ("model_timeout", "model_timeout"),
+        ("model_http_error", "model_http_error"),
+        ("model_error", "model_error"),
+        ("unavailable_tool", "unavailable_tool"),
+        ("scope_marker", "scope_marker"),
+        ("invalid_transcript", "invalid_transcript"),
+        ("verify", "incomplete_results"),
+        ("model", "runner_timeout"),
+        ("gateway", "suite_timeout"),
+    ],
+)
+def test_interrupted_run_keeps_only_scored_prefix(tmp_path, monkeypatch, capsys, phase, failure):
+    binary = tmp_path / "gateway.test.exe"
+    binary.touch()
+    report = tmp_path / "interrupted.json"
+    args = argparse.Namespace(
+        binary=binary, port=18080, model="sensitive-model", suite="support", report=report
+    )
+    prefix = list(_measurements())[:2]
+    prefix[0].update(decision=False, passed=False)
+    monkeypatch.setenv(accept.KEY, "sensitive-token")
+
+    def execute(cmd, **kw):
+        assert kw["timeout"] == 795 and "-test.timeout=780s" in cmd
+        lines = [f"{accept.OVERLAY}:55: OMNI_REPORT {json.dumps(row)}" for row in prefix]
+        lines += [
+            f"{accept.OVERLAY}:10: OMNI_CHECK support decision, citation, or workflow differed",
+            f"{accept.OVERLAY}:12: OMNI_STAGE 3 {phase} 2 45001000",
+            f"{accept.OVERLAY}:12: OMNI_STAGE 3 sensitive-raw 2 45001000",
+            f"{accept.OVERLAY}:13: OMNI_CHECK model step=7 transport error type=sensitive-token",
+            f"{accept.OVERLAY}:14: OMNI_CHECK model step=7 prompt_tokens=1 "
+            "generated_tokens=1 selected=[sensitive-tool]",
+            "other.go:123: unexpected run status failed: sensitive-error",
+        ]
+        if failure == "runner_timeout":
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"], output="\n".join(lines).encode())
+        if failure == "suite_timeout":
+            lines.append(f"{accept.OVERLAY}:21: OMNI_CHECK suite timeout")
+        lines.append("--- FAIL: TestOmniMindSupportAgent (51.30s)")
+        return subprocess.CompletedProcess(cmd, 1, stdout="\n".join(lines).encode())
+
+    monkeypatch.setattr(accept.subprocess, "run", execute)
+    assert accept.run(args) == 1
+    raw = report.read_text(encoding="utf8")
+    output = capsys.readouterr().out
+    assert "sensitive-" not in output + raw and "fully correct" not in output
+    result = json.loads(raw)
+    assert result["status"] == "incomplete" and result["failure"] == failure
+    assert result["scored_tickets"] == 2 and result["unscored_tickets"] == 3
+    assert result["results"] == prefix
+    assert result["pending"] == {
+        "name": "conflict",
+        "phase": phase,
+        "step": 2,
+        "elapsed_us": 45001000,
+    }
+    assert {"fully_correct", "p50_ms", "max_ms", "both_actors_verified"}.isdisjoint(result)
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "terminal", "wrong", "expected"),
+    [
+        (1, "FAIL", False, "incomplete"),
+        (1, "PASS", False, "incomplete"),
+        (0, "OTHER", False, "incomplete"),
+        (1, "FAIL", True, "failed"),
+    ],
+)
+def test_full_measurements_still_require_gateway_result(
+    tmp_path, monkeypatch, capsys, exit_code, terminal, wrong, expected
+):
+    binary = tmp_path / "gateway.test.exe"
+    binary.touch()
+    report = tmp_path / "complete.json"
+    args = argparse.Namespace(
+        binary=binary, port=18080, model="fixture", suite="support", report=report
+    )
+
+    def execute(cmd, **kw):
+        rows = list(_measurements())
+        if wrong:
+            rows[-1].update(decision=False, passed=False)
+        lines = [f"{accept.OVERLAY}:55: OMNI_REPORT {json.dumps(row)}" for row in rows]
+        if wrong:
+            lines.append(
+                f"{accept.OVERLAY}:55: OMNI_CHECK support decision, citation, or workflow differed"
+            )
+        lines.append(f"--- {terminal}: TestOmniMindSupportAgent (5.00s)")
+        return subprocess.CompletedProcess(cmd, exit_code, stdout="\n".join(lines).encode())
+
+    monkeypatch.setattr(accept.subprocess, "run", execute)
+    assert accept.run(args) == 1
+    assert "fully correct 5/5" not in capsys.readouterr().out
+    result = json.loads(report.read_bytes())
+    assert result["status"] == expected and result["scored_tickets"] == 5
+    if wrong:
+        assert result["fully_correct"] == 4 and result["both_actors_verified"] is False
+    else:
+        assert result["failure"] == "gateway_failed" and result["pending"] is None
+        assert "fully_correct" not in result
+
+
+@pytest.mark.parametrize(
+    ("reason", "reported"),
+    [
+        (support.ScopeMarker("sensitive"), "scope_marker"),
+        (ValueError("sensitive"), "invalid_transcript"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_fixture_reports_only_fixed_failure_codes(monkeypatch, capsys, reason, reported):
+    import io
+    from types import SimpleNamespace
+
+    from integrations.lampos.acceptance import fixture
+
+    class Invalid:
+        def inputs(self):
+            return {}
+
+        def score(self, _transcript):
+            raise reason
+
+    monkeypatch.setattr(fixture.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"{}\n")))
+    await fixture.verify([Invalid()])
+    out = capsys.readouterr().out
+    assert "sensitive" not in out
+    assert json.loads(out.splitlines()[-1]) == {"error": reported}

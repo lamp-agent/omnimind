@@ -1,5 +1,6 @@
 """Exercise the E5 launch profile without a GPU, real weights or a listening service."""
 
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -12,6 +13,8 @@ from unittest.mock import patch
 import pytest
 
 from omnimind import clap, e5, gemma
+from omnimind.embeddings import Encoder
+from omnimind.query_cache import QueryCache
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "start-local.ps1"
@@ -114,7 +117,7 @@ def child(home, path, *options, check=True, extras=False, second=None):
     return status.value.code, settings
 
 
-def test_e5_budget_and_query_groups(snapshot, tmp_path, capsys):
+def test_e5_budget_and_query_groups(snapshot, tmp_path, capsys, monkeypatch):
     code, settings = child(
         tmp_path / "no data",
         snapshot,
@@ -130,6 +133,15 @@ def test_e5_budget_and_query_groups(snapshot, tmp_path, capsys):
     )
     text = capsys.readouterr().out
     assert "E5 decoder budget: 8192 MiB" in text and "up to 3 in 6 ms" in text
+    # Check that the exact child settings configure the actual encoder and query scheduler.
+    digest = hashlib.sha256(b"placeholder").hexdigest()
+    monkeypatch.setattr(e5, "_FILES", dict.fromkeys(e5._FILES, digest))
+    with patch.dict(os.environ, settings):
+        model = Encoder()
+        assert model._backend.decoder_mb == 8192 and model._backend.resident_layers == 0
+        assert model._backend.streaming and model._backend._model is None
+        batch = QueryCache(model)._batch
+        assert batch.seconds == 0.006 and batch.size == 3
     assert not (tmp_path / "no data").exists()
 
 
@@ -146,6 +158,9 @@ def test_e5_preflight_isolates_the_profile_and_optional_experts(snapshot, tmp_pa
     assert settings["OMNIMIND_E5_DEVICE"] == "cuda:2"
     assert settings["OMNIMIND_E5_STREAM"] == "1"
     assert settings["OMNIMIND_E5_RESIDENT_LAYERS"] == "0"
+    assert settings["OMNIMIND_E5_DECODER_MB"] == "0"
+    assert settings["OMNIMIND_QUERY_BATCH_MS"] == "0"
+    assert settings["OMNIMIND_QUERY_BATCH_SIZE"] == "4"
     assert settings["OMNIMIND_QUERY_CACHE_MB"] == "4"
     assert settings["OMNIMIND_QUERY_CACHE_TTL"] == "300"
     assert settings["OMNIMIND_IMAGE_INPUT"] == "rgb"
@@ -175,6 +190,7 @@ def test_e5_and_stream_are_opt_in(snapshot, tmp_path):
     assert settings["OMNIMIND_QUERY_CACHE_TTL"] == "300"
     assert not any(k.startswith("OMNIMIND_E5_") for k in settings)
     assert "-E5Stream" in child(home, None, "--e5-stream")[0]
+    assert "-QueryBatchMS" in child(home, None, "--query-cache-mb=4", "--query-batch-ms=1")[0]
     assert not home.exists()
 
 
@@ -195,10 +211,13 @@ def test_either_zero_disables_the_query_cache(snapshot, tmp_path, capsys, option
     [
         (("--e5-resident-layers=1",), "-E5Stream"),
         (("--e5-decoder-mb=1",), "-E5Stream"),
+        (("--e5-stream", "--e5-decoder-mb=65537"), "-E5DecoderMB"),
         (("--e5-stream", "--e5-decoder-mb=1024", "--e5-resident-layers=2"), "-E5DecoderMB"),
         (("--query-batch-ms=9",), "-QueryBatchMS"),
         (("--query-batch-size=1",), "-QueryBatchSize"),
+        (("--query-batch-size=9",), "-QueryBatchSize"),
         (("--query-batch-ms=3", "--query-cache-mb=0"), "-QueryBatchMS"),
+        (("--query-batch-ms=3", "--query-cache-ttl=0"), "-QueryBatchMS"),
         (("--e5-stream", "--e5-resident-layers=29"), "-E5ResidentLayers"),
         (("--query-cache-mb=257",), "-QueryCacheMB"),
         (("--query-cache-ttl=86401",), "-QueryCacheTTL"),
@@ -393,15 +412,32 @@ def test_powershell_dual_requires_explicit_selection_and_both_snapshots(
 ):
     both = ("-E5Path", str(snapshot), "-GemmaPath", str(gemma_snapshot))
     dual = ("-Encoder", "e5+gemma")
-    result = powershell(*dual, *both, "-Device", "cuda:1", "-E5Stream", "-RgbImages")
+    result = powershell(
+        *dual,
+        *both,
+        "-Device",
+        "cuda:1",
+        "-E5Stream",
+        "-E5DecoderMB",
+        "65536",
+        "-QueryBatchMS",
+        "8",
+        "-QueryBatchSize",
+        "8",
+        "-RgbImages",
+    )
     assert result.returncode == 0, result.stderr
     assert b".omnimind-e5-gemma" in result.stdout and b"Image input: rgb" in result.stdout
     assert b"E5-Omni | device=cuda:1 | streaming=on" in result.stdout
+    assert b"E5 decoder budget: 65536 MiB" in result.stdout
+    assert b"Text query grouping: up to 8 in 8 ms" in result.stdout
     assert b"Text query cache: on | 4 MiB | TTL 300 s" in result.stdout
     assert b"EmbeddingGemma 2 | device=cuda:1 | dtype=bfloat16 | batch=4" in result.stdout
     default = powershell(*dual, *both)
     assert default.returncode == 0, default.stderr
     assert b"E5-Omni | device=cuda | streaming=off" in default.stdout
+    assert b"E5 decoder budget:" not in default.stdout
+    assert b"Text query grouping:" not in default.stdout
     assert b"EmbeddingGemma 2 | device=cuda |" in default.stdout
     for args in (
         both,

@@ -1,0 +1,18 @@
+{
+  "checks": [
+    "nonroot",
+    "docker_health",
+    "grants",
+    "unembedded_cjk_table",
+    "citation",
+    "tenant_isolation",
+    "restart",
+    "online_backup",
+    "restore"
+  ],
+  "docker": "28.3.2",
+  "image": "sha256:a13f2d9c08e3be03aa07def0d61885bbcc2b33cbdae0aa9e9017a3fcaf820c35",
+  "omnimind": "0.19.0",
+  "passed": true,
+  "protocol": "omnimind-container-v1"
+}

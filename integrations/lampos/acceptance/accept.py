@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -86,18 +87,79 @@ def _protocol_id() -> str:
     return normalized.hexdigest()
 
 
-def _report(rows, protocol, model, binary: Path):
-    """Keep only a fixed set of counters and verdicts, including failed answers."""
-    if __name__ == "__main__":
-        sys.path.insert(0, str(HERE))
-        import support
-    else:
-        from . import support
+# Do not relay general Go test output, even lines carrying a diagnostic prefix.
+_SOURCE = rf"\s*{re.escape(OVERLAY)}:\d+: "
+_CHECK = re.compile(_SOURCE + r"OMNI_CHECK (.+)")
+_ROW = re.compile(_SOURCE + r"OMNI_REPORT (.+)")
+_STAGE = re.compile(_SOURCE + r"OMNI_STAGE ([1-5]) ([a-z_]+) ([0-5]) ([0-9]{1,9})")
+_PHASES = {"submit", "prepare", "model", "gateway", "verify"}
+_FAILURES = {
+    "model_timeout",
+    "model_http_error",
+    "model_error",
+    "unavailable_tool",
+    "scope_marker",
+    "input_rejected",
+    "invalid_transcript",
+}
+_TOOL = r"omnimind_(?:lookup|review|search|evidence)"
+_COUNTERS = re.compile(
+    r"model step=(?:[1-9]|1[0-9]|2[0-5]) prompt_tokens=[0-9]{1,19} generated_tokens=[0-9]{1,19} "
+    rf"selected=\[(?:{_TOOL}(?: {_TOOL}){{0,3}})?\]"
+    r"|Agent API valid manual results=[0-4]/[0-4] search=[0-4] verified_reads=[0-4] "
+    r"final_sku=(?:true|false) exact_citation=(?:true|false)"
+)
 
-    from omnimind import __version__
 
-    with binary.open("rb") as stream:
-        binary_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+@dataclass
+class _Run:
+    passed: bool = False
+    scoring_failure: bool = False
+    failure: str | None = None
+    progress: tuple[int, str, int, int] | None = None
+    records: list[str] = field(default_factory=list)
+
+
+def _read_run(data: bytes, test: str, code: int | None, token: str) -> _Run:
+    """Allow only the overlay's known counters, stages and validated verdict rows."""
+    run = _Run()
+    passed = failed = wrong = False
+    for line in data.decode("utf8", errors="replace").splitlines():
+        if match := _CHECK.fullmatch(line):
+            message = match[1]
+            if _COUNTERS.fullmatch(message):
+                print(message.replace(token, "[redacted]") if token else message)
+            elif message == "support decision, citation, or workflow differed":
+                wrong = True
+            elif message == "suite timeout":
+                run.failure = "suite_timeout"
+            elif message == "the temporary knowledge service exited unsuccessfully":
+                run.failure = run.failure or "fixture_failed"
+        elif match := _STAGE.fullmatch(line):
+            if match[2] in _PHASES | _FAILURES:
+                run.progress = int(match[1]), match[2], int(match[3]), int(match[4])
+        elif match := _ROW.fullmatch(line):
+            run.records.append(match[1])
+        elif line.startswith(f"--- PASS: {test} ("):
+            passed = True
+        elif line.startswith(f"--- FAIL: {test} ("):
+            failed = True
+        elif line.startswith("panic: test timed out after "):
+            run.failure = "suite_timeout"
+    if code is None:
+        run.failure = "runner_timeout"
+    if run.progress and run.progress[1] in _FAILURES and run.progress[0] > len(run.records):
+        run.failure = run.failure or run.progress[1]
+    run.passed = code == 0 and passed and not failed and not run.failure
+    run.scoring_failure = code == 1 and failed and not passed and wrong and not run.failure
+    return run
+
+
+def _validated_rows(records, cases):
+    """Accept only a contiguous prefix of the fixed suite, with no extra fields."""
+    rows = [json.loads(raw) for raw in records]
+    if len(rows) > len(cases):
+        raise ValueError("Too many support results")
     count = {
         "calls",
         "valid_lookups",
@@ -108,39 +170,83 @@ def _report(rows, protocol, model, binary: Path):
         "generated_tokens",
     }
     flags = {"decision", "citations", "workflow", "passed"}
-    if len(rows) != len(support.CASES) or protocol != _protocol_id():
-        raise ValueError("Incomplete or changed support protocol")
-    for name, row in zip(support.CASES, rows, strict=True):
+    for name, row in zip(list(cases)[: len(rows)], rows, strict=True):
         if (
             not isinstance(row, dict)
             or set(row) != count | flags | {"name"}
             or row["name"] != name
             or not all(type(row[k]) is bool for k in flags)
-            or not all(type(row[k]) is int and row[k] >= 0 for k in count)
+            or not all(type(row[k]) is int and 0 <= row[k] < 2**63 for k in count)
             or not 1 <= row["steps"] <= 5
             or not row["valid_lookups"] + row["valid_reviews"] <= row["calls"] <= 4
             or row["workflow"]
             != bool(
                 row["valid_lookups"]
                 and (
-                    row["valid_reviews"]
-                    if support.CASES[name][3]
-                    else row["calls"] == row["valid_lookups"]
+                    row["valid_reviews"] if cases[name][3] else row["calls"] == row["valid_lookups"]
                 )
             )
             or row["passed"] != (row["decision"] and row["citations"] and row["workflow"])
         ):
             raise ValueError("Invalid support measurements")
-    need_id = [r for r in rows if support.CASES[r["name"]][2] in ("consistent", "conflict")]
-    abstain = [r for r in rows if r not in need_id]
-    elapsed = sorted(r["elapsed_us"] for r in rows)
-    return {
+    return rows
+
+
+def _report(run: _Run, protocol: str, model: str, binary: Path):
+    """Never issue suite metrics for an interrupted or unverified run."""
+    if __name__ == "__main__":
+        sys.path.insert(0, str(HERE))
+        import support
+    else:
+        from . import support
+
+    from omnimind import __version__
+
+    with binary.open("rb") as stream:
+        binary_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+    names = list(support.CASES)
+    failure = run.failure
+    try:
+        rows = _validated_rows(run.records, support.CASES)
+    except (ValueError, RecursionError):
+        rows, failure = [], "invalid_results"
+    if protocol != _protocol_id():
+        rows, failure = [], "protocol_changed"
+    correct = sum(r["passed"] for r in rows)
+    if len(rows) != len(names):
+        failure = failure or "incomplete_results"
+    elif not run.passed and not (run.scoring_failure and correct < len(names)):
+        failure = failure or "gateway_failed"
+    metadata = {
         "protocol": "omnimind-lampos-support-v1",
         "synthetic": True,
         "protocol_sha256": protocol,
         "omnimind": __version__,
         "gateway_binary_sha256": binary_sha,
         "model_alias_sha256": hashlib.sha256(model.encode("utf8")).hexdigest(),
+        "planned_tickets": len(names),
+        "scored_tickets": len(rows),
+        "unscored_tickets": len(names) - len(rows),
+        "results": rows,
+    }
+    if failure:
+        pending = None
+        if run.progress and failure not in {"invalid_results", "protocol_changed"}:
+            ordinal, phase, step, elapsed = run.progress
+            if ordinal == len(rows) + 1 and ordinal <= len(names):
+                pending = {
+                    "name": names[ordinal - 1],
+                    "phase": phase,
+                    "step": step,
+                    "elapsed_us": elapsed,
+                }
+        return {**metadata, "status": "incomplete", "failure": failure, "pending": pending}
+    need_id = [r for r in rows if support.CASES[r["name"]][2] in ("consistent", "conflict")]
+    abstain = [r for r in rows if r not in need_id]
+    elapsed = sorted(r["elapsed_us"] for r in rows)
+    return {
+        **metadata,
+        "status": "passed" if correct == len(names) else "failed",
         "tickets": len(rows),
         "decisions_correct": sum(r["decision"] for r in rows),
         "cases_requiring_citations": len(need_id),
@@ -148,13 +254,12 @@ def _report(rows, protocol, model, binary: Path):
         "cases_requiring_abstention": len(abstain),
         "correct_abstentions": sum(r["decision"] and r["citations"] for r in abstain),
         "workflows_verified": sum(r["workflow"] for r in rows),
-        "fully_correct": sum(r["passed"] for r in rows),
+        "fully_correct": correct,
         "both_actors_verified": all(
             r["passed"] for r in rows if r["name"] in {"current", "other_actor"}
         ),
         "p50_ms": elapsed[len(elapsed) // 2] / 1000,
         "max_ms": elapsed[-1] / 1000,
-        "results": rows,
     }
 
 
@@ -209,43 +314,28 @@ def run(args: argparse.Namespace) -> int:
             OMNI_ACCEPTANCE_MODEL=args.model,
             OMNI_ACCEPTANCE_PORT=str(args.port),
         )
-        result = subprocess.run(
-            [
-                str(binary),
-                f"-test.run=^{test}$",
-                "-test.v",
-                "-test.count=1",
-                f"-test.timeout={seconds}s",
-            ],
-            cwd=folder,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=seconds + 15,
-            check=False,
-        )
-    # Only relay explicitly marked diagnostics. Raw gateway logs and arbitrary
-    # provider output are never printed, including when the test fails.
-    lines = result.stdout.decode("utf8", errors="replace").splitlines()
-    marker = re.compile(rf"\s*{re.escape(OVERLAY)}:\d+: OMNI_CHECK (.+)")
-    row = re.compile(rf"\s*{re.escape(OVERLAY)}:\d+: OMNI_REPORT (.+)")
-    records = []
-    passed = False
-    for line in lines:
-        if match := marker.fullmatch(line):
-            message = match[1]
-            print(message.replace(token, "[redacted]") if token else message)
-        if multiple and (match := row.fullmatch(line)):
-            records.append(match[1])
-        if line.startswith(f"--- PASS: {test} ("):
-            passed = True
-    if multiple:
         try:
-            summary = _report([json.loads(raw) for raw in records], protocol, args.model, binary)
-        except ValueError:
-            print("Incomplete support results. Verify the gateway build and local model.")
-            return 1
+            result = subprocess.run(
+                [
+                    str(binary),
+                    f"-test.run=^{test}$",
+                    "-test.v",
+                    "-test.count=1",
+                    f"-test.timeout={seconds}s",
+                ],
+                cwd=folder,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=seconds + 15,
+                check=False,
+            )
+            execution = _read_run(result.stdout, test, result.returncode, token)
+        except subprocess.TimeoutExpired as err:
+            execution = _read_run(err.stdout or b"", test, None, token)
+    if multiple:
+        summary = _report(execution, protocol, args.model, binary)
         if report:
             report.parent.mkdir(parents=True, exist_ok=True)
             with report.open("x", encoding="utf8") as output:
@@ -257,9 +347,23 @@ def run(args: argparse.Namespace) -> int:
                 f"decision={measurement['decision']} citations={measurement['citations']} "
                 f"elapsed_ms={measurement['elapsed_us'] / 1000:.3f}"
             )
+        if summary["status"] == "incomplete":
+            print(
+                f"Incomplete support results ({summary['failure']}). "
+                f"Scored {summary['scored_tickets']}/{summary['planned_tickets']}."
+            )
+            if pending := summary["pending"]:
+                print(
+                    f"Last checkpoint {pending['name']} phase={pending['phase']} "
+                    f"step={pending['step']} elapsed_ms={pending['elapsed_us'] / 1000:.3f}"
+                )
+            return 1
         print(f"Support cases fully correct {summary['fully_correct']}/{summary['tickets']}")
-        passed &= summary["fully_correct"] == summary["tickets"]
-    if result.returncode or not passed:
+        if summary["status"] != "passed":
+            return 1
+    if not execution.passed:
+        if execution.failure:
+            print(f"Failure category {execution.failure}")
         print("Agent acceptance failed. Check the prerequisites and diagnostics in the guide.")
         return 1
     print(f"PASS {test}")
@@ -284,8 +388,8 @@ def main() -> int:
         return build(args) if args.action == "build" else run(args)
     except subprocess.TimeoutExpired:
         raise SystemExit("Agent acceptance timed out.") from None
-    except OSError as err:
-        raise SystemExit(f"Could not execute {args.action} ({type(err).__name__}).") from None
+    except OSError:
+        raise SystemExit(f"Could not execute {args.action}.") from None
 
 
 if __name__ == "__main__":

@@ -40,6 +40,20 @@ docker stop omnimind-local
 
 The named volume survives shutdown. Restart by repeating the `docker run` command with the same grant directory. To rotate grants, atomically replace the digest file on the host. A write grant also permits deletion of every revision of a source. Use separate read-only grants for agents. See [HTTP authorization](server.md), [MCP integration](mcp.md) and [LampOS deployment](../integrations/lampos/README.md).
 
+## Readiness, access and recovery
+
+`GET /healthz` is the unauthenticated Docker probe. A healthy worker replies with an empty `204`. It opens the existing SQLite catalog in read-only mode, checks its identity, encoder, schema version and chunk table, opens the object directory and parses the configured grant list. A failed check returns an empty `503`. The local host and origin rules still apply. This check uses no client quota. Keep it on the private listener. When it fails, check the volume and file permissions, grant file and encoder configuration before restarting. Starting a service on an empty mount can create an empty library.
+
+Use a read grant and `GET /api/status` to check the expected tenant and visible counts. Use a known query and reopen its citation to check the data and models. Probes alone cannot detect an empty library, expired external credentials, a missing source object or incorrect answers. See [per-client usage and admission settings](usage.md) for latency and rate limits.
+
+To check a locally built image with the development dependencies installed, run this [isolated drill](../benchmarks/container_smoke.py). It launches a trusted image with networking disabled, creates random grants and a disposable named volume and removes its containers and volume afterward. The two service starts use separate directories on that volume. The exercise checks an unembedded Chinese PDF, access boundaries, a restart, an online snapshot and a restored copy. Each read must return the same ID, page and answer span.
+
+~~~sh
+python -m benchmarks.container_smoke omnimind:local --output work/container.json
+~~~
+
+The [0.19 deployment report](../benchmarks/results/docker-0.19.json) records the nine checks and local image ID. The image installs Noto CJK fonts for documents without embedded glyphs. When possible, embed the correct fonts at export. A successful test with the sample table does not cover all PDF font substitutions.
+
 ## HTTPS behind a local reverse proxy
 
 The CLI ignores proxy headers. To publish the workspace via a TLS proxy on the same host, set `OMNIMIND_ACCESS_FILE` first and run the ASGI server directly. The following assumes only your trusted proxy connects to this private loopback listener.
@@ -65,12 +79,19 @@ The command opens the existing database read-only without loading a model. It ch
 
 ## Operational limits
 
-- Run a single process for a library. On large imports, allow time for CPU decoding, inference and the index commit. A file becomes searchable after that commit.
-- Stop all writers before taking a full directory backup, including the SQLite catalog, sidecars and object storage. Restore to a separate directory with the same encoder configuration. Verify representative hits and open their sources before replacing any active directory.
+- Run one HTTP worker per library. For [folder sync](folder-sync.md) use the same library and model settings. A separate watcher loads its own models and caches. A file becomes searchable after its revision commits.
+- Budget RAM for the encoder, SQLite, decoding, active requests and [vector blocks](vector-cache.md). Each worker has its own [query cache](query-cache.md). Temporary vector storage uses disk in the library. See the [scale measurements](scale.md) before selecting cache sizes or enabling an approximate index.
+- For an [online snapshot](recovery.md) run `omnimind backup` from a separate local owner shell with volume access. Reads continue while publication and deletion wait during the copy. Use a destination outside the library and the sync root. To take a manual directory copy instead, stop all writers and include the catalog, sidecars and objects. Restore to a separate location with matching model settings. Preserve the pre-upgrade snapshot and verify representative sources before switching paths.
 - For shared deployments, terminate TLS at a trusted proxy. Align the host and origin sent to the service and enforce request size, rate and concurrency limits at the edge. Keep data volumes and model credentials outside the web root.
 - Keep external inference disabled until data transfer is appropriate. Model endpoints can receive content from uploads and search probes. Restrict outgoing access to the endpoints you intend to use.
 - The basic image omits optional neural dependencies. To use a local neural model, start with the [native setup](gemma.md) and allocate a separate library. Installing new weights does not re-encode an existing index.
 
 ## 中文说明
 
-个人电脑可使用[本机启动器](local.md)。Docker 默认在容器内监听所有网卡，必须配置摘要授权文件。上方示例只把服务映射到宿主机回环地址，数据保存在独立卷中。请妥善保管宿主机上的 `owner.json`，其中包含访问令牌。只给 Agent 授予所需集合的只读权限。备份前请停掉所有写入，完整保存资料目录和模型配置。
+个人电脑可使用[本机启动器](local.md)。Docker 默认在容器内监听所有网卡，必须配置摘要授权文件。上方示例只把服务映射到宿主机回环地址，数据保存在独立卷中。请妥善保管宿主机上的 `owner.json`，其中包含访问令牌。只给 Agent 授予所需集合的只读权限。
+
+`GET /healthz` 正常时返回空的 `204`，打不开原件目录、授权文件异常或索引身份不匹配时返回空的 `503`。它不占查询额度，也不调用模型。启用服务后，请再用只读身份访问 `/api/status`，核对租户、文档数，并提问一次、打开原文。出现异常时先检查挂载卷和目录权限，避免服务重启后指向空库。
+
+在装有开发依赖的源码目录执行 `python -m benchmarks.container_smoke omnimind:local --output work/container.json`，可以用临时卷验收本地镜像。容器只使用内部回环地址，检查中文表格引用、读写权限、租户隔离、重启和备份恢复。选用尚不存在的输出文件。
+
+一个库运行一个 HTTP 工作进程。部署[文件夹同步](folder-sync.md)时，另一个进程加载模型也会占用内存和显存。按授权设置[请求频率、并发数和审计](usage.md)。使用[在线备份](recovery.md)可继续查询，复制阶段发布和删除会等待。手工复制目录前需停掉写入，保留 SQLite 主文件、附属文件和原件。另存模型设置和授权配置，恢复到独立目录完成核对再切换。
