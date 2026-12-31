@@ -149,3 +149,22 @@ For each of the 73 positive probes the report checks whether a top result points
 ### 在长音轨中找原话
 
 将同一批 73 段英语录音按原顺序拼成 9 条音轨，相邻片段之间以及每条音轨的首尾都留 750 毫秒静音。固定每个原始片段的起止采样点，再进行转写。评测分别检查文件是否正确、返回片段的中点是否落在目标录音里，以及整个时间段是否都在目标录音里。首条和前五条分别计分，另外 73 个缺失短语单独统计空结果。每条引用都通过另一位只读用户重新打开。这个实验可以检查是否跳到了对应录音，无法判断每个字的时间是否准确。
+
+### Long-track results · 长音轨结果
+
+[0.32.0 source](https://github.com/lamp-agent/omnimind/tree/557781c9c9fd56261f49ebb61aa997d9ab3311e4) · [Tiny report](../benchmarks/results/moment/timeline-tiny.json) · [Small report](../benchmarks/results/moment/timeline-small.json)
+
+Each row has 73 positive questions and 73 absent phrases. Times are median clip lengths for first results whose midpoints lie in the correct recording. The two models used the same 8,680,558 samples with English transcription, CPU INT8, four threads, faster-whisper 1.2.1 and CTranslate2 4.9.2.
+
+| Model | Search | First track correct | First midpoint inside | First interval inside | Absent phrases with no hits | Length |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny | Lexical | 69 | 60 | 4 | 1 | 6.55 s |
+| Tiny | Literal | 34 | 34 | 33 | 73 | 1.18 s |
+| Tiny | Words | 39 | 39 | 38 | 73 | 1.20 s |
+| Small | Lexical | 67 | 58 | 4 | 1 | 6.55 s |
+| Small | Literal | 38 | 38 | 38 | 73 | 1.17 s |
+| Small | Words | 42 | 42 | 42 | 73 | 1.21 s |
+
+With either model, nine first keyword results opened the right file at the wrong midpoint. Keyword retrieval is useful for discovery when a speaker's exact wording is uncertain. A keyword hit on a missing phrase means there were related terms. It does not confirm the phrase was spoken. The stricter quote search missed 31 of 73 positives even with Small in words mode. The stitched tracks have silent gaps and no overlapping speakers.
+
+两个模型都有 9 次关键词检索找对文件却落在另一时段。想找录音线索时，可以先查关键词。需要引用原话时，Small 的 `words` 模式在 73 个问题里返回 42 次，42 个片段全在对应录音内，另有 31 个问题没找到。73 个不存在的短语均未匹配。这些录音之间有静音，无法代表多人抢话、嘈杂会议或中文语音的效果。

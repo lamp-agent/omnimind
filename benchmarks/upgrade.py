@@ -216,13 +216,24 @@ def _worker():
         and omnimind.__version__ == version,
         "Imported package does not match the requested source tree and version",
     )
-    work = Path.cwd()
-    result = (
-        _seed(work)
-        if step == "seed"
-        else {"upgrade": _upgrade, "rollback": _rollback}[step](work, seed)
-    )
-    print(json.dumps(result))
+    print(json.dumps(_exercise(step, Path.cwd(), version, seed)))
+
+
+def _exercise(step, work, version, seed):
+    if step == "seed":
+        result = _seed(work)
+        has_sync = _release(version) >= (0, 17, 0)
+    else:
+        result = {"upgrade": _upgrade, "rollback": _rollback}[step](work, seed)
+        # Do not ask a release without sync support to process the newer catalog.
+        has_sync = "folder_sync" in seed
+    if has_sync:
+        from benchmarks import upgrade_sync
+
+        result["folder_sync"] = upgrade_sync.exercise(
+            step, work, seed["folder_sync"] if seed else None
+        )
+    return result
 
 
 def _run_step(step, work, source, version, seed=None):
@@ -241,9 +252,21 @@ def _run_step(step, work, source, version, seed=None):
         OMP_NUM_THREADS="1",
         MKL_NUM_THREADS="1",
     )
-    launch = "import runpy, sys; runpy.run_path(sys.argv[1])['_worker']()"
+    launch = (
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        "from benchmarks.upgrade import _worker; _worker()"
+    )
     proc = subprocess.run(
-        [sys.executable, "-I", "-B", "-X", "utf8", "-c", launch, str(Path(__file__).resolve())],
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "-c",
+            launch,
+            str(Path(__file__).resolve().parents[1]),
+        ],
         input=json.dumps([step, str(source), version, seed]),
         capture_output=True,
         cwd=work,
@@ -271,22 +294,38 @@ def _version(source):
     return version
 
 
+def _release(version):
+    return tuple(map(int, version.split(".")))
+
+
 def _rehearse(previous_src, current_src, previous, current):
     with tempfile.TemporaryDirectory(prefix="omnimind-upgrade-") as tmp:
         work = Path(tmp)
         seed = _run_step("seed", work, previous_src, previous)
         phases = _run_step("upgrade", work, current_src, current, seed)
         rollback = _run_step("rollback", work, previous_src, previous, seed)
+    sync = None
+    if "folder_sync" in seed:
+        restored = phases.pop("folder_sync")
+        rolled_back = rollback.pop("folder_sync")
+        _require(restored == rolled_back, "Folder sync behavior differs after rollback")
+        sync = {
+            "before": len(seed["folder_sync"]["rows"]),
+            "restored": restored,
+            "rolled_back": rolled_back,
+        }
     checks = {"before": seed["before"], **phases, "rolled_back": rollback}
     for row in checks.values():
         del row["signature"]
+    if sync is not None:
+        checks["folder_sync"] = sync
     return checks
 
 
 def run(previous_src: Path, current_src: Path) -> dict:
     previous_src, current_src = previous_src.resolve(), current_src.resolve()
     previous, current = _version(previous_src), _version(current_src)
-    if tuple(map(int, previous.split("."))) >= tuple(map(int, current.split("."))):
+    if _release(previous) >= _release(current):
         raise ValueError("The previous source must have a lower version than the current source")
     checks = _rehearse(previous_src, current_src, previous, current)
     return {"ok": True, "previous": previous, "current": current, "rollback_write": True, **checks}

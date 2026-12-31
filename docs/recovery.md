@@ -177,3 +177,16 @@ For a live rollback, pause writes and synchronization. Retain a separate snapsho
 旧版写入两个租户的 5 个版本，新版先备份旧库，再打开它并同步 1 个新文件。独立恢复后应有 6 个版本，原有证据编号、历史原件、图文绑定、全文索引和向量均需保持一致。演练还会确认检索不能跨集合或租户越权。最后，旧版打开从升级前快照单独恢复出的库，核对原来的 5 个版本，再试写并检索一份新文档。检查失败时命令以非零状态退出。
 
 实际回滚前，先暂停写入和文件夹同步，另存升级后的快照，供后续核对新增资料。使用新版的 `restore` 命令将**升级前快照**恢复到新目录，验证后再让旧版服务指向该目录。0.12 系列无法识别文件夹同步归属，勿直接让旧版写入升级后的库。升级前快照不含之后的写入，切换前请安排好这部分资料的核对和补录。
+
+## Libraries already using folder sync · 含同步历史的库
+
+For a previous checkout at 0.17.0 or later, the same upgrade command also exercises an existing synchronized library. The `folder_sync` section has separate `restored` and `rolled_back` results. Both must pass. Keep the old source tree available until the rehearsal completes.
+
+1. The earlier process creates six synchronized revisions, including a superseded file, a withdrawn file and identical documents in other scopes. The new release checks their ownership, searchable rows, vectors and original files before doing any updates.
+2. A revision, a rename and a returning file are scanned alongside a broken image. The new name can already be found. A failed scan must leave the old name visible too. The drill backs up this partial state and restores it to a separate directory.
+3. After removing the broken file, a successful scan withdraws only the missing name. Old references reopen as history. Another scan must leave the publication counter and every revision unchanged.
+4. The earlier process opens a separate copy restored from the pre-upgrade backup. It repeats the edits and failure in the same temporary source directory and verifies the same retry behavior.
+
+从 0.17.0 或更新版本升级时，演练还会创建一个已有同步历史的临时库。程序会在改名和更新资料的同时放入损坏的图片。扫描出错时旧文件名仍然可查。恢复这份中途备份、移除损坏文件后再同步，旧名才会撤下，历史引用仍能打开。旧版进程从升级前备份回滚后也会执行这组操作。报告中 `folder_sync.restored` 和 `folder_sync.rolled_back` 应当相同。
+
+演练始终在同一临时源目录中改动文件。正式回滚前，请分别检查原目录和知识库快照。知识库备份不会让原目录也退回旧版本。

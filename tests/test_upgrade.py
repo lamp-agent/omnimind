@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks import upgrade
+from benchmarks import upgrade, upgrade_sync
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -35,12 +35,43 @@ def test_isolated_workers_leave_client_settings_and_library_untouched(tmp_path, 
     checks = upgrade._rehearse(SRC, SRC, version, version)
     baseline = dict(user_version=1, revisions=5, segments=5, bindings=1, folder_revisions=0)
     updated = dict(baseline, revisions=6, segments=6, folder_revisions=1)
-    assert checks == dict(before=baseline, upgraded=updated, restored=updated, rolled_back=baseline)
+    retry = dict(
+        folder_revisions=9,
+        partial=dict(added=1, updated=2, missing=1, errors=1),
+        retry=dict(unchanged=3, retired=1),
+        repeat=dict(unchanged=3),
+    )
+    assert checks == dict(
+        before=baseline,
+        upgraded=updated,
+        restored=updated,
+        rolled_back=baseline,
+        folder_sync=dict(before=6, restored=retry, rolled_back=retry),
+    )
     assert "client-value" not in json.dumps(checks)
     assert list(user_home.iterdir()) == [sentinel]
     assert sentinel.read_bytes() == b"an unrelated file"
     assert os.environ["OMNIMIND_TOKEN"] == "client-value"
     assert not list(scratch.iterdir())
+
+
+@pytest.mark.parametrize("previous", ["0.12.0", "0.12.1", "0.16.0", "0.17.0"])
+def test_previous_release_selects_sync_drill(tmp_path, monkeypatch, previous):
+    calls = []
+    monkeypatch.setattr(upgrade, "_seed", lambda work: {"before": {}})
+    monkeypatch.setattr(upgrade, "_upgrade", lambda work, seed: {})
+    monkeypatch.setattr(upgrade, "_rollback", lambda work, seed: {})
+
+    def record(step, work, before):
+        assert before == (None if step == "seed" else {"rows": {}})
+        calls.append(step)
+        return {"rows": {}}
+
+    monkeypatch.setattr(upgrade_sync, "exercise", record)
+    seed = upgrade._exercise("seed", tmp_path, previous, None)
+    upgrade._exercise("upgrade", tmp_path, upgrade._version(SRC), seed)
+    upgrade._exercise("rollback", tmp_path, previous, seed)
+    assert calls == (["seed", "upgrade", "rollback"] if previous == "0.17.0" else [])
 
 
 def _metadata_only(tmp_path, package, declared, actual):
@@ -90,3 +121,22 @@ def test_changed_history_detected_even_when_all_counts_match(tmp_path, monkeypat
         upgrade._upgrade(tmp_path, seed)
     assert not (tmp_path / "post").exists()
     assert not (tmp_path / "rollback").exists()
+
+
+def test_changed_sync_ownership_on_superseded_revision_is_detected(tmp_path, monkeypatch):
+    for key in tuple(os.environ):
+        if key.startswith("OMNIMIND_"):
+            monkeypatch.delenv(key)
+    before = upgrade_sync.exercise("seed", tmp_path)
+    with closing(sqlite3.connect(tmp_path / "sync-live" / "catalog.sqlite3")) as db, db:
+        # The current head still matches the live directory. A dry run would miss this.
+        updated = db.execute(
+            """UPDATE folder_revisions SET identity='changed' WHERE doc IN (
+                SELECT id FROM documents WHERE title='a.txt' AND version=1 AND retired_at IS NOT NULL
+            )"""
+        )
+        assert updated.rowcount == 1
+    with pytest.raises(RuntimeError, match="Pre-existing sync history or ownership changed"):
+        upgrade_sync.exercise("upgrade", tmp_path, before)
+    assert not (tmp_path / "sync-post").exists()
+    assert not (tmp_path / "sync-rollback").exists()
