@@ -157,7 +157,8 @@ def test_real_ingest_and_citation_check_in_disposable_library(tmp_path, monkeypa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "variant", ["valid", "write", "duplicate", "few", "search", "reopen", "changed"]
+    "variant",
+    ["valid", "name", "version", "write", "duplicate", "few", "search", "reopen", "changed"],
 )
 async def test_installed_client_contract(variant):
     tools = [
@@ -174,6 +175,12 @@ async def test_installed_client_contract(variant):
     class Client:
         async def initialize(self):
             self.ready = True
+            return SimpleNamespace(
+                serverInfo=SimpleNamespace(
+                    name="other" if variant == "name" else "omnimind",
+                    version="0.1.0" if variant == "version" else "0.2.0",
+                )
+            )
 
         async def list_tools(self):
             assert self.ready
@@ -192,7 +199,7 @@ async def test_installed_client_contract(variant):
             return SimpleNamespace(isError=False, structuredContent=data)
 
     if variant == "valid":
-        await smoke._check_client(Client(), "quote")
+        await smoke._check_client(Client(), "quote", "0.2.0")
     else:
         with pytest.raises(RuntimeError):
-            await smoke._check_client(Client(), "quote")
+            await smoke._check_client(Client(), "quote", "0.2.0")

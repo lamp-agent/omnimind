@@ -8,10 +8,14 @@ These are system tests and local measurements. A high score on a generated fixtu
 
 ## Additional public data evaluations
 
+- [Support tickets](tickets.md) check answer text and citation coordinates on a pair of held-out product families. [Agent API tests](../integrations/lampos/acceptance/README.md) distinguish generated answers from [cards using verified tool results](lampos-tickets.md).
+- [Table fields](pdf-tables.md) measure row and column attribution on known pages. They complement the separate page retrieval experiments.
+- [Community support retrieval](public-support.md) pairs lexical and hybrid ranking on 2,906 questions against all 68,184 TeX posts. It includes reference results for the same dataset revision and query set.
+- [Spoken phrases in longer tracks](moment-quotes.md#finding-a-recording-within-a-longer-track) separates the recording, playback interval and missing phrases across 73 public recordings.
 - [Text descriptions of sounds](audio-evaluation.md) compare a general encoder, a dedicated sound encoder, local translation and fusion on 1,600 ESC-50 recordings.
 - [FSD50K uploader descriptions](audio-captions.md) measure retrieval of individual recordings and include the effect of a silent-window correction.
 - [Sound order](audio-sequence.md) checks both returned windows against known event intervals in recordings assembled from pairs of real sounds.
-- [XM3600 Chinese](xm3600-zh.md) measures text-to-photo retrieval. [Catalog replay](xm3600-catalog.md) separates image processing from ranking. The [Chinese scorecard](scorecard.zh-CN.md) explains the scope of each test.
+- [XM3600 Chinese](xm3600-zh.md) measures text-to-photo retrieval. [Equal-weight E5 and Gemma fusion](photo-fusion.md) scored 0.88217 nDCG@10 on original RGB photos. The catalog replay reused checked vectors. [Catalog replay](xm3600-catalog.md) separates image processing from ranking. The [Chinese scorecard](scorecard.zh-CN.md) explains the scope of each test.
 - [Flickr8k](vision.md) covers image-to-text and text-to-image retrieval. [PE-Video](video.md) checks silent clip retrieval.
 - [MOSAIC](mosaic.md) separates session recall, support for citations and refusal behavior on multi-session questions.
 

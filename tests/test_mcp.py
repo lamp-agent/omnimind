@@ -1277,3 +1277,22 @@ async def _check_moments(client, request, pair, home):
         denied = await client.call_tool("kb_search_moments", {"query": "red then blue", **invalid})
         assert denied.isError
         assert moment["document_id"] not in denied.content[0].text
+
+
+@pytest.mark.parametrize("directory_exists", [False, True])
+def test_embedded_reader_does_not_initialize_a_missing_library(
+    tmp_path, monkeypatch, directory_exists
+):
+    from omnimind import mcp_server
+
+    library = tmp_path / "restore"
+    if directory_exists:
+        library.mkdir()
+    monkeypatch.setenv("OMNIMIND_HOME", str(library))
+    monkeypatch.setenv("OMNIMIND_MCP_TENANT", "team")
+    monkeypatch.setenv("OMNIMIND_MCP_COLLECTIONS", "manuals")
+    monkeypatch.delenv("OMNIMIND_MCP_URL", raising=False)
+    with pytest.raises(SystemExit, match="Library not found"):
+        mcp_server.main()
+    assert library.exists() == directory_exists
+    assert not directory_exists or not list(library.iterdir())

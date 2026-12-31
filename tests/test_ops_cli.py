@@ -260,3 +260,22 @@ def test_sync_reports_partial_failures_and_nonzero_status(workspace):
     assert not failed["ok"] and failed["counts"]["added"] == failed["counts"]["errors"] == 1
     broken.unlink()
     assert _report(*SYNC)["counts"]["unchanged"] == 1
+
+
+def test_cli_version_never_loads_library_or_grants(workspace, monkeypatch):
+    from omnimind import __version__
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "deliberately-missing")
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(workspace / "missing-grants.json"))
+    for args in (["--version"], ["--version", "serve"], ["--version", "status"]):
+        result = _result(*args)
+        assert result.exit_code == 0, result.exception
+        assert result.stdout.strip() == f"OmniMind {__version__}"
+    assert not cli.home().exists()
+
+
+def test_status_and_version_identify_the_same_release(workspace):
+    from omnimind import __version__
+
+    assert _report("status")["version"] == __version__
+    assert (cli.home() / "catalog.sqlite3").is_file()

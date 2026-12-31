@@ -20,6 +20,14 @@ def home() -> Path:
     return Path(os.getenv("OMNIMIND_HOME", ".omnimind")).expanduser()
 
 
+def existing_home() -> Path:
+    """Never initialize a missing library when a reader points to a restore target."""
+    root = home()
+    if not (root / "catalog.sqlite3").is_file():
+        raise ValueError("Library not found")
+    return root
+
+
 class Access:
     """Load digests only. Re-read the small grant file for every authorization."""
 

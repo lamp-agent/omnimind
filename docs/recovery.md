@@ -35,7 +35,7 @@ Restore to a **new** directory. Both commands refuse an existing destination, ev
 )
 ~~~
 
-If the target is missing, CLI searches and lookups stop without creating a library. Commands that can initialize a new catalog, including `status` and `serve`, should wait until restore succeeds. Choose a tenant, collection and known query actually present in your library. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
+Check the installed version with `omnimind --version` before opening the library. If the target is missing, CLI searches, lookups and the embedded MCP server stop without creating a library. Commands that can initialize a new catalog, including `status` and `serve`, should wait until restore succeeds. Choose a tenant, collection and known query actually present in your library. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
 
 Before switching traffic, select the original encoder, check representative answers and old evidence IDs, open the corresponding media, and test the client grants separately. Keep the previous library intact. Switching a service requires an explicit restart against the recovered directory. Folder synchronization stays idle until you start it. A restore preserves earlier folder ownership, including the original directory identity.
 
@@ -91,7 +91,7 @@ omnimind sync-folder /srv/manuals -c manuals &&
 }
 ~~~
 
-- 如果目标库不存在，命令行检索和编号查询会直接停止，不会创建空库。`status` 和 `serve` 可以初始化新库，请等恢复成功后再运行。
+- 用 `omnimind --version` 可直接查看安装版本。若目标库不存在，命令行检索、编号查询和内嵌 MCP 服务会停止，不会创建空库。`status` 和 `serve` 可以初始化新库，请等恢复成功后再运行。
 - 备份期间仍可检索。复制数据库和所需原件时，发布、撤回与删除操作会等待写锁，等待超过 120 秒可能超时。建议在业务低峰操作。压缩和完整校验在备份副本中进行，不占用原库的写锁。
 - 备份读取 SQLite 已提交的变更，保留可回查的历史资料。相同摘要和扩展名的原件只复制一份。授权文件、外部配置、权重、临时目录与检索缓存需分别管理。备份本身含原始资料和用户填写的来源信息，应放在受保护的存储中，另存一份到独立设备。摘要用于发现损坏，只恢复来源可信的备份。
 - 两次输出的摘要、租户数、版本数、片段数和原件数应一致。恢复后会生成新的内部资料库标识，原证据编号保持不变。示例中的租户、集合与故障码需要换成自己的已知样例。

@@ -10,7 +10,7 @@ import os
 import sys
 import tempfile
 import wave
-from contextlib import redirect_stdout
+from contextlib import ExitStack, closing, redirect_stdout
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from pydantic.json_schema import SkipJsonSchema
 
 from . import __version__
-from .config import Access, home
+from .config import Access, existing_home
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .moment_quotes import MomentQuoteRequest, locate_quotes
 from .policy import PolicyRequest, resolve_policy
@@ -650,16 +650,18 @@ def create_server(
     return server
 
 
-async def _serve(who: Principal, remote: Remote | None = None) -> None:
+async def _serve(who: Principal, remote: Remote | None, root: Path | None) -> None:
     # Reserve stdout for the MCP transport, including during optional model imports.
     async with stdio_server() as (reader, writer):
-        with redirect_stdout(sys.stderr):
+        with redirect_stdout(sys.stderr), ExitStack() as lifetime:
             if remote is not None:
                 server = create_server(None, who, remote=remote)
             else:
                 from .core import KnowledgeBase
 
-                server = create_server(KnowledgeBase(home()), who)
+                assert root is not None
+                kb = lifetime.enter_context(closing(KnowledgeBase(root)))
+                server = create_server(kb, who)
             await server.run(reader, writer, server.create_initialization_options())
 
 
@@ -667,14 +669,17 @@ def main() -> None:
     try:
         who = configured_principal()
         remote = None
+        root = None
         if "OMNIMIND_MCP_URL" in os.environ:
             from .mcp_remote import Remote
 
             remote = Remote(os.environ["OMNIMIND_MCP_URL"])
+        else:
+            root = existing_home()
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     try:
-        asyncio.run(_serve(who, remote))
+        asyncio.run(_serve(who, remote, root))
     finally:
         if remote is not None:
             remote.close()

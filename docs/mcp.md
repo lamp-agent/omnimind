@@ -61,8 +61,8 @@ selected evidence and citations.
 2. Locate the executable with `command -v omnimind-mcp` or
    `(Get-Command omnimind-mcp).Source` in PowerShell with the environment active.
 3. Replace the sample paths, tenant, collection names and encoder below. Check
-   that `OMNIMIND_HOME` contains the intended `catalog.sqlite3`. Starting the
-   embedded client with the wrong path can create an empty library.
+   that `OMNIMIND_HOME` contains the intended `catalog.sqlite3`. If the file
+   is missing the embedded server stops. Ingest a file first for a new library.
 4. Restart the client and request `kb_collections`. Check the names and counts
    of authorized collections with current documents. Empty collections are omitted.
 
@@ -482,7 +482,7 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 客户端无需准备同一份资料或模型。图片、音频和视频查询会发送到指定服务器。
 
 **本机直读索引。** 将以上本机示例中的可执行文件和数据目录换为客户端机器上的绝对路径。
-先确认 `OMNIMIND_HOME` 下有预期的 `catalog.sqlite3`，路径填错可能创建空库。
+先确认 `OMNIMIND_HOME` 下有预期的 `catalog.sqlite3`。文件缺失时内嵌 MCP 会停止。新库请先导入资料。
 按中文快速入门导入示例时，默认租户为 `local`，集合为 `展览`，库在仓库目录的
 `.omnimind` 下。Windows 启动器另用独立的资料目录。
 三个客户端如需共用知识，使用同一目录和入库时相同的编码器。每个进程只能绑定一个租户，
@@ -618,3 +618,15 @@ MCP 子进程。启用后，复核服务会收到问题和所选图片、PDF 页
 当前版本中互不重叠的两个片段，默认返回 3 组，最多 5 组。对每组 `pairs` 结果，
 分别用 `first.id` 和 `then.id` 调用 `kb_preview` 核实内容。两段各自保留原始起止时间。
 `gap` 表示前段结束至后段开始的秒数。片段边界只能帮助定位，精确时刻需核对原始素材。
+
+## Upgrading a shared service · 升级共享服务
+
+Upgrade the server first. Validate the tools used by the current clients before updating each bridge. Run `omnimind --version` in the bridge's Python environment, then check the server's authenticated `GET /api/status`. The version in the MCP initialization message identifies the bridge process. Restart that process after upgrading it and list its tools again. A client left on 0.12.1 still lists ten tools. Upgrade it to use `kb_ticket`, `kb_policy`, `kb_quotes` and `kb_regions`.
+
+To replay the older client's HTTP test, run the following from the current checkout in an environment with the development dependencies. Use the [v0.12.1 checkout](https://github.com/lamp-agent/omnimind/tree/v0.12.1) at the indicated sibling path. The current pytest configuration imports the new service. The older test starts its own stdio child with the earlier source directory. The loopback test creates a temporary library, exercises the old tool schemas and checks revocation within a running session.
+
+~~~sh
+python -m pytest -q -c pyproject.toml "../omnimind-v0.12.1/tests/test_mcp.py::test_mcp_stdio_round_trip[http]"
+~~~
+
+先升级共享服务，确认旧客户端仍能查资料、读引用和响应撤权，再分别升级桥接进程。通过 MCP 初始化看到的是本地桥接程序版本。共享服务版本请用有权限的账号查看 `GET /api/status`。0.12.1 的桥接程序仍然只显示原来的十个工具。要使用工单、制度、音视频原话和区域定位工具，需更新并重启桥接进程，再重新列出工具。

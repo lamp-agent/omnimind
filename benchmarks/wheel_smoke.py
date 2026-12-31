@@ -170,8 +170,12 @@ def _check_evidence(library, document):
         return original["id"]
 
 
-async def _check_client(client, citation):
-    await client.initialize()
+async def _check_client(client, citation, version):
+    info = await client.initialize()
+    _require(
+        info.serverInfo.name == "omnimind" and info.serverInfo.version == version,
+        "MCP reported a different package or version",
+    )
     tools = (await client.list_tools()).tools
     _require(
         len({t.name for t in tools}) == len(tools) == 14
@@ -191,7 +195,7 @@ async def _check_client(client, citation):
     )
 
 
-async def _check_mcp(citation):
+async def _check_mcp(citation, version):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -202,7 +206,7 @@ async def _check_mcp(citation):
         stdio_client(server) as (read, write),
         ClientSession(read, write) as client,
     ):
-        await _check_client(client, citation)
+        await _check_client(client, citation, version)
 
 
 def _probe():
@@ -219,6 +223,18 @@ def _probe():
     )
     expected = json.load(sys.stdin)
     _check_install(omnimind, metadata.distribution("lamp-omnimind"), expected)
+    banner = subprocess.run(
+        [str(_launcher("omnimind")), "--version"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        encoding="utf8",
+        check=True,
+        timeout=30,
+    )
+    _require(
+        banner.stdout.strip() == f"OmniMind {expected['version']}" and not library.exists(),
+        "Wrong CLI version or unexpected library initialization",
+    )
     (work / "guide.txt").write_text(_TEXT, encoding="utf8")
     tour = subprocess.run(
         [str(_launcher("omnimind")), "tour", "--check"],
@@ -256,7 +272,7 @@ def _probe():
         timeout=60,
     )
     citation = _check_evidence(library, json.loads(ingest.stdout))
-    asyncio.run(_check_mcp(citation))
+    asyncio.run(_check_mcp(citation, expected["version"]))
 
 
 def run(dist: Path) -> dict:

@@ -13,25 +13,29 @@ from typing import Annotated
 
 import typer
 
-from .config import Access, default_principal, home
+from . import __version__
+from .config import Access, default_principal, existing_home, home
 
 app = typer.Typer(no_args_is_help=True, help="OmniMind · multimodal evidence search")
 Library = Annotated[str | None, typer.Option("--collection", "-c")]
 Count = Annotated[int, typer.Option("--limit", "-n", min=1, max=100)]
 
 
-def _existing_home():
-    # A mistyped recovery target must remain free for a subsequent restore.
-    root = home()
-    if not (root / "catalog.sqlite3").is_file():
-        raise ValueError("Library not found")
-    return root
+@app.callback(invoke_without_command=True)
+def options(
+    version: Annotated[
+        bool, typer.Option("--version", help="Show the installed version and exit.")
+    ] = False,
+):
+    if version:
+        typer.echo(f"OmniMind {__version__}")
+        raise typer.Exit()
 
 
 def _kb(*, create=False):
     from .core import KnowledgeBase
 
-    return KnowledgeBase(home() if create else _existing_home())
+    return KnowledgeBase(home() if create else existing_home())
 
 
 def _who():
@@ -54,6 +58,7 @@ def status():
     kb = _kb(create=True)
     output(
         dict(
+            version=__version__,
             tenant=who.tenant,
             encoder=kb.encoder.name,
             enrichment=kb.enricher.name,
@@ -76,7 +81,7 @@ def audio_index(collection: Library = None, history: bool = False):
     if not who.write:
         raise PermissionError("A write grant is required to index audio")
 
-    root = _existing_home()
+    root = existing_home()
 
     def progress(n):
         if n and n % 160 == 0:
@@ -259,7 +264,7 @@ def lookup_code(
 
     request = LookupRequest(code=code, collection=collection, required_tags=tag, limit=limit)
     who = _who()
-    output(lookup(Catalog(_existing_home()), who, request))
+    output(lookup(Catalog(existing_home()), who, request))
 
 
 @app.command("review")
@@ -295,7 +300,7 @@ def review_selected(
         required_tags=tag,
     )
     who = _who()
-    output(review_evidence(Catalog(_existing_home()), who, request))
+    output(review_evidence(Catalog(existing_home()), who, request))
 
 
 @app.command("policy")
@@ -320,7 +325,7 @@ def policy(
         required_tags=tag,
     )
     who = _who()
-    output(resolve_policy(Catalog(_existing_home()), who, request))
+    output(resolve_policy(Catalog(existing_home()), who, request))
 
 
 @app.command("ticket")
@@ -345,7 +350,7 @@ def ticket(
         required_tags=tag,
     )
     who = _who()
-    output(resolve_ticket(Catalog(_existing_home()), who, request))
+    output(resolve_ticket(Catalog(existing_home()), who, request))
 
 
 @app.command("quotes")
@@ -374,7 +379,7 @@ def timed_quotes(
         limit=limit,
     )
     who = _who()
-    output(locate_quotes(Catalog(_existing_home()), who, request))
+    output(locate_quotes(Catalog(existing_home()), who, request))
 
 
 @app.command("regions")
@@ -390,7 +395,7 @@ def regions(
 
     request = RegionRequest(quote=quote, quote_start=quote_start, quote_end=quote_end)
     who = _who()
-    output(locate_regions(Catalog(_existing_home()), who, evidence_id, request))
+    output(locate_regions(Catalog(existing_home()), who, evidence_id, request))
 
 
 @app.command()
@@ -621,7 +626,7 @@ def _binding_catalog():
     who = _who()
     if not who.write:
         raise PermissionError("Read-only grant")
-    return Catalog(_existing_home()), who
+    return Catalog(existing_home()), who
 
 
 @app.command("bind-media")

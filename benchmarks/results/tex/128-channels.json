@@ -1,0 +1,131 @@
+{
+  "access": {
+    "denied_citation_reads": 2,
+    "empty_out_of_scope_searches": 6
+  },
+  "corpus": "full",
+  "device": "cpu",
+  "encoder": "local-v2",
+  "index": {
+    "complete": true,
+    "elapsed_s": 81.315,
+    "new_documents": 0,
+    "resumed_documents": 68184,
+    "segments": 133232
+  },
+  "omnimind": "0.29.0",
+  "paired_search": {
+    "dense": {
+      "cpu": {
+        "full": {
+          "calls": 128,
+          "p50_ms": 342.0201,
+          "p95_ms": 449.6554
+        },
+        "selected": {
+          "calls": 128,
+          "p50_ms": 210.2482,
+          "p95_ms": 293.7724
+        },
+        "selected_minus_full_ms": {
+          "interval_95": [
+            -135.45325214,
+            -114.31617536
+          ],
+          "mean_delta": -124.75319248,
+          "resamples": 10000
+        }
+      },
+      "equal_hits": 1280,
+      "equal_rankings": 128,
+      "text_only_queries": 125,
+      "wall": {
+        "full": {
+          "calls": 128,
+          "p50_ms": 330.825,
+          "p95_ms": 434.3197
+        },
+        "selected": {
+          "calls": 128,
+          "p50_ms": 203.3742,
+          "p95_ms": 284.0005
+        },
+        "selected_minus_full_ms": {
+          "interval_95": [
+            -130.86521153,
+            -110.46029969
+          ],
+          "mean_delta": -120.51712816,
+          "resamples": 10000
+        }
+      }
+    },
+    "hybrid": {
+      "cpu": {
+        "full": {
+          "calls": 128,
+          "p50_ms": 407.4687,
+          "p95_ms": 561.1653
+        },
+        "selected": {
+          "calls": 128,
+          "p50_ms": 290.6949,
+          "p95_ms": 404.787
+        },
+        "selected_minus_full_ms": {
+          "interval_95": [
+            -128.25942683,
+            -102.88568485
+          ],
+          "mean_delta": -115.54580077,
+          "resamples": 10000
+        }
+      },
+      "equal_hits": 1280,
+      "equal_rankings": 128,
+      "text_only_queries": 125,
+      "wall": {
+        "full": {
+          "calls": 128,
+          "p50_ms": 394.2831,
+          "p95_ms": 543.1059
+        },
+        "selected": {
+          "calls": 128,
+          "p50_ms": 280.8233,
+          "p95_ms": 391.1341
+        },
+        "selected_minus_full_ms": {
+          "interval_95": [
+            -126.29135121,
+            -100.35928886
+          ],
+          "mean_delta": -113.21137476,
+          "resamples": 10000
+        }
+      }
+    }
+  },
+  "panel": {
+    "document_order_sha256": "38090b672479523624e834ee0b9a5f988926b23a916148b5f09bd6bcc027e2b5",
+    "documents": 68184,
+    "queries": 128,
+    "question_order_and_labels_sha256": "b83dcf102bc823132dc83fe55d0777a5da6cae619538545e26ab06a8c9091920",
+    "relevant_pairs": 171
+  },
+  "protocol": "omnimind-beir-tex-channels-v1",
+  "python": "3.12.3",
+  "query_set": "sample",
+  "sha256": {
+    "corpus-00000-of-00001.parquet": "8a74ec254c98f6f10fbf593612c9eadc94bce735628c6b45a309a8376ba8a012",
+    "queries-00000-of-00001.parquet": "56cd33284d76af58153f5ad3a21f21bbf8d0a49bc579cb521bea51174cc585bb",
+    "test.tsv": "ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04"
+  },
+  "sources": [
+    "https://huggingface.co/datasets/BeIR/cqadupstack/tree/e84b7220ce5a4e6c49aeb568983b0ec5a7584c2c/tex",
+    "https://huggingface.co/datasets/BeIR/cqadupstack-qrels/tree/13595a9f221256a9a21e91c8b0fed3563382b6a7/tex"
+  ],
+  "sqlite": "3.45.1",
+  "vector_cache_mib": 1024,
+  "warmup_per_mode_and_plan": 1
+}

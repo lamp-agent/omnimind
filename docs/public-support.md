@@ -148,3 +148,20 @@ python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 
 ~~~
 
 同一问题交替运行两种方案，逐条比对前十名的原文、顺序、分数和引用。先对全文索引中的匹配项打分，再按权限查询目录，关键词检索 P95 从 369 降到 113 毫秒，混合检索从 735 降到 509 毫秒。若筛选后可能漏掉可读记录，系统会改用完整查询。实验只查一个可读集合。权限范围很窄时，提速幅度可能不同。延迟按本地调用计时，未计入网络和单独回查原文的时间。
+
+### Scoring queries without media features
+
+[0.29.0 source](https://github.com/lamp-agent/omnimind/tree/40d61686c0bbf51a7e2187321e0bbdcc6f798fad) · [Full comparison](../benchmarks/results/tex/full-channels.json) · [128-question subset](../benchmarks/results/tex/128-channels.json)
+
+The local encoder can give a text question visual or acoustic features, for example when it mentions a color or a pitch. On 2,844 of 2,906 queries all these coordinates were zero. The selected path computes only the text contribution for those queries. The other 62 take the original path. This does not change the on-disk vectors or apply to neural encoders.
+
+| Mode | Full P50 / P95 | Selected P50 / P95 | Mean change [95% interval] |
+| --- | ---: | ---: | ---: |
+| Dense | 235 / 351 | 155 / 236 | −81 [−84, −79] |
+| Hybrid | 297 / 463 | 217 / 340 | −82 [−86, −78] |
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --compare-channels --output work/public-support/channels.json
+~~~
+
+2,906 个问题中，有 2,844 个问题的视觉和声音特征全为零。仅针对这一部分跳过空通道，向量检索 P95 从 351 降到 236 毫秒，混合检索从 463 降到 340 毫秒。另 62 题仍走完整计算。此项只适用于内置的本地特征编码器，已有库无需重新入库。两次实验期间的机器负载不同，不能将各自的降幅直接相加。
