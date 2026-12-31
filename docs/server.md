@@ -129,7 +129,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
 | `POST /lookup` | [Complete identifier](evidence-review.md) in current indexed text. Send `code`, optional `required_tags`, `collection` and `limit` (1–10). Returns `hits` and `truncated` |
-| `POST /review` | [Review](evidence-review.md) 1–6 current `evidence_ids` with the same optional tag and collection filters. Send `field` and optionally `expected` for literal checks, or `question` to use a configured media reviewer |
+| `POST /review` | [Review](evidence-review.md) 1–6 current `evidence_ids` with the same optional tag and collection filters. Send `field`, the optional record `code` and optionally `expected` for literal checks, or `question` to use a configured media reviewer |
 | `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed. Optional `group_by` is `evidence` (default) or `document` |
 | `POST /search/pages` | [One result per PDF page](pages.md) for a text `query`, optional `collection` and `limit` (1–100, default 5). Each hit includes the matching revision and page, component ranks and vector indexing coverage. |
 | `POST /search/attachments` | [Document search with original attachments](bindings.md#find-attachments-across-a-document). Text `query`, optional `collection`, `limit` (1–20) and `attachment_limit` (1–10). Both limits default to 5. Returns `hits` and `attachments` |

@@ -71,7 +71,7 @@ def _scenario() -> dict:
 
         def review(ids):
             request = ReviewRequest(
-                evidence_ids=ids, required_tags=tags, field=field, expected="打开帮助页"
+                evidence_ids=ids, required_tags=tags, code="E17", field=field, expected="打开帮助页"
             )
             return review_evidence(kb, staff, request)
 
@@ -80,7 +80,20 @@ def _scenario() -> dict:
             return {
                 "status": report["status"],
                 "citations": [
-                    {k: c[k] for k in ("title", "version", "evidence_id", "quote")}
+                    {
+                        k: c[k]
+                        for k in (
+                            "title",
+                            "version",
+                            "evidence_id",
+                            "code",
+                            "code_start",
+                            "code_end",
+                            "quote",
+                            "quote_start",
+                            "quote_end",
+                        )
+                    }
                     for c in report["citations"]
                 ],
             }

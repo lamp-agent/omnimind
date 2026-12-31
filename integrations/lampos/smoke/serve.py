@@ -109,6 +109,9 @@ def fixture_app(home: Path):
         path.write_text(f"Maple product version\nSKU: {sku}", encoding="utf8")
         doc = kb.ingest(who, path, group, title=path.name, tags=["model:Maple"])
         manuals[group] = kb.segments(who, doc["id"])[0]
+    codes = home / "troubleshooting.txt"
+    codes.write_text("故障码: E17\n现象: 黄灯\n\n故障码: E18\n处理办法: 复位", encoding="utf8")
+    kb.ingest(who, codes, "published-manuals", tags=["model:Maple", "v2"])
     colors = {"Sunrise": (253, 10, 0), "Crimson": (245, 20, 0), "Marine": (8, 25, 246)}
     for name, color in colors.items():
         path = home / (name + ".png")

@@ -229,7 +229,7 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
 
 def test_runtime_example_matches_manifest():
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.9.0"
+    assert manifest["version"] == "1.10.0"
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
@@ -276,6 +276,8 @@ async def test_lookup_and_review_are_signed_and_strict(bridge):
     assert review["required"] == ["evidence_ids"]
     assert [mode["required"] for mode in review["oneOf"]] == [["field"], ["question"]]
     assert review["properties"]["evidence_ids"]["uniqueItems"]
+    assert review["properties"]["code"] == schemas["omnimind_lookup"]["properties"]["code"]
+    assert review["oneOf"][1]["properties"]["code"] is False
 
     async with bridge(_Catalog()) as call:
         for tool, args in (
@@ -297,6 +299,9 @@ async def test_lookup_and_review_are_signed_and_strict(bridge):
         for bad in (
             {},
             {"field": "SKU", "question": "Which SKU?"},
+            {"code": "SKU-209", "question": "Which SKU?"},
+            {"code": "SKU--209", "field": "SKU"},
+            {"code": 209, "field": "SKU"},
             {"expected": "SKU-209", "question": "Which SKU?"},
             {"field": "SKU", "evidence_ids": ["clip01", "clip01"]},
             {"field": "SKU", "evidence_ids": ["a b"]},
@@ -331,12 +336,13 @@ async def test_lookup_and_review_only_current_granted_evidence(bridge, tmp_path)
         assert hit["evidence_id"] == current and hit["collection"] == "published-manuals"
         assert "SKU-209" in hit["quote"]
         check = {"field": "保修期", "expected": "18 个月", "required_tags": tags}
-        read = {**check, "evidence_ids": [hit["evidence_id"]]}
+        read = {**query, **check, "evidence_ids": [hit["evidence_id"]]}
         result = await call("review", read)
         assert result.json()["status"] == "matched" and "private/" not in result.text
         (citation,) = result.json()["citations"]
         assert citation["evidence_id"] == current and citation["value"] == "18 个月"
         assert citation["quote"] == "保修期: 18 个月"
+        assert citation["code"] == query["code"]
         conflict = await call("review", {**check, "field": "SKU", "evidence_ids": [current, other]})
         assert conflict.json()["status"] == "conflict"
         for unavailable in (private, excluded, "unknown"):
@@ -346,6 +352,33 @@ async def test_lookup_and_review_only_current_granted_evidence(bridge, tmp_path)
         manual("Maple", "SKU-210")
         assert (await call("review", read)).status_code == 422
         assert (await call("lookup", query)).json() == {"hits": [], "truncated": False}
+
+
+@pytest.mark.asyncio
+async def test_review_keeps_each_code_with_its_own_fields(bridge, tmp_path):
+    from omnimind.core import KnowledgeBase
+
+    kb = KnowledgeBase(tmp_path / "db")
+    owner = Principal("helpdesk", frozenset({"*"}), True)
+    scope = {"collection": "published-manuals", "required_tags": ["model:Maple", "v2"]}
+    path = tmp_path / "guide.txt"
+    path.write_text("故障码: E17\n现象: 黄灯\n\n故障码: E18\n处理办法: 复位", encoding="utf8")
+    kb.ingest(owner, path, scope["collection"], tags=scope["required_tags"])
+    async with bridge(kb) as call:
+        (hit,) = (await call("lookup", {**scope, "code": "E17"})).json()["hits"]
+        ids = [hit["evidence_id"]]
+        check = {**scope, "field": "处理办法", "expected": "复位", "evidence_ids": ids}
+        for extra in ({"code": "E17"}, {"code": "E19"}, {}):
+            result = (await call("review", {**check, **extra})).json()
+            assert result["status"] == "insufficient" and result["missing_ids"] == ids
+            assert not result["citations"]
+        verified = (await call("review", {**check, "code": "e18"})).json()
+        assert verified["status"] == "matched" and not verified["missing_ids"]
+        (row,) = verified["citations"]
+        assert row["evidence_id"] == ids[0] and row["code"] == "E18"
+        text = kb.evidence(owner, ids[0])["text"]
+        assert text[row["code_start"] : row["code_end"]] == "E18"
+        assert text[row["quote_start"] : row["quote_end"]] == "处理办法: 复位"
 
 
 @pytest.mark.asyncio

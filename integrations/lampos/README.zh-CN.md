@@ -13,7 +13,7 @@
 | `omnimind_sequence` | 用 `first` 和 `then` 分别描述两个不同事件。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 60）和 `limit`（1 至 5 组，默认 3） | `pairs` 中每组包含 `first` 和 `then` 两条证据、间隔秒数 `gap` 和排序分数 `score` |
 | `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
 | `omnimind_lookup` | 完整编码 `code`，可选 `collection`、`required_tags` 和 `limit`（1 至 10，默认 5） | `hits` 中包含当前证据 ID、原文及字符位置，`truncated` 标明结果是否截断 |
-| `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `expected`），或用 `question` 复核原始音画。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
+| `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `code` 和 `expected`），或用 `question` 复核原始音画。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
 
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
@@ -29,19 +29,21 @@
 
 编码共 2 至 64 个字符，由英文字母和数字组成，中间可用 `-`、`_`、`.`、`/` 分隔。检索忽略字母大小写，查 `SKU-209` 时不会命中 `SKU-209/2`。可提供 1 至 8 个不同的标签，文档必须逐一精确匹配。若 `truncated` 为真，先缩小范围再判断全部匹配结果是否一致。
 
-从结果中选出 1 至 6 个不同的 `evidence_id`，沿用原来的集合和标签调用 `omnimind_review`。
+从结果中选出 1 至 6 个不同的 `evidence_id`，沿用原来的编码、集合和标签调用 `omnimind_review`。
 
 ```json
-{"evidence_ids":["<evidence_id>"],"collection":"published-manuals","required_tags":["model:Maple"],"field":"SKU","expected":"SKU-209"}
+{"evidence_ids":["<evidence_id>"],"collection":"published-manuals","required_tags":["model:Maple"],"code":"SKU-209","field":"SKU","expected":"SKU-209"}
 ```
 
-字段核对会读取文本或 PDF 片段中独立完整的行。引用包含原文 `quote`、字段值 `value` 和原文在片段中的字符范围 `[quote_start, quote_end)`。请先看 `status` 再采用字段值。
+同一段文字可能包含多个条目。例如，E17 未写处理办法，E18 写着“复位”。传入 `code` 指定 E17，系统会将 E17 的处理办法标为证据不足。编号仅出现在识别或描述文字中，或字段归属不明确时，请回看原件。只需核对字段、不涉及特定编号时可以省略 `code`。
+
+字段核对会读取文本或 PDF 片段中独立完整的行。引用包含原文 `quote`、字段值 `value` 和原文在片段中的字符范围 `[quote_start, quote_end)`。传入 `code` 时，引用还会标出原文中的编号 `code` 和位置 `[code_start, code_end)`。两组位置均按 Unicode 码点计数，从零开始，结束位置不计入。请先看 `status` 再采用字段值。
 
 - `matched` 或 `mismatch` 表示各处取值一致，并给出与 `expected` 的比较结果。省略 `expected` 时，取值一致返回 `consistent`。
 - `conflict` 表示取值有冲突，应列出各个值及其来源。
 - `insufficient` 表示证据不足，可查 `missing_ids` 确认缺口。
 
-如需核对原始音画，可单独调用 `{"evidence_ids":["<图片证据ID>"],"question":"面板是什么颜色？"}`，省略 `field` 和 `expected`。此模式默认关闭。启用时由运营方配置[复核模型](../../docs/perception.md)，并为 OmniMind 服务设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`。模型会收到问题和选中的图片、PDF 页面、音频或视频采样。返回 `observed` 时，`answer` 是模型的观察，引用里的 `reviewed` 标明实际查看的内容。应核实观察结果，遇到 `insufficient` 时应说明证据不足。启用前请确认媒体处理和模型推理总耗时能控制在清单规定的 60 秒内。
+如需核对原始音画，可单独调用 `{"evidence_ids":["<图片证据ID>"],"question":"面板是什么颜色？"}`，省略 `code`、`field` 和 `expected`。此模式默认关闭。启用时由运营方配置[复核模型](../../docs/perception.md)，并为 OmniMind 服务设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`。模型会收到问题和选中的图片、PDF 页面、音频或视频采样。返回 `observed` 时，`answer` 是模型的观察，引用里的 `reviewed` 标明实际查看的内容。应核实观察结果，遇到 `insufficient` 时应说明证据不足。启用前请确认媒体处理和模型推理总耗时能控制在清单规定的 60 秒内。
 
 两个工具只使用当前版本。选中证据只要有一条已过期、不可读或不符合筛选条件，整次复核就会返回 422。请在原筛选范围内重新查找有效证据。
 
@@ -103,7 +105,7 @@
 
 每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
 
-1.9.0 版的六个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+1.10.0 版的六个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
@@ -155,7 +157,9 @@ Content-Type: application/yaml
 
 通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。
 
-从 1.8.x 升级时，先部署新版 OmniMind，在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`，再安装 1.9.0 清单。按需分别向 Agent 授予 `omnimind_lookup` 和 `omnimind_review` 权限。原有四个工具的路径和权限不变。更早的版本请对照 Runtime 配置示例核对全部六个路径，包括 `sequence` 和 `moments`。
+从 1.9.x 升级时，请先更新 OmniMind，再安装新版清单。六条路径及授权保持不变。请让 Agent 在查编号后，沿用同一编号核对字段。
+
+从 1.8.x 升级时，先部署新版 OmniMind，在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`，再安装 1.10.0 清单。按需分别向 Agent 授予 `omnimind_lookup` 和 `omnimind_review` 权限。原有四个工具的路径和权限不变。更早的版本请对照 Runtime 配置示例核对全部六个路径，包括 `sequence` 和 `moments`。
 
 业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
 
@@ -183,7 +187,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-成功时应看到十四行 PASS，分别对应检索范围、证据展开、按标签查完整编码、核对字段及引用、相似图片排序、文字和图片双向绑定、从首段查到后文绑定的图片并核实原文、核对已索引 PDF 的页面排名和引用、限定同一份 PDF 追问另一页内容、显式扩展到其他获授权的手册、带上文追问保留前两条命中并补充其他资料、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
+成功时应看到十五行 PASS，分别对应检索范围、证据展开、按标签查完整编码、核对字段及引用、区分同一片段中的相邻故障码、相似图片排序、文字和图片双向绑定、从首段查到后文绑定的图片并核实原文、核对已索引 PDF 的页面排名和引用、限定同一份 PDF 追问另一页内容、显式扩展到其他获授权的手册、带上文追问保留前两条命中并补充其他资料、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
 
 ### 业务验收
 

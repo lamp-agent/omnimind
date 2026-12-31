@@ -2258,7 +2258,7 @@ function pageRanks(scores) {
 }
 
 // Use the original search scope throughout a review, including after a language change.
-function reviewRequest({ collection, required_tags }, check) {
+function reviewRequest({ code, collection, required_tags }, check) {
   const expected = check.expected.trim();
   return {
     evidence_ids: [...check.selected],
@@ -2266,13 +2266,26 @@ function reviewRequest({ collection, required_tags }, check) {
     ...(required_tags ? { required_tags } : {}),
     ...(check.media
       ? { question: check.question.trim() }
-      : { field: check.field.trim(), ...(expected ? { expected } : {}) }),
+      : { code, field: check.field.trim(), ...(expected ? { expected } : {}) }),
   };
 }
 
-function reviewMatchesSelection(check, { status, citations, missing_ids, answer }) {
+function reviewMatchesSelection(check, { status, citations, missing_ids, answer }, code) {
   const ids = new Set([...citations.map((hit) => hit.evidence_id), ...missing_ids]);
   if (ids.size !== check.selected.size || [...ids].some((id) => !check.selected.has(id))) return false;
+  // A complete field needs a source span for the same identifier, even on a partial result.
+  if (
+    !check.media &&
+    citations.some(
+      (hit) =>
+        typeof hit.code !== 'string' ||
+        hit.code.toLowerCase() !== code.toLowerCase() ||
+        !Number.isSafeInteger(hit.code_start) ||
+        hit.code_start < 0 ||
+        hit.code_end !== hit.code_start + code.length,
+    )
+  )
+    return false;
   if (status === 'insufficient') return true;
   if (check.media) {
     return (
@@ -2293,6 +2306,11 @@ function staleLookup() {
 
 function openLookupSource(hit) {
   const ranges = hit.quote ? [{ start: hit.quote_start, end: hit.quote_end, quote: hit.quote }] : [];
+  // A lookup table may already include the code in the cited line. Never render it twice.
+  if (hit.code && (hit.code_end <= hit.quote_start || hit.code_start >= hit.quote_end)) {
+    ranges.push({ start: hit.code_start, end: hit.code_end, quote: hit.code });
+    ranges.sort((a, b) => a.start - b.start);
+  }
   details({ ...hit, id: hit.evidence_id }, true, ranges);
 }
 
@@ -2355,13 +2373,13 @@ function lookupOutcome(check, hits) {
     box.append(el('h2', { class: ok ? 'lookup-ok' : 'danger' }, statuses[status]));
   }
   citations.forEach((hit, i) => {
-    box.append(lookupSource(hit, observed ? '[' + (i + 1) + ']' : hit.value));
+    box.append(lookupSource(hit, observed ? '[' + (i + 1) + ']' : hit.code + ' · ' + hit.value));
   });
   for (const id of missing_ids) {
     const hit = hits.find((item) => item.evidence_id === id);
     const missing = check.media
       ? t('未获得完整的原件解读', 'No complete media review')
-      : t('缺少可核对的完整字段', 'Missing a complete field');
+      : t('无法确认该编号对应的字段值', 'No clear field value for this code');
     box.append(lookupSource(hit, el('span', { class: 'danger' }, missing)));
   }
   return box;
@@ -2372,12 +2390,12 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
   output.replaceChildren(
     div('list-heading', el('h2', {}, t('编号匹配', 'Code matches')), small(segmentCount(hits.length))),
   );
-  if (truncated)
+  if (truncated && hits.length)
     output.append(
       small(
         t(
-          '仅查到部分结果，可用标签或知识库缩小范围。',
-          'Results are partial. Narrow the search with tags or a collection.',
+          '只显示部分结果，核对仅限选中的片段。请用标签或知识库缩小范围。',
+          'Partial results. Checks cover only selected segments. Narrow by tag or collection.',
         ),
       ),
     );
@@ -2386,10 +2404,15 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
       div(
         'placeholder',
         small(
-          t(
-            '没有找到匹配的片段，请核对编号、标签和知识库。',
-            'No matching segments found. Check the code, tags and collection.',
-          ),
+          truncated
+            ? t(
+                '只检查了部分资料，暂未匹配。请用标签或知识库缩小范围。',
+                'No match in the checked subset. Narrow by tag or collection.',
+              )
+            : t(
+                '没有找到匹配的片段，请核对编号、标签和知识库。',
+                'No matching segments found. Check the code, tags and collection.',
+              ),
         ),
       ),
     );
@@ -2492,8 +2515,8 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
           )
         : t('请只选择 PDF、图片、音频或视频。', 'Select only PDFs, images, audio or video.')
       : t(
-          '选择 1 至 6 个片段，按原文中的独立行“字段名：值”核对。',
-          'Pick 1–6 segments. Checks use complete “Field: value” lines.',
+          '选择 1 至 6 个片段。编号和“字段名：值”须在同一片段的同一条目中。',
+          'Choose 1–6 segments. The code and field must share an entry in each segment.',
         );
     send.textContent = useMedia ? t('核对原件', 'Review media') : t('核对字段', 'Check field');
     send.disabled = !n || (useMedia ? !eligible || !question.value.trim() : !field.value.trim());
@@ -2521,8 +2544,10 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
         json: reviewRequest(lookup, check),
       });
       if (task.signal.aborted) return;
-      if (!reviewMatchesSelection(check, result)) {
-        throw new Error(t('返回的引用与所选片段不符。', 'Citations do not match the selection.'));
+      if (!reviewMatchesSelection(check, result, lookup.code)) {
+        throw new Error(
+          t('引用与编号或所选片段不符，请重新查询。', 'Code or source mismatch. Search again.'),
+        );
       }
       check.result = result;
       outcome.replaceChildren(lookupOutcome(check, hits));

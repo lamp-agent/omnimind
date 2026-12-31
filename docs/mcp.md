@@ -157,7 +157,7 @@ title and version. Say which details you could not verify.”
 | --- | --- | --- |
 | `kb_collections` | `{}` | Readable collection names, document and segment counts |
 | `kb_lookup` | `{"code":"E17","required_tags":["Model-X","v2"]}` | Current excerpts containing the exact code, with evidence IDs and a truncation flag |
-| `kb_review` | `{"evidence_ids":["<hit.evidence_id>"],"field":"Action","expected":"Open Help"}` | Field comparison with quoted lines, or observations for a media question |
+| `kb_review` | `{"evidence_ids":["<hit.evidence_id>"],"code":"E17","field":"Action","expected":"Open Help"}` | Field comparison with quoted lines, or observations for a media question |
 | `kb_search` | `{"query":"projector setup","modalities":["pdf","video"],"limit":5}` | Ranked evidence with a short excerpt |
 | `kb_evidence` | `{"evidence_id":"<hit.id>"}` | Up to 4,000 more characters. Pass back `next_offset` as `offset` while present |
 | `kb_preview` | `{"evidence_id":"<hit.id>","kind":"audio"}` | A short WAV clip or a JPEG image plus a citation |
@@ -217,12 +217,14 @@ separate from E170 and E17/1. Both tools accept an optional collection and
 `limit` excerpts (1–10, default 5). If `truncated` is true, narrow the scope
 before claiming that you have checked all instructions.
 
-Pass 1–6 distinct current evidence IDs to `kb_review` and repeat the filters.
+Pass 1–6 distinct current evidence IDs to `kb_review`. Repeat the code and filters.
+A field check with a code returns both the identifier and the field offsets.
+If no field belongs to the requested entry, report missing evidence.
 If any selection is stale, inaccessible or outside the filters, the whole
 request fails. Refresh the selection within the same scope.
 
 ```json
-{"evidence_ids":["<manual-id>","<quick-guide-id>"],"collection":"manuals","required_tags":["Model-X","v2"],"field":"Action","expected":"Open Help"}
+{"evidence_ids":["<manual-id>","<quick-guide-id>"],"collection":"manuals","required_tags":["Model-X","v2"],"code":"E17","field":"Action","expected":"Open Help"}
 ```
 
 Field checks use standalone lines such as `Action: Open Help` in document
@@ -483,11 +485,12 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 1 至 8 个不同标签，资料必须精确匹配全部标签。`limit` 控制查找条数，范围为 1 至 10，
 默认 5。若 `truncated` 为真，结果可能有遗漏，请缩小范围后再核对。
 
-从命中结果挑选 1 至 6 个不同的 `evidence_id`，带上相同的筛选条件调用 `kb_review`。
+从命中结果挑选 1 至 6 个不同的 `evidence_id`，将相同的编号和筛选条件传给 `kb_review`。
+字段引文中包含编号和字段各自的位置。若本条目缺少字段，不能借用下一条目的处理办法。
 任一证据过期、不可访问或不符合筛选条件时，整次调用失败。请在原范围内重新选取。
 
 ```json
-{"evidence_ids":["<手册证据编号>","<速查表证据编号>"],"collection":"manuals","required_tags":["Model-X","v2"],"field":"处理办法","expected":"打开帮助页"}
+{"evidence_ids":["<手册证据编号>","<速查表证据编号>"],"collection":"manuals","required_tags":["Model-X","v2"],"code":"E17","field":"处理办法","expected":"打开帮助页"}
 ```
 
 字段核对直接读取文档或 PDF 文字层中形如 `处理办法: 打开帮助页` 的独立行，无需调用模型。

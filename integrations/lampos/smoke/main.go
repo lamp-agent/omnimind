@@ -138,13 +138,70 @@ func checkManualReview(call func(string, map[string]any) []byte, manual result) 
 	}
 	check(json.Unmarshal(call("review", map[string]any{
 		"evidence_ids": []string{found.Hits[0].EvidenceID}, "required_tags": tags,
-		"field": "SKU", "expected": "SKU-209",
+		"field": "SKU", "code": "SKU-209", "expected": "SKU-209",
 	}), &review))
 	if review.Status != "matched" || len(review.Citations) != 1 ||
 		review.Citations[0].EvidenceID != manual.EvidenceID || review.Citations[0].Value != "SKU-209" {
 		panic("wrong manual field or citation")
 	}
 	fmt.Println("PASS field check matched the SKU and cited the selected evidence")
+}
+
+func checkFaultCodes(call func(string, map[string]any) []byte) {
+	tags := []string{"model:Maple", "v2"}
+	var found struct {
+		Hits []struct {
+			result
+			Quote string
+		}
+		Truncated bool
+	}
+	args := map[string]any{"code": "E17", "required_tags": tags, "collection": "published-manuals"}
+	check(json.Unmarshal(call("lookup", args), &found))
+	if found.Truncated || len(found.Hits) != 1 || found.Hits[0].EvidenceID == "" {
+		panic("expected a single troubleshooting guide")
+	}
+	hit := found.Hits[0]
+	args["evidence_ids"] = []string{hit.EvidenceID}
+	args["field"] = "处理办法"
+	args["expected"] = "复位"
+	var absent struct {
+		Status    string
+		Missing   []string `json:"missing_ids"`
+		Citations []json.RawMessage
+	}
+	check(json.Unmarshal(call("review", args), &absent))
+	if absent.Status != "insufficient" || len(absent.Citations) != 0 ||
+		len(absent.Missing) != 1 || absent.Missing[0] != hit.EvidenceID {
+		panic("E17 used the remedy belonging to a different entry")
+	}
+
+	args["code"] = "e18"
+	var present struct {
+		Status    string
+		Citations []struct {
+			result
+			Code       string
+			CodeStart  int `json:"code_start"`
+			CodeEnd    int `json:"code_end"`
+			Quote      string
+			QuoteStart int `json:"quote_start"`
+			QuoteEnd   int `json:"quote_end"`
+		}
+	}
+	check(json.Unmarshal(call("review", args), &present))
+	if present.Status != "matched" || len(present.Citations) != 1 {
+		panic("missing E18 remedy")
+	}
+	row := present.Citations[0]
+	text := []rune(hit.Quote)
+	if row.EvidenceID != hit.EvidenceID || row.Code != "E18" || row.Quote != "处理办法: 复位" ||
+		row.CodeStart < 0 || row.CodeStart >= row.CodeEnd || row.CodeEnd > row.QuoteStart ||
+		row.QuoteStart >= row.QuoteEnd || row.QuoteEnd > len(text) ||
+		string(text[row.CodeStart:row.CodeEnd]) != row.Code || string(text[row.QuoteStart:row.QuoteEnd]) != row.Quote {
+		panic("wrong fault code or field location")
+	}
+	fmt.Println("PASS E17 stayed unresolved and E18 cited the right code and remedy in the same passage")
 }
 
 func checkPages(call func(string, map[string]any) []byte, manual result) {
@@ -385,6 +442,7 @@ func main() {
 	}
 	fmt.Println("PASS evidence expansion preserved the ID and manual text")
 	checkManualReview(call, hit)
+	checkFaultCodes(call)
 
 	red := search(map[string]any{"query": "Sunrise", "modalities": []string{"image"}})
 	if red.Title != "Sunrise.png" {

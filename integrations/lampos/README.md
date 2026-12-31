@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.9.0) exposes six read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.10.0) exposes six read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
 Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
 
@@ -13,7 +13,7 @@ Use [the local model acceptance test](acceptance/README.md) to check whether an 
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
 | `omnimind_lookup` | A complete `code`, optional `collection`, `required_tags` and `limit` (1–10, default 5) | `hits` with current evidence IDs, quotes and character offsets, plus `truncated` |
-| `omnimind_review` | `evidence_ids` and either `field` with optional `expected` or a media `question`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
+| `omnimind_review` | `evidence_ids` and either `field` with optional `code` and `expected` or a media `question`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
 
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
@@ -29,19 +29,21 @@ Suppose the manual is tagged `model:Maple` and contains a line `SKU: SKU-209`. C
 
 Codes are 2–64 ASCII letters or digits with optional internal separators `-`, `_`, `.` and `/`. Case is ignored. A lookup for `SKU-209` excludes `SKU-209/2`. Each document must have **all** the supplied tags (1–8 distinct exact strings). If `truncated` is true, narrow the scope before making a claim about all matches.
 
-Choose up to six distinct `evidence_id` values from the results. Send them to `omnimind_review`, repeating the same filters.
+Choose up to six distinct `evidence_id` values from the results. Send them to `omnimind_review`, repeating the same `code`, `collection` and `required_tags`.
 
 ```json
-{"evidence_ids":["<evidence_id>"],"collection":"published-manuals","required_tags":["model:Maple"],"field":"SKU","expected":"SKU-209"}
+{"evidence_ids":["<evidence_id>"],"collection":"published-manuals","required_tags":["model:Maple"],"code":"SKU-209","field":"SKU","expected":"SKU-209"}
 ```
 
-A field check reads complete lines in text or PDF passages. A matching line yields a citation with the original `quote`, the extracted `value` and character offsets `[quote_start, quote_end)` within the passage. Read `status` before using the value.
+Use `code` to bind the field to the right entry. If E17 has no remedy in the source and E18 says “Reset”, a check for E17 must leave the remedy unresolved. If the code appears only in derived text or its association is unclear, open the original. Omit `code` for a field check that does not target a specific identifier.
+
+A field check reads complete lines in text or PDF passages. A matching line yields a citation with the original `quote`, the extracted `value` and character offsets `[quote_start, quote_end)` within the passage. With `code`, the citation also locates the original spelling using `code`, `code_start` and `code_end`. Both ranges count Unicode code points and exclude the end position. Read `status` before using the value.
 
 - `matched` or `mismatch` compares the shared value with `expected`. Omit `expected` for a consistency check (`consistent`).
 - `conflict` means the cited values disagree. Show the differing values and their sources.
 - `insufficient` means the selection cannot establish a value. Check `missing_ids` for gaps.
 
-For media, use a separate call such as `{"evidence_ids":["<image_evidence_id>"],"question":"What color is the panel?"}`. Omit `field` and `expected`. This mode is disabled by default. To enable it, configure [the reviewer](../../docs/perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` for the OmniMind service. The reviewer receives the question and selected image, PDF page, audio or video samples. An `observed` response includes the model's `answer` and `reviewed` samples in its citations. Treat these observations as untrusted. With `insufficient`, leave the question open. Check that media preparation and inference together fit the manifest’s 60-second review timeout before enabling this mode.
+For media, use a separate call such as `{"evidence_ids":["<image_evidence_id>"],"question":"What color is the panel?"}`. Omit `code`, `field` and `expected`. This mode is disabled by default. To enable it, configure [the reviewer](../../docs/perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` for the OmniMind service. The reviewer receives the question and selected image, PDF page, audio or video samples. An `observed` response includes the model's `answer` and `reviewed` samples in its citations. Treat these observations as untrusted. With `insufficient`, leave the question open. Check that media preparation and inference together fit the manifest’s 60-second review timeout before enabling this mode.
 
 Both tools use current evidence only. If any selected ID is stale, unavailable or outside the filters, review returns 422 for the entire selection. Find current evidence under the original filters before retrying.
 
@@ -155,7 +157,9 @@ Content-Type: application/yaml
 
 Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy.
 
-When upgrading from 1.8.x, deploy OmniMind first. Add `/integrations/lampos/lookup` and `/integrations/lampos/review` to the proxy and Runtime before installing the 1.9.0 manifest. Grant `omnimind_lookup` and `omnimind_review` separately to Agents that need them. The original four tools keep their routes and permissions. For earlier versions, check all six destinations against the runtime example, including `sequence` and `moments`.
+If upgrading from 1.9.x, update OmniMind first and install the new manifest. The six routes and grants stay the same. Ask the Agent to repeat the exact code on field checks after lookup.
+
+When upgrading from 1.8.x, deploy OmniMind first. Add `/integrations/lampos/lookup` and `/integrations/lampos/review` to the proxy and Runtime before installing the 1.10.0 manifest. Grant `omnimind_lookup` and `omnimind_review` separately to Agents that need them. The original four tools keep their routes and permissions. For earlier versions, check all six destinations against the runtime example, including `sequence` and `moments`.
 
 The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
 
@@ -183,7 +187,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces fourteen PASS lines covering collection filtering, evidence expansion, exact code lookup with a tag, a cited field check, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, a follow-up that finds another page within that PDF, explicit expansion to a different authorized manual, earlier questions preserving both leading hits and adding a relevant source, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Success produces fifteen PASS lines covering collection filtering, evidence expansion, exact code lookup with a tag, a cited field check, isolation of adjacent fault codes within a passage, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, a follow-up that finds another page within that PDF, explicit expansion to a different authorized manual, earlier questions preserving both leading hits and adding a relevant source, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
 
 ### Business acceptance
 

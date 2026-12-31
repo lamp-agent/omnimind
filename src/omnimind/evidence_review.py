@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .record_fields import CODE_PATTERN, fields_for_record
 from .storage import FIELDS, JOIN, hit_view, scope
 
 if TYPE_CHECKING:
@@ -19,7 +20,7 @@ _Tag = Annotated[str, Field(min_length=1, max_length=80, pattern=r"\S")]
 _Identifier = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S+$")]
 _CANDIDATES = 1024
 _FIELDS_PER_HIT = 8
-_CODE = r"^[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*$"
+_Code = Annotated[str, Field(min_length=2, max_length=64, pattern=rf"^{CODE_PATTERN}$")]
 
 
 class _Selection(BaseModel):
@@ -36,12 +37,13 @@ class _Selection(BaseModel):
 
 
 class LookupRequest(_Selection):
-    code: str = Field(min_length=2, max_length=64, pattern=_CODE)
+    code: _Code
     limit: int = Field(5, ge=1, le=10)
 
 
 class ReviewRequest(_Selection):
     evidence_ids: list[_Identifier] = Field(min_length=1, max_length=6)
+    code: _Code | None = None
     field: str | None = Field(None, min_length=1, max_length=64)
     expected: str | None = Field(None, min_length=1, max_length=160)
     question: str | None = Field(None, min_length=1, max_length=1024, pattern=r"\S")
@@ -52,6 +54,8 @@ class ReviewRequest(_Selection):
             raise ValueError("Choose different evidence IDs")
         if (self.field is None) == (self.question is None):
             raise ValueError("Use one field name or a media question")
+        if self.code is not None and self.field is None:
+            raise ValueError("Codes are available for field checks only")
         if self.expected is not None and self.field is None:
             raise ValueError("Expected values are available for field checks only")
         if self.field and re.search(r"[:：=]", self.field):
@@ -163,7 +167,15 @@ def lookup(kb: KnowledgeBase, who: Principal, request: LookupRequest) -> dict:
                 and match.end() - offset <= meta["char_end"] - meta["char_start"]
             )
             citation = _cite(hit, left, min(left + 320, len(text)))
-            rows.append({**citation, "match_source": "native" if native else "derived"})
+            rows.append(
+                {
+                    **citation,
+                    "code": match.group(),
+                    "code_start": match.start() - offset,
+                    "code_end": match.end() - offset,
+                    "match_source": "native" if native else "derived",
+                }
+            )
     return {"hits": rows, "truncated": False}
 
 
@@ -199,10 +211,12 @@ def _lines(hit: dict):
     meta = hit["meta"]
     text = hit["text"]
     # Text readers keep the original body first. Never treat appended captions as fields.
-    if "char_start" in meta and "char_end" in meta:
-        text = text[: meta["char_end"] - meta["char_start"]]
-    elif hit["modality"] == "pdf":
+    if "char_start" not in meta or "char_end" not in meta:
         return
+    native = meta["char_end"] - meta["char_start"]
+    if not 0 < native <= len(text):
+        return
+    text = text[:native]
     left = 0
     for line in text.splitlines(keepends=True):
         end = left + len(line)
@@ -217,32 +231,21 @@ def _lines(hit: dict):
 
 def _check_fields(hits: list[dict], request: ReviewRequest) -> dict:
     assert request.field is not None
-    key = re.compile(rf"^[ \t]*{re.escape(request.field)}[ \t]*[:：=][ \t]*(.*)$")
     citations = []
     missing = []
     values = set()
     for hit in hits:
         found = {}
-        incomplete = False
-        for offset, line in _lines(hit):
-            match = key.fullmatch(line)
-            if not match:
-                continue
-            value = match[1].strip()
-            if (
-                not value
-                or value.startswith(("=", ":", "："))
-                or not value.isprintable()
-                or len(value) > 160
-                or len(line) > 320
-            ):
-                incomplete = True
-                continue
+        matches, incomplete = fields_for_record(_lines(hit), request.field, request.code)
+        for line, value, anchor in matches:
             if value not in found:
-                found[value] = {**_cite(hit, offset, offset + len(line)), "value": value}
+                citation = _cite(hit, line.start, line.end)
+                if request.code is not None and anchor:
+                    citation.update(code=anchor.text, code_start=anchor.start, code_end=anchor.end)
+                found[value] = {**citation, "value": value}
                 if len(found) == _FIELDS_PER_HIT:
                     break
-        if not found or incomplete:
+        if incomplete:
             missing.append(hit["id"])
         values.update(found)
         citations.extend(found.values())

@@ -1,0 +1,163 @@
+"""Bind literal fields to explicit record identifiers in one native text segment."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+CODE_PATTERN = r"[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*"
+_CHINESE = (
+    r"(?:(?:故障|错误|报错|告警|异常|报警|问题)(?:码|代码|编号|号)|"
+    r"(?:产品|商品|物料|设备|工单|条目|记录)?(?:编码|代码|编号)|"
+    r"(?:产品|设备)?型号|料号|货号|序列号)"
+)
+_ENGLISH = (
+    r"(?:(?:fault|error|alarm|product|item|device|issue|ticket|part)[ _-]*)?"
+    r"(?:code|id|number|no\.?)|sku|model|p/n|serial(?: number)?|s/n|dtc"
+)
+_LABEL = re.compile(
+    rf"(?:(?:{_CHINESE}|{_ENGLISH})(?:[ \t]*[:：=][ \t]*|[ \t]+)|{_CHINESE}(?=[A-Za-z0-9]))",
+    re.ASCII | re.IGNORECASE,
+)
+# Short labels may also introduce prose. Require a code-shaped value with a digit.
+_SHORT_LABEL = re.compile(
+    r"(?:故障|错误|报错|问题|报警|条目|记录|error|fault|alarm|item|record)"
+    r"[ \t]*[:：=][ \t]*(?=[a-zA-Z0-9._/-]*[0-9])",
+    re.ASCII | re.IGNORECASE,
+)
+_CODE = re.compile(CODE_PATTERN)
+_HEADING = re.compile(r"(?:#{1,6}[ \t]+|[-*+][ \t]+|[0-9]+[.)、][ \t]+)")
+_SECTION = re.compile(
+    r"(?:第.{1,10}[章节篇部]|附录|(?:section|chapter|appendix)\b|[\[【>*_~`])",
+    re.ASCII | re.IGNORECASE,
+)
+_CELL = re.compile(r"[^|\t]+")
+_PAIR = re.compile(r"([^:：=]+)[:：=](.*)")
+_SINGLE_PAIR = re.compile(r"[^\t|:：=]+[ \t]*[:：=][ \t]*[^\t|]*")
+
+
+@dataclass(frozen=True)
+class Span:
+    """An exact substring with offsets relative to the selected evidence."""
+
+    start: int
+    text: str
+
+    @property
+    def end(self) -> int:
+        return self.start + len(self.text)
+
+
+@dataclass
+class _Record:
+    anchor: Span | None = None
+    values: list[tuple[Span, str]] = field(default_factory=list)
+    incomplete: bool = False
+
+
+def _identifier(cell: Span) -> tuple[Span | None, bool]:
+    """Return an identifier or flag an ambiguous identifier line. Never search free prose."""
+    text = cell.text.strip()
+    origin = cell.start + len(cell.text) - len(cell.text.lstrip())
+    heading = _HEADING.match(text)
+    left = heading.end() if heading else 0
+    right = len(text)
+    for opening, closing in (("[", "]"), ("【", "】"), ("**", "**"), ("__", "__"), ("`", "`")):
+        if text.startswith(opening, left) and text.endswith(closing):
+            left += len(opening)
+            right -= len(closing)
+            break
+    label = _LABEL.match(text, left) or _SHORT_LABEL.match(text, left)
+    if label:
+        left = label.end()
+    code = text[left:right]
+    marked = label or any(c.isdigit() for c in code)
+    if 2 <= len(code) <= 64 and _CODE.fullmatch(code) and marked:
+        return Span(origin + left, code), False
+    # In particular, a list such as "Code: E17, E18" has no single owner.
+    first = _CODE.match(code)
+    uncertain = bool(label or (first and any(c.isdigit() for c in first[0])))
+    return None, uncertain
+
+
+def _cells(offset: int, text: str) -> tuple[list[Span], bool]:
+    """A table row is independent. Keep the exact field cell for its citation."""
+    if "|" not in text and ("\t" not in text.strip() or _SINGLE_PAIR.fullmatch(text.strip())):
+        return [Span(offset, text)], False
+    cells = []
+    for match in _CELL.finditer(text):
+        stripped = match[0].strip()
+        if stripped:
+            cells.append(Span(offset + match.start() + match[0].index(stripped), stripped))
+    return cells, True
+
+
+def fields_for_record(
+    lines: Iterable[tuple[int, str]], key: str, code: str | None
+) -> tuple[list[tuple[Span, str, Span | None]], bool]:
+    """Return citable values and whether any selected record was incomplete."""
+    records = []
+    active = None
+    identifiers = set()
+    ambiguous = False
+    for offset, text in lines:
+        cells, table = _cells(offset, text)
+        anchors = []
+        uncertain = False
+        for cell in cells:
+            anchor, invalid = _identifier(cell)
+            if anchor:
+                identifiers.add(anchor.text.lower())
+                anchors.append(anchor)
+            uncertain |= invalid
+        if uncertain or len(anchors) > 1:
+            ambiguous = True
+            active = None
+            continue
+        if anchors:
+            active = _Record(anchors[0])
+            records.append(active)
+        elif (
+            table
+            or not _PAIR.fullmatch(text)
+            or _HEADING.match(text.strip())
+            or _SECTION.match(text.strip())
+        ):
+            # Never carry an identifier through a new section, gap or tabular row.
+            active = None
+        if table and not anchors:
+            continue
+        for cell in cells:
+            pair = _PAIR.fullmatch(cell.text)
+            if not pair or pair[1].strip(" \t") != key:
+                continue
+            if active is None:
+                if code is not None:
+                    continue
+                active = _Record()
+                records.append(active)
+            value = pair[2].strip()
+            if (
+                not value
+                or value.startswith(("=", ":", "："))
+                or not value.isprintable()
+                or len(value) > 160
+                or len(cell.text) > 320
+            ):
+                active.incomplete = True
+            else:
+                active.values.append((cell, value))
+        if table:
+            active = None
+
+    if code is None and (ambiguous or len(identifiers) > 1):
+        return [], True
+    matches = []
+    incomplete = False
+    for record in records:
+        if code is not None and (not record.anchor or record.anchor.text.lower() != code.lower()):
+            continue
+        incomplete |= record.incomplete or (code is not None and not record.values)
+        matches.extend((line, value, record.anchor) for line, value in record.values)
+    return matches, incomplete or not matches

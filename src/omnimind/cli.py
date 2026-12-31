@@ -166,6 +166,9 @@ def lookup_code(
 def review_selected(
     evidence_ids: Annotated[list[str], typer.Argument()],
     field: str | None = None,
+    code: Annotated[
+        str | None, typer.Option(help="Bind the field to this record identifier.")
+    ] = None,
     expected: str | None = None,
     question: str | None = None,
     collection: Library = None,
@@ -177,6 +180,7 @@ def review_selected(
 
     request = ReviewRequest(
         evidence_ids=evidence_ids,
+        code=code,
         field=field,
         expected=expected,
         question=question,

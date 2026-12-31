@@ -41,6 +41,10 @@ def test_support_demo_with_unrelated_machine_settings(tmp_path, monkeypatch):
     assert before["用户手册"] == after["用户手册"]
     prior, current = before["客服速查表"], after["客服速查表"]
     assert prior["version"] == 1 and current["version"] == 2
+    for citation in (*before.values(), *after.values()):
+        assert citation["code"] == "E17"
+        assert citation["code_start"] < citation["code_end"] <= citation["quote_start"]
+        assert citation["quote_end"] - citation["quote_start"] == len(citation["quote"])
     assert "打开设置页" in prior["quote"] and "打开帮助页" in current["quote"]
     history = report["history"]
     assert history["evidence_id"] == prior["evidence_id"] != current["evidence_id"]

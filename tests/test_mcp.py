@@ -683,6 +683,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         schemas = {tool.name: tool.inputSchema["properties"] for tool in tools}
         assert set(schemas["kb_lookup"]) == {"code", "collection", "required_tags", "limit"}
         assert set(schemas["kb_review"]) == {
+            "code",
             "evidence_ids",
             "collection",
             "required_tags",
@@ -952,6 +953,13 @@ async def _check_lookup_review(client, request, home, tmp_path, forbidden, forei
         (citation,) = checked.structuredContent["citations"]
         assert citation["evidence_id"] == eid and citation["value"] == "打开帮助页"
 
+        bound = (await request("kb_review", **query, code="e17")).structuredContent
+        assert bound["status"] == "consistent"
+        [line] = bound["citations"]
+        assert excerpt[line["code_start"] : line["code_end"]] == line["code"] == "E17"
+        assert line["code_end"] <= line["quote_start"]
+        wrong = (await request("kb_review", **query, code="E170")).structuredContent
+        assert wrong["status"] == "insufficient" and not wrong["citations"]
         limited = await request("kb_lookup", code="E17", limit=1)
         assert limited.structuredContent["truncated"] is True
         broader = await request("kb_lookup", code="E17")

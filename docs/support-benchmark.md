@@ -90,6 +90,7 @@ The runner checks that each pass returns the same ordered IDs, then scores each 
 `field_review_on_reference_sets` groups the 33 nonempty tagged queries by expected
 status. `status_correct` checks only the decision. `fully_correct` also requires exact
 values, evidence IDs, source revisions, excerpts, character offsets and missing IDs.
+Since 0.12.1 this check also verifies the identifier and its offsets on the same unchanged inputs.
 `lookup_and_review_correct` counts all 48 tagged queries, including the 15 that must
 return no evidence. `revision_and_scope` covers the eight retired entries and two
 entries outside the reader's grant. The run stops if a scope or revision check fails.

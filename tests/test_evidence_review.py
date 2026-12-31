@@ -58,6 +58,12 @@ def test_literal_code_and_scope(library):
     assert not result["truncated"]
     assert hit["evidence_id"] == main
     assert hit["match_source"] == "native"
+    assert hit["quote_start"] <= hit["code_start"] < hit["code_end"] <= hit["quote_end"]
+    assert (
+        kb.evidence(READER, main)["text"][hit["code_start"] : hit["code_end"]]
+        == hit["code"]
+        == "e17"
+    )
     assert "e17" in hit["quote"] and len(hit["quote"]) == 320
     assert not {"source", "meta", "tags"} & set(hit)
     assert kb.evidence(READER, main)["text"][hit["quote_start"] : hit["quote_end"]] == hit["quote"]
@@ -104,6 +110,71 @@ def test_derived_text_can_locate_but_not_confirm_a_field(library):
     [hit] = lookup(kb, READER, LookupRequest(code="E17"))["hits"]
     assert hit["match_source"] == "derived"
     assert check(kb, hit["evidence_id"], expected="取消")["status"] == "insufficient"
+
+
+def test_native_field_cannot_be_bound_to_a_code_in_ocr(library):
+    kb = library
+
+    class Describer:
+        def enrich(self, segments):
+            for s in segments:
+                s.text += "\nCode: E17\nRemedy: Reset"
+            return segments
+
+    kb.enricher = Describer()
+    path = kb.root.parent / "guide.pdf"
+    _pdf(path, ["Remedy: Reset", "Code: E17"])
+    kb.ingest(EDITOR, path, "manuals")
+    hits = lookup(kb, READER, LookupRequest(code="E17"))["hits"]
+    assert {h["match_source"] for h in hits} == {"native", "derived"}
+    for hit in hits:
+        request = ReviewRequest(
+            evidence_ids=[hit["evidence_id"]], code="E17", field="Remedy", expected="Reset"
+        )
+        result = review_evidence(kb, READER, request)
+        assert result["status"] == "insufficient" and not result["citations"]
+        assert result["missing_ids"] == request.evidence_ids
+
+
+def test_record_binding_does_not_cross_pages_or_partial_identifiers(library):
+    kb = library
+    path = kb.root.parent / "guide.pdf"
+    _pdf(path, ["Code: E17", "Remedy: Reset"])
+    doc = kb.ingest(EDITOR, path, "manuals")
+    ids = [h["id"] for h in kb.segments(READER, doc["id"])]
+    request = ReviewRequest(evidence_ids=ids, code="E17", field="Remedy")
+    result = review_evidence(kb, READER, request)
+    assert result == {"status": "insufficient", "answer": "", "citations": [], "missing_ids": ids}
+    prefix = "文" * 878 + "X-E17\n处理: 复位\n"
+    first = publish(kb, "overlap", prefix.ljust(999, "文") + "\n后续")
+    _, second = kb.segments(READER, kb.evidence(READER, first)["document_id"])
+    assert second["text"].startswith("E17\n处理: 复位")
+    assert check(kb, second["id"], code="E17")["status"] == "insufficient"
+
+
+def test_selected_records_only_and_literal_citations(library):
+    kb = library
+    missing = publish(kb, "missing", "故障码: E17\n故障码: E18\n处理: 复位")
+    valid = publish(kb, "source", "故障码: E18\n处理: 重启\n错误码：e17\n处理：复位")
+    result = check(kb, missing, valid, code="E17", expected="复位")
+    assert result["status"] == "insufficient" and result["missing_ids"] == [missing]
+    [citation] = result["citations"]
+    assert citation["code"] == "e17" and citation["evidence_id"] == valid
+    text = kb.evidence(READER, valid)["text"]
+    assert text[citation["code_start"] : citation["code_end"]] == "e17"
+    assert text[citation["quote_start"] : citation["quote_end"]] == "处理：复位"
+    for item in (missing, valid):
+        unbound = check(kb, item, expected="复位")
+        assert unbound["status"] == "insufficient" and unbound["citations"] == []
+    conflict = publish(
+        kb, "conflict", "故障码: E17\n处理: 复位\n处理: 咨询客服\n故障码: E18\n处理: 重启"
+    )
+    report = check(kb, conflict, code="e17")
+    assert report["status"] == "conflict"
+    assert {h["value"] for h in report["citations"]} == {"复位", "咨询客服"}
+    publish(kb, "source", "故障码: E17\n处理: 修订后")
+    with pytest.raises(KeyError):
+        check(kb, valid, conflict, code="E17")
 
 
 def test_line_values_and_incomplete_fields(library):
@@ -155,6 +226,11 @@ def test_pdf_pages_and_subtitles_have_independent_last_lines(library):
         {"field": "处理", "expected": "x\n"},
         {"field": "x", "question": "q"},
         {"question": "q", "expected": "blue"},
+        {"question": "q", "code": "E17"},
+        {"field": "x", "code": 17},
+        {"field": "x", "code": "E17 "},
+        {"field": "x", "code": "E--17"},
+        {"field": "x", "code": "A" * 65},
         {"field": "x", "required_tags": ["v2", "v2"]},
         {"field": "x", "agent": False},
         {"field": "x", "evidence_ids": ["a", "a"]},
@@ -179,7 +255,14 @@ async def test_http_and_cli(library, monkeypatch):
         )
         assert got.json()["hits"][0]["evidence_id"] == code
         body = {"field": "处理", "evidence_ids": [code]}
-        assert (await client.post("/api/review", json=body)).json()["status"] == "consistent"
+        legacy = (await client.post("/api/review", json=body)).json()
+        assert legacy["status"] == "consistent" and "code" not in legacy["citations"][0]
+        for identifier in ("E18", "e17"):
+            response = await client.post("/api/review", json={**body, "code": identifier})
+            assert response.json()["status"] == (
+                "consistent" if identifier == "e17" else "insufficient"
+            )
+        assert (await client.post("/api/review", json={**body, "code": "X--7"})).status_code == 422
         missing = await client.post("/api/review", json={**body, "required_tags": ["v3"]})
         assert missing.status_code == 404 and code not in missing.text
     monkeypatch.setattr(cli, "_kb", lambda: pytest.fail("unnecessary model initialization"))
@@ -192,6 +275,11 @@ async def test_http_and_cli(library, monkeypatch):
     result = runner.invoke(cli.app, ["review", code, "--field", "处理", "--expected", "取消"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["status"] == "matched"
+    result = runner.invoke(cli.app, ["review", code, "--field", "处理", "--code", "e17"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["citations"][0]["code"] == "E17"
+    rejected = runner.invoke(cli.app, ["review", code, "--field", "处理", "--code", "E18"])
+    assert json.loads(rejected.stdout)["status"] == "insufficient"
 
 
 def test_review_requires_actual_current_media_and_valid_references(library, monkeypatch):

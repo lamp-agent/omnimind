@@ -252,12 +252,19 @@ def _checks(kb, ticket, docs, hits, selected, counts):
             evidence_ids=ids,
             collection=PUBLIC,
             required_tags=list(ticket["tags"]),
+            code=ticket["code"],
             field=FIELD,
             expected=review["expected"],
         )
         result = review_evidence(kb, READER, req)
         same = result["status"] == status
-        return same, same and _correct(result, values, hits)
+        bindings = all(
+            row["code"].lower() == ticket["code"]
+            and row["code"] == hits[row["evidence_id"]]["text"][row["code_start"] : row["code_end"]]
+            and 0 <= row["code_start"] < row["code_end"] <= row["quote_start"]
+            for row in result["citations"]
+        )
+        return same, same and bindings and _correct(result, values, hits)
 
     same, exact = check(list(values))
     counts[status].update(tickets=1, status_correct=int(same), fully_correct=int(exact))
