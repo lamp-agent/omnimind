@@ -33,7 +33,25 @@ omnimind lookup E17 -c manuals
 
 Choose a tenant, collection and known query actually present in your library. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
 
-Before switching traffic, select the original encoder, check representative answers and old evidence IDs, open the corresponding media, and test the client grants separately. Keep the previous library intact. Switching a service requires an explicit restart against the recovered directory. Folder synchronization stays idle until you start it. If a source folder has moved or been replaced, review a dry run before resuming it. A restore preserves earlier folder ownership, including the original directory identity.
+Before switching traffic, select the original encoder, check representative answers and old evidence IDs, open the corresponding media, and test the client grants separately. Keep the previous library intact. Switching a service requires an explicit restart against the recovered directory. Folder synchronization stays idle until you start it. A restore preserves earlier folder ownership, including the original directory identity.
+
+### After replacing the source drive
+
+1. Stop the watcher. Keep the verified restored library and snapshot intact. If you can mount the **original directory** at its original path, run `omnimind sync-folder /srv/manuals -c manuals --dry-run` against the restored library with your usual tags. Resume without retirement only after checking the report. If the directory identity changed, even a preview can return `folder_unavailable_or_replaced`. Check the mount and permissions first.
+2. A copy at the same path on a new drive cannot take over the original sync history. Changing the path in the restored library can make two copies searchable. Do not edit the catalog or use `--allow-empty` to force a switch. Keep using the restored library for reads while you verify that the replacement folder has all expected files.
+3. To start a new history, use a **separate new library**. The example assumes one folder provides the entire collection and the library serves only that collection. Use the actual tenant, tags, encoder and extraction settings. Check the preview before running the import. Stop on any failure.
+
+~~~sh
+export OMNIMIND_HOME=/srv/omnimind/rebuilt-01
+export OMNIMIND_TENANT=helpdesk
+omnimind sync-folder /srv/manuals -c manuals --dry-run
+# Check the file list before continuing.
+omnimind sync-folder /srv/manuals -c manuals
+omnimind verify --collection manuals
+omnimind lookup E17 -c manuals
+~~~
+
+4. Compare counts, samples, originals and grants. A rebuild issues new document and evidence IDs. Keep the restored copy available separately for historical citations. For a shared library, account for every tenant, other sources and manual uploads before switching. Until then, keep serving the restored copy. Switch clients to only one library at a time, then start one watcher. Leave `--retire-missing` off until you have checked a new preview.
 
 ## 中文说明
 
@@ -54,7 +72,25 @@ omnimind lookup E17 -c manuals
 - 备份期间仍可检索。复制数据库和所需原件时，发布、撤回与删除操作会等待写锁，等待超过 120 秒可能超时。建议在业务低峰操作。压缩和完整校验在备份副本中进行，不占用原库的写锁。
 - 备份读取 SQLite 已提交的变更，保留可回查的历史资料。相同摘要和扩展名的原件只复制一份。授权文件、外部配置、权重、临时目录与检索缓存需分别管理。备份本身含原始资料和用户填写的来源信息，应放在受保护的存储中，另存一份到独立设备。摘要用于发现损坏，只恢复来源可信的备份。
 - 两次输出的摘要、租户数、版本数、片段数和原件数应一致。恢复后会生成新的内部资料库标识，原证据编号保持不变。示例中的租户、集合与故障码需要换成自己的已知样例。
-- 完整校验后，按原配置选用编码器，逐一确认授权、检索、历史引文和原件。恢复不会修改原库，也不会切换流量。确认可用后再单独重启服务并指定恢复目录。若源文件夹已移动或更换，先按[同步说明](folder-sync.md)预演。
+- 完整校验后，按原配置选用编码器，逐一确认授权、检索、历史引文和原件。恢复不会修改原库，也不会切换流量。确认可用后再单独重启服务并指定恢复目录。
+
+### 源盘更换后如何恢复同步
+
+1. 先停止轮询，保留已验证的恢复库和快照。若能把**原资料夹**重新挂载到原路径，先对恢复库执行 `omnimind sync-folder D:\Manuals -c manuals --dry-run`，补齐原来的标签。核对结果后再恢复同步，暂不开启撤下。若出现 `folder_unavailable_or_replaced`，先排查挂载与读取权限。
+2. 恢复库保留了原设备和目录身份。换盘后，即使路径相同，新建资料夹也无法接续旧来源，预演同样会停止。改路径后直接向恢复库导入，又可能让读者同时查到两份资料。请勿修改数据库或使用 `--allow-empty` 强行切换。先用恢复库提供查询，对照原清单核实新盘资料是否完整。
+3. 如需建立新的同步历史，选用**独立的新库目录**。下面假设库里只有一个集合，资料全部来自同一文件夹。沿用原租户、编码器和提取配置，每次都传全原有标签。先核对预演清单，再继续导入。任一步失败都应暂停切换。
+
+~~~powershell
+$env:OMNIMIND_HOME = 'D:\OmniMind\rebuilt-01'
+$env:OMNIMIND_TENANT = 'helpdesk'
+omnimind sync-folder D:\Manuals -c manuals --dry-run
+# 核对预演清单后再继续
+omnimind sync-folder D:\Manuals -c manuals
+omnimind verify --collection manuals
+omnimind lookup E17 -c manuals
+~~~
+
+4. 核对数量、抽样检索、原件和授权。重建会产生新的文档和证据编号，历史引用仍需单独回查恢复库。共享库有其他租户、来源或手工上传的资料时，先保留恢复库在线，确认所有资料均已妥善迁移后再切换。客户端每次只指向一个库，切换后只启动一个轮询进程。重新预演并核对待撤下清单后，再考虑启用 `--retire-missing`。
 
 ## Rehearse an upgrade and rollback
 

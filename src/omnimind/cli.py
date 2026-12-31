@@ -111,9 +111,9 @@ def sync_directory(
     ] = False,
 ):
     """Publish changed files in one folder. Missing files stay current by default."""
-    from contextlib import closing
+    from contextlib import closing, nullcontext
 
-    from .folder_sync import sync_folder, watch_folder
+    from .folder_sync import catalog_exists, sync_folder, watch_folder
     from .storage import scope
 
     if dry_run and watch is not None:
@@ -136,7 +136,9 @@ def sync_directory(
         return active
 
     options = dict(tags=tag, retire_missing=retire_missing, allow_empty=allow_empty)
-    with closing(_kb()) as kb:
+    # Opening a writable KnowledgeBase binds even an empty catalog to its encoder.
+    first_preview = dry_run and not catalog_exists(data)
+    with nullcontext(data) if first_preview else closing(_kb()) as kb:
         if watch is None:
             report = sync_folder(
                 kb, who, folder, collection, dry_run=dry_run, authorize=reauthorize, **options

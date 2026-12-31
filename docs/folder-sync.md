@@ -15,6 +15,7 @@ omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --watch 30
 ~~~
 
 - A preview reads file contents to compare hashes. It skips parsing, encoding, publication and retirement. A format error may therefore surface on the first real import.
+- With no `catalog.sqlite3` in `OMNIMIND_HOME`, the first preview leaves the destination untouched. It checks the grant, source paths, tags and file contents without initializing an encoder. Choose your encoder before opening the library or importing files. An existing catalog uses the normal library startup and checks the encoder and extraction settings. If another process creates the catalog during the preview, repeat the preview.
 - The first two commands make one pass each. The third runs immediately and waits 30 seconds between passes until you press **Ctrl+C**. Use a polling interval of at least one second and run previews separately. Allow time for reading every file. Use one watcher per folder and collection. A separate neural watcher may load another copy of the model.
 - Unchanged files keep the same document and evidence IDs. Each pass compares bytes by SHA-256, even when the modification timestamp is unchanged. Changing the label set or extraction settings can publish new revisions. Supply all desired tags on every run. Omitting them clears existing sync tags.
 - The CLI follows the configured ingestion pipeline. Processing a file can involve an external encoder if you configured one. Sync never writes into the source tree.
@@ -31,11 +32,15 @@ omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --retire-missin
 
 A rename creates a new source at the new relative path. The old one follows the missing-file policy. Retirement preserves originals, history and old citations. If the old name returns, it receives the next revision number. Use the separate document deletion operation only to remove an entire revision history.
 
+Each pass checks that this folder's current archived originals are present, regular files without links and match their expected sizes. When a pass can retire missing documents, including in a preview, it also checks SHA-256 once per distinct original before acquiring the retirement lock. This covers both retained files and retirement candidates. Allow extra read time for large archives.
+
+An `invalid_original` error blocks retirement. Run `omnimind verify --collection support` with the affected collection name and check the [recovery instructions](recovery.md) before retrying. Sync does not repair damaged originals. Use a full verification to check historical revisions or detect same-size damage between retirements.
+
 Sync limits retirement to revisions it published in this folder, tenant and collection. In one catalog transaction it checks that all present files still point to their expected revisions, checks missing paths and scans the directory entries and file metadata again before committing. This final scan does not reread the contents of every file. An incomplete scan, failed import, detected file change or conflicting publication cancels all retirements in the batch.
 
 The filesystem can change after a path has been checked. For a busy folder, pause edits during withdrawal or run another pass afterward to catch late changes. If there are no eligible files, inspect the folder and mount first. Only add `--allow-empty` to `--retire-missing` when you intend to withdraw every missing document from this source. This option still requires access to the original folder.
 
-Keep the root directory in place. A missing root or changed device or directory identity stops processing for that pass. If a mount disappears, restore it at its original path and check a fresh preview. Moving the entire folder to a new path starts a different source. Different tenants and collections have independent histories. A direct upload with a sync source name can create a conflict. Use a different source name for manually maintained documents.
+Keep the root directory in place. A missing root or changed device or directory identity stops processing for that pass. If a mount disappears, restore it at its original path and check a fresh preview. See [recovery after replacing the source drive](recovery.md#after-replacing-the-source-drive) if the original directory is unavailable. Moving the entire folder to a new path starts a different source. Different tenants and collections have independent histories. A direct upload with a sync source name can create a conflict. Use a different source name for manually maintained documents.
 
 ## Read the report
 
@@ -56,7 +61,7 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 
 把需要共享的手册、图片、录音和视频放在单独的资料夹中。从能够直接访问资料库的机器运行命令，沿用服务的 `OMNIMIND_HOME`、编码器和提取配置。原始资料夹和索引目录不能互相包含。同步和预演都需要目标知识库的写权限。默认轻量模式可离线使用。
 
-1. 参考[预演与发布](#preview-and-publish)，先加 `--dry-run` 对照文件内容和标签。预演只检查路径、文件可读性、散列值和入库配置。实际发布时才解析并编码内容。
+1. 参考[预演与发布](#preview-and-publish)，先加 `--dry-run` 对照文件内容和标签。若 `OMNIMIND_HOME` 下尚无 `catalog.sqlite3`，预演会核对权限、路径、标签和文件内容，不会创建目标目录或数据库，也不会初始化编码器。请在首次打开库或实际发布前选定编码器。已有库预演会按正常启动流程检查编码器和提取配置。若预演期间其他进程创建了库，请重新预演。
 2. 去掉 `--dry-run` 执行一次同步。每次传入完整标签，省略标签会清除同步文件已有的标签。内容和相关配置没变时，无需重新编码，文档与证据编号保持不变。
 3. 如需持续更新，使用 `--watch 30` 立即同步，此后每轮完成后等待 30 秒。间隔最短为 1 秒。预演与轮询要分开执行。按 Ctrl+C 停止。每轮会读取文件以核对内容。神经模型模式下请为独立同步进程预留内存和显存。
 4. 检查每轮的 `ok`、`counts` 和 `items`。报告只记录资料夹标识、相对路径、处理结果和版本等信息。若文件名敏感，请妥善保存。某一份文件失败时，其他已成功的文件保持可用。修正问题后重跑即可，轮询模式会自动重试。权限变更或撤销会停止轮询。
@@ -65,8 +70,12 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 
 **默认保留缺失文件。** 删除本地文件后，报告会标记 `missing`，当前知识库仍能查到它。改名按新路径入库，旧路径沿用缺失处理规则。需要从当前检索结果撤下旧文件时，先用 `--retire-missing --dry-run` 查看待撤下的清单，再去掉 `--dry-run`。原件、历史版本和旧引用仍可回查。原路径重新出现时，以新版本继续发布。
 
+每轮同步会检查本资料夹当前版本的归档原件是否存在、是否为无链接的普通文件、大小是否正确。如有待撤下的资料且允许撤下，预演和实际执行都会在撤下事务开始前额外核验归档原件的 SHA-256。保留和待撤下的资料都会检查，同一份原件每轮只读取一次。大资料库需要预留相应的读取时间。
+
+如报告出现 `invalid_original`，本轮暂停撤下。请将 `omnimind verify --collection support` 中的集合名替换成实际名称，核查原件并按[恢复说明](recovery.md)处理后再试。同步不会自动修复原件。需要检查历史版本或排查普通同步无法发现的等长损坏时，请执行完整校验。
+
 只有本资料夹在当前租户和集合中同步发布的版本才能撤下。系统在同一数据库事务中核对留存文件的版本和归属，检查每个缺失路径，并在提交前复查目录项与文件元数据。最后一次扫描无需重读全部文件内容。扫描不完整、检测到文件变化、入库失败或发布冲突时，本轮不会撤下任何资料。
 
 数据库事务无法锁定文件系统。检查过的路径仍可能发生变化。资料夹频繁变动时，建议撤下期间暂停编辑，或完成后再同步一轮。如果没有找到可导入文件，先确认目录与挂载状态。确实要撤下这个来源的全部缺失文件时，才同时指定 `--retire-missing --allow-empty`。
 
-请保持资料夹根目录不变。根目录不可用或设备、目录身份变化时，本轮暂停处理。挂载恢复后重新预演。整个资料夹改到新路径会被识别为新来源。隐藏项目、临时 Office 文件、硬链接、符号链接和目录联接均跳过。手工维护的文件请使用不同的来源名，避免与同步文件冲突。
+请保持资料夹根目录不变。根目录不可用或设备、目录身份变化时，本轮暂停处理。挂载恢复后重新预演。原目录无法找回时，请按[源盘更换后的恢复步骤](recovery.md#源盘更换后如何恢复同步)处理。整个资料夹改到新路径会被识别为新来源。隐藏项目、临时 Office 文件、硬链接、符号链接和目录联接均跳过。手工维护的文件请使用不同的来源名，避免与同步文件冲突。

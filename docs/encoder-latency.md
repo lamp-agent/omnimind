@@ -33,3 +33,17 @@ Reports include median and nearest-rank P95, wall time, process CPU time, proces
 先按上面的命令在干净进程里各跑一次关闭和开启缓存。神经模型只读本地目录，实际运行时用自己的模型路径。双模型可给定常驻层数 `--resident`，也可以用 `--decoder-mb` 给解码层分配预算。查询合批默认关闭，另加 `--batch-ms 6` 可以测试等待 6 毫秒收集请求的效果。
 
 测试向新库导入 8 条字幕，换只读身份，依次测首查、24 个不同问题、重复提问、4 人同时发同一个新问题，以及 4 人同时发不同问题。报告记录推理次数、延迟、内存和显存峰值，也会逐条比较单独推理和并发推理的向量、首位与前五排序。双模型的一次调用包含两个模型各自的推理。时间从同步检索开始，到拿到排序结果结束。真实网络、工作台、长媒体和大规模向量检索另测。
+
+## CPU measurements with EmbeddingGemma 2
+
+Three fresh processes used the [0.18.1 source](https://github.com/lamp-agent/omnimind/tree/41843560de300243895e68a5d89f571fc2a448e0), [pinned model](gemma.md), BF16, one PyTorch intra-op thread, Ubuntu 24.04 under WSL, Python 3.12.3, PyTorch 2.12.1+cpu and Transformers 5.27.1. Other workloads ran on the same Core i9-13900KF. Use `--device cpu --encoder gemma --gemma /path/to/embeddinggemma-2` and the flags in the table. Each cell gives **P95 milliseconds / encoder calls**.
+
+| Profile | 24 new | 32 repeats | 4 identical | 24 concurrent |
+| --- | ---: | ---: | ---: | ---: |
+| [`--cache-mb 0`](../benchmarks/results/latency/gemma-cpu-off.json) | 724 / 24 | 596 / 32 | 3,440 / 4 | 2,595 / 24 |
+| [`--cache-mb 4`](../benchmarks/results/latency/gemma-cpu-on.json) | 889 / 24 | 14 / 0 | 650 / 1 | 2,937 / 24 |
+| [`--cache-mb 4 --batch-ms 6`](../benchmarks/results/latency/gemma-cpu-batch.json) | 568 / 24 | 8 / 0 | 829 / 1 | 2,300 / 6 |
+
+Caching alone preserved every measured score and rank. Batching changed some concurrent scores. Compared with the serial embeddings, the minimum cosine was 0.999960041 and the maximum absolute coordinate difference was 0.001291811. All 24 top-five orders were unchanged on these eight cues. The six batches demonstrate fewer forward passes. Timing varied considerably even between unbatched serial phases. Opening took 3.0–53.2 seconds and first ingestion 39.9–50.6 seconds. Peak process RSS ranged from 1.00 to 1.02 GiB.
+
+同一问题连问 32 次，4 MiB 缓存省去了 32 次推理。四人同时问一个新问题，只调用一次模型。四人问不同问题，允许等待 6 毫秒后，24 个问题用六批完成。浮点分数有差异，这批问题的前五名顺序一致。短问题的串行时延也有明显波动，不能把单次计时差都归给配置变化。这个小库没有测长音视频或百万向量检索。

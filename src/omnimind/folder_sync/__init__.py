@@ -17,7 +17,7 @@ from ..media import modality_for
 from ..storage import scope
 from ..types import Principal
 from .catalog import CatalogView, Conflict
-from .files import Changed, scan
+from .files import Changed, InvalidOriginal, Originals, scan
 
 if TYPE_CHECKING:
     from ..core import KnowledgeBase
@@ -29,6 +29,15 @@ _ACTIONS = ("added", "updated", "unchanged", "missing", "retired", "skipped", "e
 
 class _GrantChanged(PermissionError):
     pass
+
+
+def catalog_exists(root: Path) -> bool:
+    """Only an absent catalog is new. Propagate permission and invalid path errors."""
+    try:
+        (root / "catalog.sqlite3").lstat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _tags(tags):
@@ -43,22 +52,22 @@ def _tags(tags):
     return sorted({tag.strip() for tag in tags})
 
 
-def _publish(catalog, tree, key, row, tags, check_grant, dry_run):
+def _publish(catalog, tree, key, row, tags, check_grant, dry_run, originals):
     if row and row["folder"] != catalog.folder:
         raise Conflict
     relative, fingerprint = tree.files[key]
     path = Path(relative)
+    suffix = path.suffix.lower()
     title = path.name.strip()
     source = catalog.prefix + key
     if len(source) > 512 or not title:
         raise ValueError("Invalid source name")
-    profile = catalog.kb._extractor_for(modality_for(path))
     digest = None
     if (
         row
         and row["retired_at"] is None
         and row["title"] == title
-        and row["extractor"] == profile
+        and row["extractor"] == catalog.kb._extractor_for(modality_for(path))
         and row["size"] == fingerprint[2]
         and json.loads(row["tags"]) == tags
     ):
@@ -69,7 +78,9 @@ def _publish(catalog, tree, key, row, tags, check_grant, dry_run):
     action = "added" if row is None else "updated"
     if dry_run:
         if digest is None:
-            tree.read(key)
+            digest = tree.read(key)
+        if originals is not None:
+            originals.check(digest, suffix, fingerprint[2], required=False)
         return action, None
 
     # Give the media parsers a stable, private copy. Unchanged files never
@@ -84,10 +95,11 @@ def _publish(catalog, tree, key, row, tags, check_grant, dry_run):
         claimed = True
 
     with tempfile.TemporaryDirectory(prefix="folder-", dir=catalog.kb.root) as scratch:
-        snapshot = Path(scratch) / ("input" + path.suffix.lower())
+        snapshot = Path(scratch) / ("input" + suffix)
         copied = tree.read(key, snapshot)
         if digest is not None and copied != digest:
             raise Changed
+        originals.check(copied, suffix, fingerprint[2], required=False)
         check_grant()
         doc = catalog.kb.ingest(
             catalog.who,
@@ -101,11 +113,12 @@ def _publish(catalog, tree, key, row, tags, check_grant, dry_run):
         if not claimed:
             # An identical upload won the race. Never adopt its document ID.
             raise Conflict
+        originals.check(copied, suffix, fingerprint[2])
         return action, doc
 
 
 def sync_folder(
-    kb: KnowledgeBase,
+    kb: KnowledgeBase | Path,
     who: Principal,
     folder: Path,
     collection: str,
@@ -116,7 +129,7 @@ def sync_folder(
     allow_empty: bool = False,
     authorize: Callable[[], Principal] | None = None,
 ) -> dict:
-    """Sync once. A failed item can be retried by simply running the command again."""
+    """Sync once. A bare library path is only valid for a first preview without a catalog."""
 
     def check_grant():
         if authorize is not None:
@@ -139,7 +152,14 @@ def sync_folder(
         raise ValueError("--allow-empty requires --retire-missing")
     labels = _tags(tags)
     root = Path(os.path.abspath(folder))
-    if root.is_relative_to(kb.root) or kb.root.is_relative_to(root):
+    if isinstance(kb, Path):
+        data = kb.resolve()
+        if not dry_run or catalog_exists(data):
+            raise ValueError("Only a new library preview accepts a path without a catalog")
+        kb = None
+    else:
+        data = kb.root
+    if root.is_relative_to(data) or data.is_relative_to(root):
         raise ValueError("Keep the source folder and index in separate directory trees")
     catalog = CatalogView.for_folder(kb, who, collection, root)
     counts = dict.fromkeys(_ACTIONS, 0)
@@ -167,7 +187,7 @@ def sync_folder(
 
     try:
         tree = scan(root)
-        heads = catalog.latest(tree.identity)
+        heads = catalog.latest(tree.identity) if kb is not None else {}
     except (Changed, OSError):
         record(".", "errors", reason="folder_unavailable_or_replaced")
         return report
@@ -179,11 +199,34 @@ def sync_folder(
     for path, reason in tree.errors:
         record(path, "errors", reason=reason)
 
+    current = {
+        key: row
+        for key, row in heads.items()
+        if row["folder"] == catalog.folder and row["retired_at"] is None
+    }
+    missing = {key: row for key, row in current.items() if key not in tree.files}
+    verify_bytes = bool(retire_missing and missing and report["ok"] and (tree.files or allow_empty))
+    originals = Originals(kb.objects, full=verify_bytes) if kb is not None else None
+    # Check all current heads first. A renamed file with the same bytes could
+    # otherwise recreate a missing object and mask the damage before withdrawal.
+    invalid = set()
+    for key, row in current.items():
+        try:
+            originals.check(row["digest"], row["suffix"], row["size"])
+        except InvalidOriginal:
+            invalid.add(key)
+            missing.pop(key, None)
+            relative = tree.files[key][0] if key in tree.files else key
+            record(relative, "errors", reason="invalid_original")
     present = {}
     for key in sorted(tree.files):
+        if key in invalid:
+            continue
         relative, _ = tree.files[key]
         try:
-            action, doc = _publish(catalog, tree, key, heads.get(key), labels, check_grant, dry_run)
+            action, doc = _publish(
+                catalog, tree, key, heads.get(key), labels, check_grant, dry_run, originals
+            )
             if retire_missing and not dry_run:
                 present[key] = doc["id"]
             record(relative, action, doc=doc)
@@ -193,15 +236,14 @@ def sync_folder(
             record(relative, "errors", reason="file_changed")
         except Conflict:
             record(relative, "errors", reason="source_conflict")
+        except InvalidOriginal:
+            record(relative, "errors", reason="invalid_original")
         except (OSError, sqlite3.Error, ValueError, RuntimeError):
             record(relative, "errors", reason="read_or_index_failed")
 
-    missing = {
-        key: row
-        for key, row in heads.items()
-        if row["folder"] == catalog.folder and row["retired_at"] is None and key not in tree.files
-    }
     check_grant()
+    if kb is None and catalog_exists(data):
+        record(".", "errors", reason="catalog_changed")
     if retire_missing and missing and report["ok"]:
         if not tree.files and not allow_empty:
             record(".", "errors", reason="empty_folder")
@@ -212,8 +254,9 @@ def sync_folder(
                 if dry_run:
                     for key in missing:
                         tree.check_missing(key)
+                    originals.recheck()
                 else:
-                    catalog.retire(tree, missing, check_grant, present)
+                    catalog.retire(tree, missing, check_grant, present, originals)
             except _GrantChanged:
                 raise
             except Conflict as exc:

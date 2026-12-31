@@ -6,7 +6,7 @@ from contextlib import closing
 
 import pytest
 
-from omnimind import folder_sync
+from omnimind import cli, folder_sync
 from omnimind.core import KnowledgeBase
 from omnimind.folder_sync import files, sync_folder, watch_folder
 from omnimind.types import Principal
@@ -45,6 +45,70 @@ def run(kb, root, **kwargs):
 def epoch(kb):
     with kb.connection() as db:
         return int(db.execute("SELECT value FROM settings WHERE key='epoch'").fetchone()[0])
+
+
+@pytest.mark.parametrize("existing_directory", [False, True])
+def test_cli_first_preview_creates_no_library_or_encoder(
+    folder, tmp_path, monkeypatch, capsys, existing_directory
+):
+    data = tmp_path / "data"
+    if existing_directory:
+        data.mkdir()
+    put(folder, "sub/first.txt")
+    put(folder, ".hidden/second.txt")
+    put(folder, "ignored.unknown")
+    monkeypatch.setenv("OMNIMIND_HOME", str(data))
+    monkeypatch.setattr(cli, "_who", lambda: OWNER)
+
+    def fail(*args, **kwargs):
+        pytest.fail("First preview must not initialize a library")
+
+    monkeypatch.setattr(KnowledgeBase, "__init__", fail)
+    cli.sync_directory(folder, "manuals", dry_run=True, retire_missing=True)
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] and report["dry_run"] and report["counts"]["skipped"] == 2
+    assert report["items"] == [{"path": "sub/first.txt", "action": "added"}]
+    assert (
+        report["folder_id"]
+        == folder_sync.CatalogView.for_folder(None, OWNER, "manuals", folder).folder
+    )
+    assert data.exists() == existing_directory
+    if existing_directory:
+        assert not list(data.iterdir())
+
+
+def test_empty_catalog_preview_still_checks_grants_and_paths(folder, tmp_path, monkeypatch):
+    put(folder)
+    data = tmp_path / "new"
+    monkeypatch.setenv("OMNIMIND_HOME", str(data))
+    grants = iter([OWNER, OWNER, READER])
+    monkeypatch.setattr(cli, "_who", lambda: next(grants))
+    with pytest.raises(PermissionError):
+        cli.sync_directory(folder, "manuals", dry_run=True)
+    with pytest.raises(ValueError):
+        run(data, folder)
+    with pytest.raises(ValueError):
+        run(folder / "nested", folder, dry_run=True)
+    assert not data.exists() and not (folder / "nested").exists()
+
+
+def test_initial_preview_cannot_ignore_an_existing_or_racing_catalog(folder, tmp_path, monkeypatch):
+    put(folder)
+    data = tmp_path / "new"
+    read = files.Snapshot.read
+
+    def create_after_read(tree, key, output=None):
+        digest = read(tree, key, output)
+        data.mkdir()
+        (data / "catalog.sqlite3").write_bytes(b"another writer")
+        return digest
+
+    monkeypatch.setattr(files.Snapshot, "read", create_after_read)
+    result = run(data, folder, dry_run=True)
+    assert not result["ok"] and result["items"][-1]["reason"] == "catalog_changed"
+    with pytest.raises(ValueError):
+        run(data, folder, dry_run=True)
+    assert (data / "catalog.sqlite3").read_bytes() == b"another writer"
 
 
 def test_dry_run_stable_ids_revisions_and_hashes(kb, folder, monkeypatch):
@@ -417,6 +481,124 @@ def test_present_check_handles_large_batches_and_non_ascii_sources(kb, folder):
         with pytest.raises(folder_sync.Conflict) as failure:
             view._check_present(db, {**stale, "指引.txt": doc["id"]}, identity)
         assert failure.value.keys == set(stale)
+
+
+@pytest.mark.parametrize("damage", ["missing", "short", "directory", "hardlink"])
+def test_bad_archived_original_blocks_retirement_and_revision(kb, folder, tmp_path, damage):
+    live = put(folder, "first.txt", "violet")
+    removed = put(folder, "second.txt", "orange")
+    assert run(kb, folder)["ok"]
+    docs = kb.documents(READER)
+    original = kb.content(READER, next(doc["id"] for doc in docs if doc["title"] == live.name))
+    removed.unlink()
+    if damage == "hardlink":
+        os.link(original, tmp_path / "alias")
+    else:
+        original.unlink()
+        if damage == "short":
+            original.write_bytes(b"x")
+        elif damage == "directory":
+            original.mkdir()
+
+    for options in ({}, {"dry_run": True, "retire_missing": True}, {"retire_missing": True}):
+        report = run(kb, folder, **options)
+        assert not report["ok"] and report["counts"]["missing"] == 1
+        assert report["items"][0] == {
+            "path": "first.txt",
+            "action": "errors",
+            "reason": "invalid_original",
+        }
+        assert original.name not in json.dumps(report)
+        assert report["counts"]["unchanged"] == report["counts"]["retired"] == 0
+    live.write_text("changed", encoding="utf8")
+    assert not run(kb, folder, retire_missing=True)["ok"]
+    assert kb.documents(READER) == docs and epoch(kb) == 2
+
+
+@pytest.mark.parametrize("damaged", ["live.txt", "gone.txt"])
+def test_withdrawal_checks_same_size_corruption_on_both_sides(kb, folder, damaged):
+    put(folder, "live.txt", "violet")
+    gone = put(folder, "gone.txt", "orange")
+    assert run(kb, folder)["ok"]
+    docs = {doc["title"]: doc for doc in kb.documents(READER)}
+    original = kb.content(READER, docs[damaged]["id"])
+    saved = original.read_bytes()
+    original.write_bytes(b"x" * len(saved))
+    gone.unlink()
+    assert run(kb, folder)["ok"]  # No expensive archive hashing in an ordinary pass.
+    for preview in (True, False):
+        report = run(kb, folder, retire_missing=True, dry_run=preview)
+        assert not report["ok"] and report["counts"]["retired"] == 0
+        [error] = [item for item in report["items"] if item["action"] == "errors"]
+        assert error == {"path": damaged, "action": "errors", "reason": "invalid_original"}
+        assert epoch(kb) == 2 and len(kb.documents(READER)) == 2
+    original.write_bytes(saved)
+    assert run(kb, folder, retire_missing=True)["counts"]["retired"] == 1
+
+
+def test_reused_original_checked_before_publication(kb, folder):
+    put(folder, "first.txt", "violet")
+    assert run(kb, folder)["ok"]
+    [doc] = kb.documents(READER)
+    kb.content(READER, doc["id"]).write_bytes(b"x")
+    put(folder, "another.txt", "violet")
+    report = run(kb, folder)
+    assert report["counts"]["errors"] == 2 and kb.documents(READER) == [doc]
+    assert all(item["reason"] == "invalid_original" for item in report["items"])
+
+
+def test_rename_does_not_hide_a_missing_original(kb, folder):
+    old = put(folder, "old.txt")
+    assert run(kb, folder)["ok"]
+    [doc] = kb.documents(READER)
+    original = kb.content(READER, doc["id"])
+    original.unlink()
+    old.rename(folder / "new.txt")
+    report = run(kb, folder, retire_missing=True)
+    assert report["counts"]["errors"] == 2 and report["counts"]["retired"] == 0
+    assert kb.documents(READER) == [doc] and not original.exists()
+
+
+def test_archive_hash_once_per_object_only_with_retirement_candidates(kb, folder, monkeypatch):
+    put(folder, "one.txt")
+    put(folder, "two.txt")
+    removed = put(folder, "three.txt")
+    reads = []
+    read = files._read_path
+
+    def count_archive(path, *args):
+        if path.parent == kb.objects:
+            reads.append(path)
+        return read(path, *args)
+
+    monkeypatch.setattr(files, "_read_path", count_archive)
+    assert run(kb, folder, retire_missing=True)["ok"]
+    assert run(kb, folder, retire_missing=True)["ok"]
+    removed.unlink()
+    assert run(kb, folder)["ok"]
+    assert reads == []
+    assert run(kb, folder, retire_missing=True)["counts"]["retired"] == 1
+    assert len(reads) == 1
+
+
+def test_late_archive_loss_cancels_all_retirements(kb, folder, monkeypatch):
+    put(folder, "present.txt", "current")
+    gone = put(folder, "gone.txt", "obsolete")
+    assert run(kb, folder)["ok"]
+    docs = kb.documents(READER)
+    original = kb.content(READER, next(doc["id"] for doc in docs if doc["title"] == "present.txt"))
+    gone.unlink()
+    check = files.Snapshot.check_missing
+
+    def remove_archive(tree, key):
+        check(tree, key)
+        original.unlink()
+
+    monkeypatch.setattr(files.Snapshot, "check_missing", remove_archive)
+    report = run(kb, folder, retire_missing=True)
+    assert not report["ok"] and report["counts"]["retired"] == 0
+    assert any(item.get("reason") == "retirement_cancelled" for item in report["items"])
+    assert epoch(kb) == 2 and kb.documents(READER) == docs
 
 
 def test_hard_links_do_not_hide_managed_documents(kb, folder, tmp_path):

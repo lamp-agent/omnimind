@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import stat
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -40,6 +41,81 @@ def _same_descriptor(fd, expected):
     # Path checks still compare the full fingerprint before and after the read.
     actual = _fingerprint(os.fstat(fd))
     return actual[:4] == expected[:4] if os.name == "nt" else actual == expected
+
+
+def _read_path(path, fingerprint, output=None):
+    size = fingerprint[2]
+    digest = hashlib.sha256()
+    flags = os.O_RDONLY
+    for name in ("O_BINARY", "O_NONBLOCK", "O_NOFOLLOW"):
+        flags |= getattr(os, name, 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as source, output.open("xb") if output else nullcontext() as dest:
+        if not _same_descriptor(fd, fingerprint):
+            raise Changed
+        copied = 0
+        while chunk := source.read(1024 * 1024):
+            copied += len(chunk)
+            if copied > size:
+                raise Changed
+            digest.update(chunk)
+            if dest is not None:
+                dest.write(chunk)
+        if copied != size or not _same_descriptor(fd, fingerprint):
+            raise Changed
+    return digest.hexdigest()
+
+
+class InvalidOriginal(Exception):
+    """A retained original is unavailable or disagrees with its catalog entry."""
+
+
+@dataclass
+class Originals:
+    root: Path
+    full: bool
+    checked: dict[Path, tuple] = field(default_factory=dict)
+    invalid: set[Path] = field(default_factory=set)
+
+    def check(self, digest, suffix, size, *, required=True):
+        if (
+            not isinstance(digest, str)
+            or not re.fullmatch("[0-9a-f]{64}", digest)
+            or suffix not in SUPPORTED_EXTENSIONS
+        ):
+            raise InvalidOriginal
+        path = self.root / (digest + suffix)
+        if path in self.invalid:
+            raise InvalidOriginal
+        try:
+            _directory(self.root)
+            try:
+                fingerprint = _fingerprint(path.lstat())
+            except FileNotFoundError:
+                # Ingest creates new objects but reuses existing objects by name.
+                if not required and path not in self.checked:
+                    return
+                raise
+            if fingerprint[2] != size:
+                raise Changed
+            if self.full:
+                if path in self.checked:
+                    if self.checked[path] != fingerprint:
+                        raise Changed
+                else:
+                    if _read_path(path, fingerprint) != digest:
+                        raise Changed
+                    self.checked[path] = fingerprint
+        except (Changed, OSError) as exc:
+            self.invalid.add(path)
+            raise InvalidOriginal from exc
+
+    def recheck(self):
+        """Only compare metadata under the writer lock. Hashing happens before it."""
+        _directory(self.root)
+        for path, expected in self.checked.items():
+            if _fingerprint(path.lstat()) != expected:
+                raise Changed
 
 
 def relative_key(relative: str) -> str:
@@ -125,26 +201,9 @@ class Snapshot:
         if not 0 < size <= Limits().file_bytes:
             raise ValueError("Invalid file size")
         self.check_file(key)
-        digest = hashlib.sha256()
-        flags = os.O_RDONLY
-        for name in ("O_BINARY", "O_NONBLOCK", "O_NOFOLLOW"):
-            flags |= getattr(os, name, 0)
-        fd = os.open(self.root / relative, flags)
-        with os.fdopen(fd, "rb") as source, output.open("xb") if output else nullcontext() as dest:
-            if not _same_descriptor(fd, fingerprint):
-                raise Changed
-            copied = 0
-            while chunk := source.read(1024 * 1024):
-                copied += len(chunk)
-                if copied > size:
-                    raise Changed
-                digest.update(chunk)
-                if dest is not None:
-                    dest.write(chunk)
-            if copied != size or not _same_descriptor(fd, fingerprint):
-                raise Changed
+        digest = _read_path(self.root / relative, fingerprint, output)
         self.check_file(key)
-        return digest.hexdigest()
+        return digest
 
 
 def _safe_name(name):

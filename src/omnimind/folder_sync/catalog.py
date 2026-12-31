@@ -36,7 +36,7 @@ class Conflict(Exception):
 
 @dataclass(frozen=True)
 class CatalogView:
-    kb: KnowledgeBase
+    kb: KnowledgeBase | None
     who: Principal
     collection: str
     folder: str
@@ -60,7 +60,7 @@ class CatalogView:
             ownership = "f.folder, f.identity" if has_owners else "NULL AS folder, NULL AS identity"
             join = "LEFT JOIN folder_revisions f ON f.doc=d.id" if has_owners else ""
             rows = db.execute(
-                f"""SELECT d.id,d.version,d.source,d.title,d.tags,d.digest,d.size,d.extractor,
+                f"""SELECT d.id,d.version,d.source,d.title,d.tags,d.digest,d.suffix,d.size,d.extractor,
                     d.retired_at,{ownership} FROM documents d {join}
                     WHERE d.tenant=? AND d.collection=? AND d.source GLOB ?
                     AND NOT EXISTS (SELECT 1 FROM documents later WHERE later.tenant=d.tenant
@@ -117,7 +117,7 @@ class CatalogView:
         if stale:
             raise Conflict(stale)
 
-    def retire(self, tree, missing, check_grant, present):
+    def retire(self, tree, missing, check_grant, present, originals):
         """All retirements use one transaction. They preserve evidence and original bytes."""
         with self.kb._writer, self.kb.connection(write=True) as db:
             self._check_present(db, present, tree.identity)
@@ -142,6 +142,7 @@ class CatalogView:
                 )
                 if changed.rowcount != 1:
                     raise Conflict
+            originals.recheck()
             # An early missing path may have returned while we checked later
             # paths. Recheck directory entries and metadata without opening files.
             if scan(tree.root) != tree:
