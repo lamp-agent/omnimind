@@ -5,7 +5,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
-from test_lampos_receipts import _turn as ticket_turn
+from test_lampos_receipts import _identity
 from test_lampos_receipts import wire as wire
 from test_policy import library as library
 
@@ -26,7 +26,7 @@ def issue(wire, library):
         add(text=text)
         args = {**_QUERY, **options}
         tool = resolve_policy(kb, _READER, PolicyRequest(**args))
-        identity = asdict(ticket_turn())
+        identity = _identity()
         identity["question"] = f"{args['on']} 研发部按 TR-7 的住宿上限是多少？"
         user, proposal, _, final = wire["events"]
         user["text"] = identity["question"]
@@ -134,7 +134,7 @@ def test_invalid_backend_query_never_starts_a_turn():
         {"required_tags": ["a", "a"]},
     ):
         with pytest.raises(ValueError):
-            PolicyTurn(**asdict(ticket_turn()), **{**_QUERY, **change})
+            PolicyTurn(**_identity(), **{**_QUERY, **change})
 
 
 def test_call_and_echo_must_each_match_the_backend_query(wire, issue):

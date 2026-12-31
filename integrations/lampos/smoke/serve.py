@@ -13,32 +13,38 @@ from pathlib import Path
 import uvicorn
 from PIL import Image
 
-# Shared mode uses the installed service and the matching console scripts.
+# The shared and two-agent checks use the installed package.
 BRIDGE = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     if sys.argv[1:] == ["--shared"]:
         sys.path.insert(0, str(BRIDGE / "smoke"))
     elif not sys.argv[1:]:
         sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
-    else:
-        raise SystemExit("Expected no arguments or --shared")
+    elif sys.argv[1:] != ["--agents"]:
+        raise SystemExit("Expected no arguments, --shared or --agents")
 
 
 def configure(home: Path, port: int) -> None:
     fixture = json.loads(sys.stdin.buffer.readline())
-    cfg = json.loads((BRIDGE / "bridge.example.json").read_bytes())
+    examples = BRIDGE / "agents" if sys.argv[1:] == ["--agents"] else BRIDGE
+    cfg = json.loads((examples / "bridge.example.json").read_bytes())
     cfg["origin"] = f"http://127.0.0.1:{port}"
     cfg["jwks_file"] = "smoke.jwks.json"
-    # Keep the example's original, implicit tool grant for the first Agent.
-    (legacy,) = cfg["grants"]
-    cfg["grants"].append(
-        {
-            **legacy,
-            "agent_id": "decision-expert",
-            "collections": ["published-decisions"],
-            "tools": ["omnimind_ticket", "omnimind_policy"],
-        }
-    )
+    if examples == BRIDGE:
+        # Keep the example's original, implicit tool grant for the first Agent.
+        (legacy,) = cfg["grants"]
+        cfg["grants"].append(
+            {
+                **legacy,
+                "agent_id": "decision-expert",
+                "collections": ["published-decisions"],
+                "tools": ["omnimind_ticket", "omnimind_policy"],
+            }
+        )
+    elif len(cfg["grants"]) != 2 or any(
+        set(rule["tools"]) != {"omnimind_lookup", "omnimind_evidence"} for rule in cfg["grants"]
+    ):
+        raise ValueError("Expected two grants for lookup and evidence only")
     (home / cfg["jwks_file"]).write_text(json.dumps(fixture["jwks"]), encoding="utf8")
     (home / "bridge.json").write_text(json.dumps(cfg), encoding="utf8")
     (home / "access.json").write_text('{"tokens":[]}', encoding="utf8")
@@ -155,6 +161,16 @@ def fixture_app(home: Path):
 
     kb = KnowledgeBase(home / "kb")
     who = Principal("helpdesk", frozenset({"*"}), True)
+    if sys.argv[1:] == ["--agents"]:
+        for shelf, label in (
+            ("published-manuals", "Public"),
+            ("manuals-private", "Manuals"),
+            ("service-private", "Service"),
+        ):
+            path = home / "guide.txt"
+            path.write_bytes(f"ALD-77\nDesk: {label}".encode())
+            kb.ingest(who, path, shelf)
+        return create_app(kb)
     manuals = {}
     for group, sku in (("internal", "SKU-990"), ("published-manuals", "SKU-209")):
         path = home / (group + ".txt")

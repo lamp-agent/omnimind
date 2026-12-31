@@ -1,6 +1,6 @@
 # LampOS 接入 OmniMind
 
-[English](README.md)
+[English](README.md) · [两个 Agent 共用一座库，私有资料分开授权](agents/README.md)
 
 业务系统继续通过 LampOS Agent API 调用 Agent。1.12.0 版扩展提供八个只读工具。知识库每次收到请求，都会核对实际调用者的身份和可读范围。**新增的工单和制度核对必须逐项授权**，升级不会扩大原有权限。
 
@@ -33,9 +33,9 @@
 {"question":"Maple v2 报 E17，怎么处理？","collection":"published-manuals"}
 ```
 
-只有属于 E17 的“处理办法”可以作答。若 E17 只写了现象，下一条 E18 的处理办法不能拿来填补。核对其他字段时传入原文字段名 `field`。要验证拟采用的值，可以加 `expected`。若返回 `mismatch`，请引用实际查到的值、原文和 `evidence_id`。
+用[工单卡片](../../docs/lampos-tickets.md#select-the-same-records)显示这次查询时，在 `TicketTurn` 中也指定 `collection="published-manuals"`，让 Agent 只传 `question` 和 `collection`。只有属于 E17 的“处理办法”可以作答。若 E17 只写了现象，下一条 E18 的处理办法不能拿来填补。核对其他字段时传入原文字段名 `field`。要验证拟采用的值，可以加 `expected`。若返回 `mismatch`，请引用实际查到的值、原文和 `evidence_id`。
 
-用 `omnimind_policy` [核对制度](../../docs/policies.md)时，部门和字段名按原文填写。将 [travel.txt](../../examples/policies/travel.txt) 导入 `published-manuals` 后，以下查询会返回 320 元。把日期换成 2026-10-08，结果为 420 元。[业务后端示例](../../docs/lampos-policies.md)会核对 Agent 采用的条款。
+用 `omnimind_policy` [核对制度](../../docs/policies.md)时，部门和字段名按原文填写。将 [travel.txt](../../examples/policies/travel.txt) 导入 `published-manuals` 后，以下查询会返回 320 元。把日期换成 2026-10-08，结果为 420 元。[业务后端示例](../../docs/lampos-policies.md)会核对 Agent 采用的条款。用下面这组参数时，`PolicyTurn` 也要传 `collection="published-manuals"`。
 
 ```json
 {"code":"TR-7","department":"研发部","on":"2026-10-07","field":"住宿上限","collection":"published-manuals"}

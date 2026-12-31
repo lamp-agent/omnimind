@@ -18,10 +18,14 @@ def _id(number):
     return f"00000000-0000-8000-8000-{number:012d}"
 
 
-def _turn(version=3):
+def _identity(version=3):
     identity = dict(app_id="repairs", agent_id=AGENT, user_id="store", actor_id=ACTOR)
     message = dict(external_session_key="room-7", external_message_id=MESSAGE, question=QUESTION)
-    return TicketTurn(**identity, **message, agent_version=version)
+    return dict(**identity, **message, agent_version=version)
+
+
+def _turn(version=3):
+    return TicketTurn(**_identity(version))
 
 
 def _citation(value=REMEDY, start=9):
@@ -254,3 +258,90 @@ def test_business_backend_reads_the_submitted_ticket_as_the_same_viewer(wire):
         receipt["duplicate"] = True
         with pytest.raises(ValueError):
             submit_ticket(client, turn)
+
+
+def _filtered(wire, **filters):
+    from dataclasses import replace
+
+    arguments = {"question": QUESTION, **filters}
+    wire["events"][1]["tool"]["ToolCalls"][0]["Arguments"] = json.dumps(arguments)
+    return replace(_turn(), **filters)
+
+
+def test_business_card_replays_a_scoped_custom_field(wire, tmp_path, monkeypatch):
+    from contextlib import closing
+    from dataclasses import asdict
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.ticket import TicketRequest, resolve_ticket
+    from omnimind.types import Principal
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    field = "Repair (A.1)"
+    tags = ["Cedar-K", "v5"]
+    options = dict(collection="guides", code="F41", required_tags=tags, field=field)
+    turn = _filtered(wire, **options)
+    recovered = TicketTurn(**json.loads(json.dumps(asdict(turn))))
+    assert recovered == turn
+    person = Principal("team", frozenset({"guides", "drafts"}), True)
+    with closing(KnowledgeBase(tmp_path / "library")) as kb:
+        for collection, action in (("guides", REMEDY), ("drafts", "内部建议")):
+            path = tmp_path / (collection + ".txt")
+            path.write_text(f"F41\n{field}: {action}", encoding="utf8")
+            kb.ingest(person, path, collection, tags=tags)
+        ticket = TicketRequest(question=QUESTION, **options)
+        result = resolve_ticket(kb, person, ticket)
+        assert result["status"] == "consistent" and result["answer"] == REMEDY
+        wire["events"][2]["tool"]["Parts"][0]["Text"] = json.dumps(result)
+        tags.clear()
+        assert recovered.required_tags == turn.required_tags == ("Cedar-K", "v5")
+        card = turn.card(**wire)
+        assert card == recovered.card(**wire)
+        (row,) = card["citations"]
+        assert row["collection"] == "guides" and card["field"] == field
+        assert row["quote"] == f"{field}: {REMEDY}"
+        with pytest.raises(ValueError):
+            _turn().card(**wire)
+
+
+@pytest.mark.parametrize("changed", ["requested", "scope", "field", "tags", "code", "label"])
+def test_card_rejects_a_change_to_the_selected_record(wire, changed):
+    args = dict(collection="guides", field="Remedy", required_tags=["Cedar-K", "v5"], code="F41")
+    turn = _filtered(wire, **args)
+    row = _citation()
+    row["quote"] = f"Remedy: {REMEDY}"
+    row["quote_end"] = row["quote_start"] + len(row["quote"])
+    changes = dict(requested=args, field="Remedy", citations=[row])
+    _result(wire, **changes)
+    assert turn.card(**wire)["answer"] == REMEDY
+    if changed == "requested":
+        changes["requested"] = {**args, "collection": "drafts"}
+    elif changed == "scope":
+        row["collection"] = "drafts"
+    elif changed == "field":
+        changes["field"] = "处理办法"
+    elif changed == "tags":
+        changes["required_tags"] = ["Cedar-K", "v4"]
+    elif changed == "code":
+        changes["code"] = row["code"] = "F42"
+    else:
+        row["quote"] = row["quote"].replace("Remedy", "Ticket")
+    _result(wire, **changes)
+    with pytest.raises(ValueError):
+        turn.card(**wire)
+
+
+def test_ticket_filters_survive_an_insufficient_result(wire):
+    turn = _filtered(wire, collection="guides")
+    _result(
+        wire,
+        requested={"collection": "guides"},
+        status="insufficient",
+        reason="no_match",
+        answer="",
+        citations=[],
+    )
+    assert turn.card(**wire)["status"] == "insufficient"
+    _result(wire, status="insufficient", reason="no_match", answer="", citations=[])
+    with pytest.raises(ValueError):
+        turn.card(**wire)

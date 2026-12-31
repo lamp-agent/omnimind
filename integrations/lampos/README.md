@@ -1,6 +1,6 @@
 # LampOS × OmniMind
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Two Agents sharing public records with separate private collections](agents/README.md#two-agents-in-one-application)
 
 Give a business Agent access to selected knowledge collections through the existing LampOS Agent API. Extension 1.12.0 publishes eight read-only HTTP tools. The service checks every call against the verified participant and the knowledge grant. **The two new tools require explicit grants.** Existing configurations keep their original access.
 
@@ -33,9 +33,9 @@ For [a support ticket](../../docs/tickets.md), suppose the manual is tagged `mod
 {"question":"How do I resolve E17 on Maple v2?","field":"Remedy","collection":"published-manuals"}
 ```
 
-Only a field belonging to E17 can answer this question. A remedy listed under E18 cannot fill the gap. Add `expected` to check a proposed value. A `mismatch` returns the documented value. Cite the exact quote and `evidence_id`.
+To display the result in a [ticket card](../../docs/lampos-tickets.md#select-the-same-records), set `field="Remedy"` and `collection="published-manuals"` on `TicketTurn` and require those two arguments in the tool call. Only a field belonging to E17 can answer this question. A remedy listed under E18 cannot fill the gap. Add `expected` to check a proposed value. A `mismatch` returns the documented value. Cite the exact quote and `evidence_id`.
 
-For [a policy](../../docs/policies.md), call `omnimind_policy` with the department and field labels used in the source. With [travel.txt](../../examples/policies/travel.txt) imported into `published-manuals`, the following check returns 320 元. Change the date to 2026-10-08 for 420 元. The [business backend example](../../docs/lampos-policies.md#show-a-policy-in-a-lampos-application) checks which rule the Agent used.
+For [a policy](../../docs/policies.md), call `omnimind_policy` with the department and field labels used in the source. With [travel.txt](../../examples/policies/travel.txt) imported into `published-manuals`, the following check returns 320 元. Change the date to 2026-10-08 for 420 元. The [business backend example](../../docs/lampos-policies.md#show-a-policy-in-a-lampos-application) checks which rule the Agent used. For this call, set `collection="published-manuals"` on `PolicyTurn` as well.
 
 ```json
 {"code":"TR-7","department":"研发部","on":"2026-10-07","field":"住宿上限","collection":"published-manuals"}

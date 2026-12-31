@@ -1,0 +1,235 @@
+// Overlay this file as gateway/omnimind_agents_test.go in a LampOS source checkout.
+// Use the deployment's own config parser, business tool permissions and signed transport.
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lamp-agent/lampos/api"
+	"github.com/lamp-agent/lampos/harness"
+	"github.com/lamp-agent/lampos/pkg/fault"
+	"github.com/lamp-agent/lampos/pkg/identity"
+	"github.com/lamp-agent/lampos/pkg/plugin/extension"
+)
+
+func omniAgentsCheck(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func omniAgentsServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string) string {
+	t.Helper()
+	python := os.Getenv("OMNI_ACCEPTANCE_PYTHON")
+	if !filepath.IsAbs(python) || !filepath.IsAbs(root) {
+		t.Fatal("Set OMNI_ACCEPTANCE_PYTHON and OMNI_ACCEPTANCE_BRIDGE to absolute paths")
+	}
+	cmd := exec.CommandContext(ctx, python, "-I", "-B", filepath.Join(root, "smoke", "serve.py"), "--agents")
+	cmd.Stderr = os.Stderr
+	for _, entry := range os.Environ() {
+		name := strings.ToUpper(entry)
+		if !strings.HasPrefix(name, "OMNI") && !strings.HasPrefix(name, "LAMP_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	in, err := cmd.StdinPipe()
+	omniAgentsCheck(t, err)
+	out, err := cmd.StdoutPipe()
+	omniAgentsCheck(t, err)
+	omniAgentsCheck(t, cmd.Start())
+	t.Cleanup(func() {
+		in.Close()
+		if cmd.Wait() != nil {
+			t.Error("temporary knowledge service exited unsuccessfully")
+		}
+	})
+	omniAgentsCheck(t, json.NewEncoder(in).Encode(map[string]any{"jwks": jwks, "mac": mac}))
+	var port int
+	if json.NewDecoder(io.LimitReader(out, 4096)).Decode(&port) != nil || port < 1 || port > 65535 {
+		t.Fatal("invalid fixture port")
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(port)
+}
+
+type omniAgentCall func(string, map[string]string, any, fault.Category)
+
+func omniBindAgent(t *testing.T, ctx context.Context, tools *businessTools, specs map[string]api.RemoteToolSpec, agent string) omniAgentCall {
+	t.Helper()
+	owner := api.Scope{TenantID: "app.support", UserID: "customer-42"}
+	ctx = api.WithInitiatingParticipant(ctx, api.Participant{ActorID: owner.UserID, ActorType: "HUMAN", DisplayName: "Synthetic"})
+	session := harness.Session{Owner: owner, AppID: "support", AgentID: agent, AgentVersion: 1, ID: "session-" + agent, DotID: "dot-" + agent}
+	var scopes []string
+	for _, spec := range specs {
+		if !tools.Allows(session, spec) {
+			t.Fatal("missing runtime grant for an example agent")
+		}
+		scopes = append(scopes, "tool:"+spec.Name)
+	}
+	grant := identity.DelegationSpec{
+		AgentID: agent, AgentVersion: 1, SessionID: session.ID, DotID: session.DotID,
+		RunID: "run-" + agent, Scopes: scopes, LeaseEpoch: 1,
+	}
+	parent, err := identity.AgentRootGrant(owner, grant.DotID, grant.SessionID, agent, 1, scopes, 0)
+	omniAgentsCheck(t, err)
+	active, done, err := tools.authority.BindAgentPassport(ctx, parent, grant, func(c context.Context, target api.Scope, act identity.Actor) error {
+		if target != owner || act.AgentID != agent || act.AgentVersion != grant.AgentVersion || act.SessionID != grant.SessionID ||
+			act.RunID != grant.RunID || act.DotID != grant.DotID || act.LeaseEpoch != grant.LeaseEpoch {
+			return api.ErrForbidden
+		}
+		return c.Err()
+	})
+	omniAgentsCheck(t, err)
+	t.Cleanup(done)
+	sequence := 0
+	return func(name string, args map[string]string, reply any, denial fault.Category) {
+		t.Helper()
+		sequence++
+		raw, err := json.Marshal(args)
+		omniAgentsCheck(t, err)
+		key := api.ToolIdempotencyKey(grant.RunID, sequence, "reading")
+		data, err := tools.Invoke(active, session, specs[name], raw, key)
+		if denial != "" {
+			if err == nil || fault.Classify(err).Category() != denial || len(data) != 0 {
+				t.Fatal("expected the other agent's collection or evidence to be unavailable")
+			}
+			return
+		}
+		omniAgentsCheck(t, err)
+		omniAgentsCheck(t, json.Unmarshal(data, reply))
+	}
+}
+
+func TestOmniMindAgentCollections(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	omniAgentsCheck(t, err)
+	jwks, err := json.Marshal(map[string]any{"keys": []map[string]string{{
+		"iss": "spiffe://lamp/svc/runtime", "kid": "synthetic-runtime", "kty": "OKP",
+		"crv": "Ed25519", "x": base64.RawURLEncoding.EncodeToString(pub),
+	}}})
+	omniAgentsCheck(t, err)
+	runtime, err := identity.NewAuthority(identity.Runtime, "synthetic-runtime", key, jwks)
+	omniAgentsCheck(t, err)
+	secret := make([]byte, 32)
+	_, err = rand.Read(secret)
+	omniAgentsCheck(t, err)
+	mac := hex.EncodeToString(secret)
+	root := os.Getenv("OMNI_ACCEPTANCE_BRIDGE")
+	base := omniAgentsServer(t, ctx, root, jwks, mac)
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		omniAgentsCheck(t, err)
+		return bytes.ReplaceAll(data, []byte("https://knowledge.example.com"), []byte(base))
+	}
+	cfg, err := Load(bytes.NewReader(read("agents/runtime.example.yaml")), func(name string) string {
+		if name == "LAMP_LISTEN" {
+			return "127.0.0.1:8080"
+		}
+		return ""
+	})
+	omniAgentsCheck(t, err)
+	tools, err := newBusinessTools(cfg.RemoteTooling, runtime, func(name string) string {
+		if name == "OMNIMIND_LAMP_HMAC" {
+			return mac
+		}
+		return ""
+	})
+	omniAgentsCheck(t, err)
+	t.Cleanup(func() { tools.bridge.Close() })
+	manifest, err := extension.Parse(read("agents/lamp-extension.yaml"))
+	omniAgentsCheck(t, err)
+	specs := map[string]api.RemoteToolSpec{}
+	for _, tool := range manifest.Tools {
+		if tool.Name != "omnimind_lookup" && tool.Name != "omnimind_evidence" {
+			t.Fatal("unexpected tool in lookup-only extension")
+		}
+		name := strings.TrimPrefix(tool.Name, "omnimind_")
+		if tool.EndpointURL != base+"/integrations/lampos/"+name || tool.SideEffectClass != api.ReadOnly ||
+			!tool.UntrustedOutput || tool.Transform != "" || tool.SigningSecret != "OMNIMIND" {
+			t.Fatal("expected a read-only loopback tool from the extension")
+		}
+		specs[name] = tool.RemoteToolSpec
+	}
+	if len(manifest.Tools) != 2 || len(specs) != 2 || len(cfg.RemoteTooling.Endpoints) != 2 {
+		t.Fatal("expected only the two configured tools")
+	}
+	for _, e := range cfg.RemoteTooling.Endpoints {
+		if len(e.AllowedAgents) != 2 || len(e.AllowedApps) != 1 || !e.UntrustedOutput {
+			t.Fatal("expected the two agents in one business app")
+		}
+	}
+	manual := omniBindAgent(t, ctx, tools, specs, "manual-expert")
+	service := omniBindAgent(t, ctx, tools, specs, "service-expert")
+	const shared = "published-manuals"
+	const manuals = "manuals-private"
+	const support = "service-private"
+	text := map[string]string{shared: "Public", manuals: "Manuals", support: "Service"}
+	type reference struct {
+		ID         string `json:"evidence_id"`
+		Document   string `json:"document_id"`
+		Collection string
+		Version    int
+	}
+	open := func(call omniAgentCall, private string) map[string]reference {
+		t.Helper()
+		var found struct {
+			Hits []struct {
+				reference
+				Quote string
+			}
+			Truncated *bool
+		}
+		call("lookup", map[string]string{"code": "ALD-77"}, &found, "")
+		if found.Truncated == nil || *found.Truncated || len(found.Hits) != 2 {
+			t.Fatal("expected exactly two visible matches for the common code")
+		}
+		seen := map[string]reference{}
+		for _, hit := range found.Hits {
+			shelf := hit.Collection
+			if (shelf != shared && shelf != private) || seen[shelf].ID != "" || hit.Document == "" ||
+				hit.ID == "" || hit.Version != 1 || hit.Quote != "ALD-77\nDesk: "+text[shelf] {
+				t.Fatal("unexpected agent collection or quote")
+			}
+			var read struct {
+				Evidence struct {
+					reference
+					Text    string
+					Current bool `json:"is_current"`
+				}
+			}
+			call("evidence", map[string]string{"evidence_id": hit.ID}, &read, "")
+			if read.Evidence.reference != hit.reference || read.Evidence.Text != hit.Quote || !read.Evidence.Current {
+				t.Fatal("agent could not reopen its original evidence")
+			}
+			seen[shelf] = hit.reference
+		}
+		return seen
+	}
+	first, second := open(manual, manuals), open(service, support)
+	if first[shared] != second[shared] || first[manuals].ID == second[support].ID {
+		t.Fatal("expected one shared reference and two distinct private references")
+	}
+	deny := func(call omniAgentCall, other reference) {
+		call("lookup", map[string]string{"code": "ALD-77", "collection": other.Collection}, nil, fault.PolicyViolation)
+		call("evidence", map[string]string{"evidence_id": other.ID}, nil, fault.CognitiveRecoverable)
+	}
+	deny(manual, second[support])
+	deny(service, first[manuals])
+	t.Log("Both agents reopened the same public evidence and only their own private records")
+}

@@ -1606,3 +1606,28 @@ async def test_lamp_usage_and_citation_links_are_scoped_by_agent(
         "app.support",
     ):
         assert value not in raw
+
+
+def test_two_agent_example_declares_matching_endpoints_and_private_collections():
+    folder = _EXAMPLES / "agents"
+    manifest = yaml.safe_load((folder / "lamp-extension.yaml").read_bytes())
+    runtime = yaml.safe_load((folder / "runtime.example.yaml").read_bytes())
+    settings = json.loads((folder / "bridge.example.json").read_bytes())
+    tools = {"omnimind_lookup", "omnimind_evidence"}
+    private = {"manual-expert": "manuals-private", "service-expert": "service-private"}
+    assert manifest["tools"] == [tool for tool in _TOOLS if tool["name"] in tools]
+    destinations = runtime["remote_tools"]["endpoints"]
+    assert len(destinations) == len(manifest["tools"]) == len(settings["grants"]) == 2
+    for tool in manifest["tools"]:
+        (dest,) = [d for d in destinations if d["url"] == tool["endpoint_url"]]
+        assert set(dest["allowed_agent_ids"]) == private.keys()
+        assert dest["allowed_app_ids"] == ["support"]
+        assert dest["side_effect_class"] == "READ_ONLY" and dest["untrusted_output"] is True
+        assert dest["secrets"] == {tool["signing_secret"]: "OMNIMIND_LAMP_HMAC"}
+    assert {g["agent_id"] for g in settings["grants"]} == private.keys()
+    for grant in settings["grants"]:
+        assert grant["tenant_id"] == "app.support" and grant["app_id"] == "support"
+        assert grant["actor_type"] == "HUMAN" and grant["kb_tenant"] == "helpdesk"
+        assert grant["actor_id"] == grant["user_id"] == "customer-42"
+        assert set(grant["collections"]) == {"published-manuals", private[grant["agent_id"]]}
+        assert set(grant["tools"]) == tools

@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from .record_fields import CODE_PATTERN
 
 _ID = re.compile("[a-f0-9]{32}")
-_LABEL = re.compile(r"\s*处理办法\s*[:：=]\s*(.+?)\s*")
 _REASONS = {
     "ambiguous_tags",
     "missing_tags",
@@ -238,14 +237,34 @@ class _Turn:
 class TicketTurn(_Turn):
     """One support question, passed to the ticket tool verbatim."""
 
+    code: str | None = None
+    collection: str | None = None
+    required_tags: tuple[str, ...] | list[str] = ()
+    field: str | None = None
+
     _tool_name = "omnimind_ticket"
 
+    def __post_init__(self):
+        from .ticket import TicketRequest
+
+        super().__post_init__()
+        _need(isinstance(self.required_tags, (tuple, list)), "ticket tags")
+        object.__setattr__(self, "required_tags", tuple(self.required_tags))
+        TicketRequest.model_validate(self._arguments())
+
     def _arguments(self):
-        return {"question": self.question}
+        args = {"question": self.question}
+        for name in ("code", "collection", "field"):
+            value = getattr(self, name)
+            if value is not None:
+                args[name] = value
+        if self.required_tags:
+            args["required_tags"] = list(self.required_tags)
+        return args
 
     @staticmethod
     def _render(tool, arguments):
-        return _card(tool)
+        return _card(tool, arguments)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -285,7 +304,7 @@ class PolicyTurn(_Turn):
         return policy_card(tool, arguments)
 
 
-def _citation(row, code):
+def _citation(row, code, field, collection):
     _need(
         all(_ID.fullmatch(row[key]) for key in ("document_id", "evidence_id"))
         and all(
@@ -294,7 +313,8 @@ def _citation(row, code):
         )
         and type(row["version"]) is int
         and row["version"] >= 1
-        and row["code"].lower() == code.lower(),
+        and row["code"].lower() == code.lower()
+        and (collection is None or row["collection"] == collection),
         "citation",
     )
     for name in ("code", "quote"):
@@ -304,11 +324,11 @@ def _citation(row, code):
         _need(
             row["modality"] == "pdf"
             and row["quote"] == row["value"]
-            and row["table"]["header"]["quote"].strip() == "处理办法",
+            and row["table"]["header"]["quote"].strip() == field,
             "table value",
         )
     else:
-        match = _LABEL.fullmatch(row["quote"])
+        match = re.fullmatch(rf"\s*{re.escape(field)}\s*[:：=]\s*(.+?)\s*", row["quote"])
         _need(match and match[1] == row["value"], "quoted value")
     return {
         k: row[k]
@@ -332,11 +352,14 @@ def _citation(row, code):
     }
 
 
-def _card(tool):
+def _card(tool, arguments):
+    filters = {k: v for k, v in arguments.items() if k != "question"}
+    field = filters.get("field", "处理办法")
     status, reason = tool["status"], tool["reason"]
     answer, rows, missing = tool["answer"], tool["citations"], tool["missing_ids"]
     _need(
-        _same(tool, field="处理办法", expected=None)
+        _same(tool, field=field, expected=None)
+        and tool.get("requested", {}) == filters
         and isinstance(rows, list)
         and len(rows) <= 48
         and isinstance(missing, list)
@@ -353,6 +376,7 @@ def _card(tool):
         )
         return dict(status=status, reason=reason, answer="", citations=[])
     code, tags = tool["code"], tool["required_tags"]
+    required = filters.get("required_tags", [])
     _need(
         _text(code)
         and 2 <= len(code) <= 64
@@ -361,10 +385,12 @@ def _card(tool):
         and 2 <= len(tags) <= 8
         and all(_text(t) for t in tags)
         and len(tags) == len(set(tags))
+        and ("code" not in filters or code == filters["code"])
+        and tags[: len(required)] == required
         and reason == status,
         "ticket scope",
     )
-    citations = [_citation(row, code) for row in rows]
+    citations = [_citation(row, code, field, filters.get("collection")) for row in rows]
     values = {row["value"] for row in citations}
     _need(
         (status == "consistent" and _text(answer) and not missing and values == {answer})
