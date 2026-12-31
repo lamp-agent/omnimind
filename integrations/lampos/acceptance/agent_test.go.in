@@ -603,9 +603,15 @@ func runLiveAgent(t *testing.T, suite string) {
 		}
 		// The child holds the exact expected IDs and offsets before the call.
 		// Keep the raw transcript inside the dedicated local verification pipe.
-		liveManualCheck(t, fixture.in.Encode(map[string]any{
+		payload := map[string]any{
 			"session": rec.SessionID, "run": rec.RunID, "events": json.RawMessage(history),
-		}))
+		}
+		if direct {
+			payload["receipt"] = json.RawMessage(raw)
+			payload["session_info"] = json.RawMessage(request("GET", agentAPIPrefix+"/sessions/"+rec.SessionID, ticket.Actor, nil))
+			payload["run_info"] = json.RawMessage(request("GET", agentAPIPrefix+"/runs/"+rec.RunID, ticket.Actor, nil))
+		}
+		liveManualCheck(t, fixture.in.Encode(payload))
 		var score map[string]any
 		liveManualCheck(t, fixture.out.Decode(&score))
 		if score["error"] == "scope_marker" {

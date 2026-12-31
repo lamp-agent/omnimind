@@ -1,0 +1,330 @@
+"""Read a one-question LampOS support card from authenticated Agent API responses.
+
+Pass the original backend request and the responses fetched as that same viewer.
+This is a presentation helper, not an authentication or authorization service.
+Never accept a transcript from an end user or turn model prose into a receipt.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from .record_fields import CODE_PATTERN
+
+_ID = re.compile("[a-f0-9]{32}")
+_LABEL = re.compile(r"\s*处理办法\s*[:：=]\s*(.+?)\s*")
+_REASONS = {
+    "ambiguous_tags",
+    "missing_tags",
+    "multiple_codes",
+    "no_code",
+    "unknown_field",
+    "truncated",
+    "no_match",
+    "missing_field",
+}
+
+
+def _need(valid, part):
+    if not valid:
+        raise ValueError(f"Cannot display this LampOS ticket ({part})")
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _same(obj, **fields):
+    return isinstance(obj, dict) and all(
+        k in obj and type(obj[k]) is type(v) and obj[k] == v for k, v in fields.items()
+    )
+
+
+def _unique(items):
+    result = dict(items)
+    _need(len(items) == len(result), "duplicate field")
+    return result
+
+
+def _object(raw):
+    _need(_text(raw) and len(raw) <= 1 << 20, "tool payload")
+    result = json.loads(raw, object_pairs_hook=_unique)
+    _need(isinstance(result, dict), "tool object")
+    return result
+
+
+@dataclass(frozen=True, kw_only=True)
+class TicketTurn:
+    """Expected identity and request for one fresh GROUP session, from the backend."""
+
+    app_id: str
+    agent_id: str
+    user_id: str
+    actor_id: str
+    external_session_key: str
+    external_message_id: str
+    question: str
+    agent_version: int | None = None
+
+    def __post_init__(self):
+        _need(
+            all(
+                _text(x)
+                for x in (
+                    self.app_id,
+                    self.agent_id,
+                    self.user_id,
+                    self.actor_id,
+                    self.external_session_key,
+                    self.external_message_id,
+                    self.question,
+                )
+            )
+            and len(self.question) <= 1024,
+            "request",
+        )
+        if self.agent_version is not None:
+            _need(type(self.agent_version) is int and self.agent_version > 0, "agent version")
+
+    def card(self, *, receipt: dict, session: dict, run: dict, events: list[dict]) -> dict:
+        """Return a JSON-ready card, or raise ValueError without displaying an uncertain turn."""
+        try:
+            self._identity(receipt, session, run)
+            tool = self._ticket(receipt, events)
+            return _card(tool)
+        except (
+            AttributeError,
+            IndexError,
+            KeyError,
+            TypeError,
+            RecursionError,
+            json.JSONDecodeError,
+        ):
+            raise ValueError("Incomplete LampOS ticket data") from None
+
+    def _identity(self, receipt, session, run):
+        _need(
+            _same(receipt, seq_no=1, delivery_mode="TRIGGER_RUN", duplicate=False)
+            and all(_text(receipt[x]) for x in ("event_id", "session_id", "run_id")),
+            "receipt",
+        )
+        _need(
+            _same(
+                session,
+                id=receipt["session_id"],
+                app_id=self.app_id,
+                agent_id=self.agent_id,
+                external_session_key=self.external_session_key,
+                topology="GROUP",
+                status="ACTIVE",
+                kind="TASK_SUBSESSION",
+                active_head_seq_no=4,
+                last_seq_no=4,
+                fork_point_seq_no=0,
+                lineage_revision=0,
+            )
+            and not any(
+                session.get(k)
+                for k in ("forked_from_session_id", "parent_session_id", "spawned_from_event_id")
+            )
+            and _text(session["dot_id"]),
+            "fresh session",
+        )
+        if self.agent_version is not None:
+            _need(_same(session, agent_version=self.agent_version), "agent version")
+        _need(
+            _same(
+                session["viewer"],
+                app_id=self.app_id,
+                user_id=self.user_id,
+                tenant_id=f"app.{self.app_id}",
+                actor_id=self.actor_id,
+                actor_type="HUMAN",
+            ),
+            "viewer",
+        )
+        _need(
+            _same(
+                run,
+                id=receipt["run_id"],
+                session_id=receipt["session_id"],
+                dot_id=session["dot_id"],
+                origin="USER_TURN",
+                run_kind="TURN",
+                status="COMPLETED",
+                origin_event_seq=1,
+                trigger_external_message_id=self.external_message_id,
+            ),
+            "completed run",
+        )
+
+    def _ticket(self, receipt, events):
+        order = (("user", "TEXT"), ("assistant", "TOOL"), ("tool", "TOOL"), ("assistant", "TEXT"))
+        _need(isinstance(events, list) and len(events) == len(order), "event count")
+        for n, (e, (role, modality)) in enumerate(zip(events, order, strict=True), 1):
+            # Business events can omit run_id. The run links back to the first external message.
+            _need(
+                _same(e, session_id=receipt["session_id"], seq_no=n, role=role, modality=modality)
+                and _text(e["id"])
+                and e.get("run_id", "") in ("", receipt["run_id"])
+                and not any(
+                    e.get(k)
+                    for k in (
+                        "source_session_id",
+                        "personal_pulse",
+                        "proactive",
+                        "media",
+                        "call",
+                        "subtype",
+                        "covered_through",
+                    )
+                ),
+                "history",
+            )
+            if role == "assistant":
+                _need(
+                    _same(
+                        e["participant"],
+                        actor_type="AGENT",
+                        actor_id=self.agent_id,
+                        reply_to_external_message_id=self.external_message_id,
+                    ),
+                    "agent",
+                )
+        _need(len({e["id"] for e in events}) == len(events), "duplicate event")
+        user, proposal, result, final = events
+        _need(
+            _same(
+                user,
+                id=receipt["event_id"],
+                text=self.question,
+                external_message_id=self.external_message_id,
+            )
+            and _same(user["participant"], actor_id=self.actor_id, actor_type="HUMAN")
+            and not user.get("tool")
+            and not user.get("bot_hop_count")
+            and not user["participant"].get("reply_to_external_message_id"),
+            "question",
+        )
+        _need(
+            not final.get("tool")
+            and not result.get("participant")
+            and not result.get("external_message_id"),
+            "unexpected event",
+        )
+        request, reply = proposal["tool"], result["tool"]
+        _need(
+            not request.get("ToolCallID")
+            and not reply.get("ToolCalls")
+            and len(request["ToolCalls"]) == 1
+            and len(reply["Parts"]) == 1,
+            "call count",
+        )
+        call, part = request["ToolCalls"][0], reply["Parts"][0]
+        _need(
+            _same(call, Name="omnimind_ticket")
+            and _text(call["ID"])
+            and _object(call["Arguments"]) == {"question": self.question},
+            "tool arguments",
+        )
+        _need(_same(reply, ToolCallID=call["ID"]) and not part.get("ImageURL"), "tool response")
+        return _object(part["Text"])
+
+
+def _citation(row, code):
+    _need(
+        all(_ID.fullmatch(row[key]) for key in ("document_id", "evidence_id"))
+        and all(
+            _text(row[key])
+            for key in ("title", "collection", "created_at", "modality", "value", "quote")
+        )
+        and type(row["version"]) is int
+        and row["version"] >= 1
+        and row["code"].lower() == code.lower(),
+        "citation",
+    )
+    for name in ("code", "quote"):
+        a, b = row[name + "_start"], row[name + "_end"]
+        _need(type(a) is type(b) is int and 0 <= a < b and b - a == len(row[name]), "offsets")
+    if row.get("table"):
+        _need(
+            row["modality"] == "pdf"
+            and row["quote"] == row["value"]
+            and row["table"]["header"]["quote"].strip() == "处理办法",
+            "table value",
+        )
+    else:
+        match = _LABEL.fullmatch(row["quote"])
+        _need(match and match[1] == row["value"], "quoted value")
+    return {
+        k: row[k]
+        for k in (
+            "document_id",
+            "evidence_id",
+            "title",
+            "collection",
+            "created_at",
+            "version",
+            "modality",
+            "page",
+            "value",
+            "quote",
+            "quote_start",
+            "quote_end",
+            "code",
+            "code_start",
+            "code_end",
+        )
+    }
+
+
+def _card(tool):
+    status, reason = tool["status"], tool["reason"]
+    answer, rows, missing = tool["answer"], tool["citations"], tool["missing_ids"]
+    _need(
+        _same(tool, field="处理办法", expected=None)
+        and isinstance(rows, list)
+        and len(rows) <= 48
+        and isinstance(missing, list)
+        and len(missing) <= 6
+        and all(_ID.fullmatch(k) for k in missing),
+        "ticket shape",
+    )
+    if status == "insufficient":
+        _need(
+            reason in _REASONS
+            and answer == ""
+            and (bool(missing) if reason == "missing_field" else not missing and not rows),
+            "insufficient result",
+        )
+        return dict(status=status, reason=reason, answer="", citations=[])
+    code, tags = tool["code"], tool["required_tags"]
+    _need(
+        _text(code)
+        and 2 <= len(code) <= 64
+        and re.fullmatch(CODE_PATTERN, code)
+        and isinstance(tags, list)
+        and 2 <= len(tags) <= 8
+        and all(_text(t) for t in tags)
+        and len(tags) == len(set(tags))
+        and reason == status,
+        "ticket scope",
+    )
+    citations = [_citation(row, code) for row in rows]
+    values = {row["value"] for row in citations}
+    _need(
+        (status == "consistent" and _text(answer) and not missing and values == {answer})
+        or (status == "conflict" and answer == "" and len(values) > 1),
+        "decision",
+    )
+    return dict(
+        status=status,
+        reason=reason,
+        answer=answer,
+        code=code,
+        required_tags=list(tags),
+        field=tool["field"],
+        citations=citations,
+    )

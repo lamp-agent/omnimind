@@ -540,12 +540,19 @@ def test_direct_ticket_report_does_not_accept_multi_step_counts(tmp_path):
     assert incomplete["failure"] == "invalid_results" and "fully_correct" not in incomplete
     for row in rows:
         del row["valid_lookups"], row["valid_reviews"]
-        row.update(valid_tickets=1, calls=1, steps=2)
+        row.update(valid_tickets=1, calls=1, steps=2, card=True)
     run.records = [json.dumps(row) for row in rows]
     summary = accept._report(run, digest, "local", binary, direct=True)
-    assert summary["protocol"] == "omnimind-lampos-ticket-v2" and summary["fully_correct"] == 5
+    assert summary["protocol"] == "omnimind-lampos-ticket-v3" and summary["fully_correct"] == 5
     other = accept._report(run, digest, "local", binary, transfer=True)
-    assert other["protocol"] == "omnimind-lampos-transfer-v1" and other["fully_correct"] == 5
+    assert other["protocol"] == "omnimind-lampos-transfer-v2" and other["fully_correct"] == 5
+    assert summary["cards_verified"] == 5
+    rows[0].update(citations=False, passed=False)
+    run.scoring_failure, run.passed = True, False
+    run.records[0] = json.dumps(rows[0])
+    summary = accept._report(run, digest, "local", binary, direct=True)
+    assert summary["cards_verified"] == 5 and summary["fully_correct"] == 4
+    assert summary["status"] == "failed"
     rows[0].update(calls=2)
     run.records[0] = json.dumps(rows[0])
     assert accept._report(run, digest, "local", binary, direct=True)["status"] == "incomplete"

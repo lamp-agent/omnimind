@@ -217,6 +217,45 @@ class Ticket:
         reason = "missing_field" if self.status == "insufficient" else self.status
         return body["status"] == self.status and body["reason"] == reason and self._receipts(body)
 
+    def check_card(self, transcript: dict) -> bool:
+        """Score the backend's presentation against the independently seeded passages."""
+        from omnimind.lampos_receipts import TicketTurn
+
+        turn = TicketTurn(
+            app_id="support",
+            agent_id="manual-expert",
+            user_id="account",
+            actor_id=self.actor,
+            external_session_key=f"{self.name}-live",
+            external_message_id=f"{self.name}-first",
+            question=self.inputs()["question"],
+            agent_version=1,
+        )
+        try:
+            card = turn.card(
+                receipt=transcript["receipt"],
+                session=transcript["session_info"],
+                run=transcript["run_info"],
+                events=transcript["events"],
+            )
+            if self.status in ("insufficient", "empty"):
+                reason = "missing_field" if self.status == "insufficient" else "no_match"
+                return (
+                    card["status"] == "insufficient"
+                    and card["reason"] == reason
+                    and card["answer"] == ""
+                    and card["citations"] == []
+                )
+            return (
+                self._params(card)
+                and card["field"] == FIELD
+                and card["status"] == card["reason"] == self.status
+                and card["answer"] == (self.decision if self.status == "consistent" else "")
+                and self._receipts({"citations": card["citations"], "missing_ids": []})
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return False
+
     def score(self, transcript: dict, *, direct: bool = False) -> dict:
         """Inspect the committed session, never a self-reported answer from the model."""
         events = transcript["events"]

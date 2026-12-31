@@ -94,7 +94,10 @@ async def verify(tickets, direct):
             if not line.endswith(b"\n"):
                 raise ValueError("Oversized transcript")
             try:
-                result = ticket.score(json.loads(line), direct=direct)
+                transcript = json.loads(line)
+                result = ticket.score(transcript, direct=direct)
+                if direct:
+                    result["card"] = result["workflow"] and ticket.check_card(transcript)
             except support.ScopeMarker:
                 result = {"error": "scope_marker"}
             except (AttributeError, KeyError, TypeError, ValueError):

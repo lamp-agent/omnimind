@@ -227,13 +227,19 @@ Run the same five cases with `--suite ticket --report work/ticket-agent.json` in
 
 The library resolves scope and checks the field in a single snapshot. The verifier checks the committed call, applied tags, code, field, result, original lines, offsets, revision and citation IDs. An absent code must produce `reason=no_match`. A known code with no remedy must produce `reason=missing_field`. Extra filters, repeated attempts or an unsupported correct guess fail the workflow check.
 
-The report uses `omnimind-lampos-ticket-v2` with a `valid_tickets` count per case. The two suites use the same questions, materials and final answer checks. Their prompts, available tools and workflow rules differ. Report them separately.
+The report uses `omnimind-lampos-ticket-v3` with a `valid_tickets` count per case. The two suites use the same questions, materials and final answer checks. Their prompts, available tools and workflow rules differ. Report them separately.
 
 ### Different product and wording
 
-Run `--suite transfer --report work/transfer-agent.json` after rebuilding the gateway. The [five new cases](transfer.py) cover a label printer, a different firmware series, near-miss codes, a superseded revision and two customer identities. They use exactly the same [instructions](support.py), tools, 45-second limit per model request and scoring rules as ticket v2. The prompt names the `body` field of the LampOS room message. The model still chooses freely between both tools and a direct answer.
+Run `--suite transfer --report work/transfer-agent.json` after rebuilding the gateway. The [five new cases](transfer.py) cover a label printer, a different firmware series, near-miss codes, a superseded revision and two customer identities. They use exactly the same [instructions](support.py), tools, 45-second limit per model request and scoring rules as ticket v3. The prompt names the `body` field of the LampOS room message. The model still chooses freely between both tools and a direct answer.
 
-The prompt was fixed using a question from the first set before the second set was opened. Report `omnimind-lampos-transfer-v1` separately. These five examples test a different product and phrasing. Neither set estimates accuracy on customer traffic.
+The prompt was fixed using a question from the first set before the second set was opened. Report `omnimind-lampos-transfer-v2` separately. These five examples test a different product and phrasing. Neither set estimates accuracy on customer traffic.
+
+### Reading the two scores
+
+The [business backend](../../../docs/lampos-tickets.md#read-a-ticket-in-your-backend) can render a citation directly from a ticket response. In ticket v3 and transfer v2 the fixture also retrieves the session and completed run as the same participant. `cards_verified` counts cards with the correct decision, complete original quotes, offsets, document revisions and source identifiers, or the right reason to withhold a remedy. Only a verified tool workflow is eligible. The adapter reads no decision or citation from the model's closing sentence.
+
+`fully_correct` and `status` keep scoring the model's own decision, citation set and workflow. A correct card cannot turn an incorrect reply into a pass. The command exits nonzero if either check fails. An interrupted suite reports no aggregate scores. Both suites keep the 0.22.0 questions, instructions, available tools and time limits. Per-case times end at run completion, before the extra reads.
 
 ### Results on 0.21.0
 
@@ -261,3 +267,14 @@ The [frozen code](https://github.com/lamp-agent/omnimind/tree/45a2990aeb3cfa6551
 | [Transfer, CPU 2B](../../../benchmarks/results/agents/cpu-transfer-0.22.json) | 5/5 | 4/5 | 0/3 | 1/5 |
 
 On each set the model sent five exact questions to the right tool, omitted the complete IDs on all three cases requiring citations and missed the missing-field decision. Only the absent code passed every check. The [scripted two-step control](../../../benchmarks/results/agents/scripted-support-0.22.json) passed all five cases. No business data was used.
+
+### What the business viewer received on 0.23.0
+
+On both sets the local 2B model obtained a valid tool result on every case. Each time it answered four decisions correctly and copied none of the three required citation sets. The two runs therefore ended with `status=failed`. The backend read the same completed turns and displayed the correct evidence or reason to withhold an answer for all ten cases.
+
+| Set | 2B complete replies | Verified backend cards | Scripted transport control |
+| --- | ---: | ---: | ---: |
+| [Ticket](../../../benchmarks/results/agents/cpu-ticket-0.23.json) | 1/5 | 5/5 | [5/5](../../../benchmarks/results/agents/scripted-ticket-0.23.json) |
+| [Transfer](../../../benchmarks/results/agents/cpu-transfer-0.23.json) | 1/5 | 5/5 | [5/5](../../../benchmarks/results/agents/scripted-transfer-0.23.json) |
+
+Conditions match the CPU 2B and Windows control setups above. The [scripted two-step control](../../../benchmarks/results/agents/scripted-support-0.23.json) has no card score. A missing, repeated or incorrectly scoped call cannot produce a verified card. The score applies to these ten synthetic single-turn questions.

@@ -206,6 +206,8 @@ def _validated_rows(records, cases, direct=False):
     }
     count.update({"valid_tickets"} if direct else {"valid_lookups", "valid_reviews"})
     flags = {"decision", "citations", "workflow", "passed"}
+    if direct:
+        flags.add("card")
     for name, row in zip(list(cases)[: len(rows)], rows, strict=True):
         if (
             not isinstance(row, dict)
@@ -215,6 +217,9 @@ def _validated_rows(records, cases, direct=False):
             or not all(type(row[k]) is int and 0 <= row[k] < 2**63 for k in count)
             or not 1 <= row["steps"] <= 5
             or not _workflow(row, cases[name][3], direct)
+            or direct
+            and row["card"]
+            and not row["workflow"]
             or row["passed"] != (row["decision"] and row["citations"] and row["workflow"])
         ):
             raise ValueError("Invalid support measurements")
@@ -237,7 +242,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False,
         binary_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     direct = direct or transfer
     cases = other.CASES if transfer else support.CASES
-    suite_id = "omnimind-lampos-ticket-v2" if direct else "omnimind-lampos-support-v1"
+    suite_id = "omnimind-lampos-ticket-v3" if direct else "omnimind-lampos-support-v1"
     names = list(cases)
     failure = run.failure
     try:
@@ -252,7 +257,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False,
     elif not run.passed and not (run.scoring_failure and correct < len(names)):
         failure = failure or "gateway_failed"
     metadata = {
-        "protocol": "omnimind-lampos-transfer-v1" if transfer else suite_id,
+        "protocol": "omnimind-lampos-transfer-v2" if transfer else suite_id,
         "synthetic": True,
         "protocol_sha256": protocol,
         "omnimind": __version__,
@@ -288,6 +293,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False,
         "cases_requiring_abstention": len(abstain),
         "correct_abstentions": sum(r["decision"] and r["citations"] for r in abstain),
         "workflows_verified": sum(r["workflow"] for r in rows),
+        **({"cards_verified": sum(r["card"] for r in rows)} if direct else {}),
         "fully_correct": correct,
         "both_actors_verified": all(
             r["passed"] for r in rows if r["name"] in {"current", "other_actor"}
@@ -432,6 +438,10 @@ def run(args: argparse.Namespace) -> int:
                 )
             return 1
         print(f"Support cases fully correct {summary['fully_correct']}/{summary['tickets']}")
+        if direct:
+            print(f"Backend cards verified {summary['cards_verified']}/{summary['tickets']}")
+            if summary["cards_verified"] != summary["tickets"]:
+                return 1
         if summary["status"] != "passed":
             return 1
     if not execution.passed:

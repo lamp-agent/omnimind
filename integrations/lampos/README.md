@@ -6,6 +6,8 @@ Give a business Agent access to selected knowledge collections through the exist
 
 Run the [five support cases](acceptance/README.md#five-support-cases) to verify the complete lookup and field review workflow, including conflicting sources and two actors on one account. Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
 
+For one-question support workflows, [display the committed tool receipt](../../docs/lampos-tickets.md#read-a-ticket-in-your-backend). The [backend example](ticket_client.py) reads the Agent API history and uses the cited passage, version and evidence ID directly, even if the generated answer omitted the reference.
+
 | Tool | Input | Response |
 | --- | --- | --- |
 | `omnimind_search` | `query`, `evidence_id` for similarity, or both, with optional `collection`, `modalities`, `group_by` and `limit` (normally 1–10, default 5). Use `prior_questions` or `context_ids` for follow-ups, or `attachment_limit` to find linked media | `hits` with evidence IDs, titles, versions, collections, modalities, page numbers or time spans and up to 450 characters of text. Optional `attachments` include the source quote |
