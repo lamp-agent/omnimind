@@ -1,0 +1,108 @@
+{
+  "encoder": "local-v2",
+  "fixture_sha256": "db0d744cd9083fad9c744d00285ec010830e37233c487e22d7bf15b2f55cc7a7",
+  "groups": 2,
+  "input": "example",
+  "methods": {
+    "bound": {
+      "answer_and_evidence_rate": 1.0,
+      "answered_with_correct_evidence": 7,
+      "attempted": 7,
+      "citations": 13,
+      "code_correct": 17,
+      "conflicts": 2,
+      "conflicts_with_evidence": 2,
+      "correct_refusals": 12,
+      "correct_unique_lines": 13,
+      "false_answer_rate": 0.0,
+      "false_answers": 0,
+      "known_codes": 17,
+      "latency": {
+        "question": {
+          "calls": 19,
+          "p50_ms": 21.962,
+          "p95_ms": 131.2031
+        },
+        "reopen": {
+          "calls": 13,
+          "p50_ms": 13.7949,
+          "p95_ms": 64.1851
+        },
+        "resolve": {
+          "calls": 19,
+          "p50_ms": 13.9012,
+          "p95_ms": 40.3214
+        }
+      },
+      "nulls": 12,
+      "passed": 19,
+      "positives": 7,
+      "precision_when_answering": 1.0,
+      "questions": 19,
+      "questions_requiring_evidence": 9,
+      "questions_with_both_spans": 9,
+      "strict_rate": 1.0,
+      "tags_correct": 19,
+      "text_correct": 7
+    },
+    "unbound": {
+      "answer_and_evidence_rate": 0.285714,
+      "answered_with_correct_evidence": 2,
+      "attempted": 2,
+      "citations": 6,
+      "code_correct": 17,
+      "conflicts": 2,
+      "conflicts_with_evidence": 0,
+      "correct_refusals": 10,
+      "correct_unique_lines": 6,
+      "false_answer_rate": 0.0,
+      "false_answers": 0,
+      "known_codes": 17,
+      "latency": {
+        "question": {
+          "calls": 19,
+          "p50_ms": 17.1319,
+          "p95_ms": 243.3888
+        },
+        "reopen": {
+          "calls": 6,
+          "p50_ms": 20.499,
+          "p95_ms": 88.7069
+        },
+        "resolve": {
+          "calls": 19,
+          "p50_ms": 17.0699,
+          "p95_ms": 74.1133
+        }
+      },
+      "nulls": 12,
+      "passed": 12,
+      "positives": 7,
+      "precision_when_answering": 1.0,
+      "questions": 19,
+      "questions_requiring_evidence": 9,
+      "questions_with_both_spans": 0,
+      "strict_rate": 0.631579,
+      "tags_correct": 19,
+      "text_correct": 2
+    }
+  },
+  "omnimind": "0.15.0",
+  "paired": {
+    "both": 12,
+    "bound_only": 7,
+    "neither": 0,
+    "unbound_only": 0
+  },
+  "protocol": "omnimind-tickets-v1",
+  "python": "3.12.10",
+  "revision_and_scope": {
+    "current_segments": 6,
+    "hidden_read_rejections": 2,
+    "hidden_review_rejections": 2,
+    "retired_readable": 1,
+    "retired_review_rejections": 1
+  },
+  "split": "holdout",
+  "sqlite": "3.49.1"
+}

@@ -227,9 +227,43 @@ async def test_refresh_grants_in_active_conversation(bridge, tmp_path):
         assert (await call("search", lookup)).status_code == 200
 
 
+def _replace_grant(path, **changes):
+    config = json.loads(path.read_bytes())
+    config["grants"][0].update(changes)
+    pending = path.with_suffix(".next")
+    pending.write_text(json.dumps(config), encoding="utf8")
+    pending.replace(path)
+
+
+@pytest.mark.asyncio
+async def test_tool_grants_apply_to_each_authenticated_call(bridge, tmp_path):
+    path = tmp_path / "bridge.json"
+    search = {"query": "操作", "modalities": ["video"], "limit": 1}
+    read = {"evidence_id": "clip01"}
+    async with bridge(_Catalog()) as call:
+        _replace_grant(path, tools=["omnimind_evidence"])
+        assert (await call("evidence", read)).status_code == 200
+        for tool in _TOOLS:
+            action = tool["name"].removeprefix("omnimind_")
+            if action != "evidence":
+                assert (await call(action, {})).status_code == 403
+        _replace_grant(path, tools=["omnimind_search"])
+        assert (await call("search", search)).status_code == 200
+        assert (await call("evidence", read)).status_code == 403
+        _replace_grant(path, tools=[])
+        assert (await call("search", search)).status_code == 403
+        for bad in (["*"], ["lookup"], None, ["omnimind_search", "omnimind_search"]):
+            _replace_grant(path, tools=bad)
+            assert (await call("search", search)).status_code == 503
+        _replace_grant(path, tools=["omnimind_search"], media_review=True)
+        assert (await call("search", search)).status_code == 503
+        _replace_grant(path, media_review=False)
+        assert (await call("search", search)).status_code == 200
+
+
 def test_runtime_example_matches_manifest():
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.10.0"
+    assert manifest["version"] == "1.11.0"
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
@@ -278,6 +312,10 @@ async def test_lookup_and_review_are_signed_and_strict(bridge):
     assert review["properties"]["evidence_ids"]["uniqueItems"]
     assert review["properties"]["code"] == schemas["omnimind_lookup"]["properties"]["code"]
     assert review["oneOf"][1]["properties"]["code"] is False
+    assert review["oneOf"][0]["properties"]["require_channels"] is False
+    channels = review["properties"]["require_channels"]
+    assert channels["uniqueItems"] and channels["maxItems"] == 4
+    assert set(channels["items"]["enum"]) == {"audio", "frame", "image", "pdf"}
 
     async with bridge(_Catalog()) as call:
         for tool, args in (
@@ -302,6 +340,10 @@ async def test_lookup_and_review_are_signed_and_strict(bridge):
             {"code": "SKU-209", "question": "Which SKU?"},
             {"code": "SKU--209", "field": "SKU"},
             {"code": 209, "field": "SKU"},
+            {"require_channels": ["image"], "field": "SKU"},
+            {"require_channels": [], "question": "Color?"},
+            {"require_channels": ["ocr"], "question": "Color?"},
+            {"require_channels": ["frame", "frame"], "question": "Color?"},
             {"expected": "SKU-209", "question": "Which SKU?"},
             {"field": "SKU", "evidence_ids": ["clip01", "clip01"]},
             {"field": "SKU", "evidence_ids": ["a b"]},
@@ -337,7 +379,10 @@ async def test_lookup_and_review_only_current_granted_evidence(bridge, tmp_path)
         assert "SKU-209" in hit["quote"]
         check = {"field": "保修期", "expected": "18 个月", "required_tags": tags}
         read = {**query, **check, "evidence_ids": [hit["evidence_id"]]}
+        _replace_grant(tmp_path / "bridge.json", tools=["omnimind_review"], media_review=False)
+        assert (await call("lookup", query)).status_code == 403
         result = await call("review", read)
+        _replace_grant(tmp_path / "bridge.json", tools=["omnimind_lookup", "omnimind_review"])
         assert result.json()["status"] == "matched" and "private/" not in result.text
         (citation,) = result.json()["citations"]
         assert citation["evidence_id"] == current and citation["value"] == "18 个月"
@@ -411,12 +456,25 @@ async def test_media_review_requires_operator_opt_in(bridge, tmp_path, monkeypat
         assert (await call("review", request)).status_code == 403
         assert not calls
         monkeypatch.setenv("OMNIMIND_AGENT_MEDIA_REVIEW", "1")
-        seen = await call("review", request)
+        policy = tmp_path / "bridge.json"
+        initial = policy.read_bytes()
+        _replace_grant(policy, tools=["omnimind_review"])
+        assert (await call("review", request)).status_code == 403
+        _replace_grant(policy, media_review=False)
+        assert (await call("review", request)).status_code == 403
+        _replace_grant(policy, media_review=True)
+        monkeypatch.delenv("OMNIMIND_AGENT_MEDIA_REVIEW")
+        assert (await call("review", request)).status_code == 403
+        assert not calls
+        monkeypatch.setenv("OMNIMIND_AGENT_MEDIA_REVIEW", "1")
+        seen = await call("review", {**request, "require_channels": ["image"]})
         assert seen.status_code == 200 and len(calls) == 1
         assert seen.json()["status"] == "observed" and "Blue." in seen.json()["answer"]
         (citation,) = seen.json()["citations"]
         assert citation["evidence_id"] == image_id and citation["reviewed"]
         assert "internal-path" not in seen.text and "base64" not in seen.text
+        # Legacy grants without either key continue to inherit the service opt-in.
+        policy.write_bytes(initial)
         failed = await call("review", request)
         assert failed.status_code == 503 and "private provider detail" not in failed.text
 
@@ -1249,3 +1307,65 @@ async def test_follow_explicit_attachment_in_both_directions_and_recheck_grants(
         assert (await follow(text)).status_code == 422
         assert (await follow(image)).status_code == 422
         assert (await follow(hidden)).json()["related"] == []
+
+
+# One person can have separate quotas and private traces for different agents.
+@pytest.mark.asyncio
+async def test_lamp_usage_and_citation_links_are_scoped_by_agent(
+    bridge, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("OMNIMIND_REQUESTS_PER_MINUTE", "2")
+    monkeypatch.setenv("OMNIMIND_AUDIT", "1")
+    path = tmp_path / "bridge.json"
+    policy = json.loads(path.read_bytes())
+    policy["grants"].append({**policy["grants"][0], "agent_id": "backup-desk"})
+    path.write_text(json.dumps(policy), encoding="utf8")
+    other = dict(
+        agent_id="backup-desk",
+        act=dict(
+            session_id="support-session",
+            agent_id="backup-desk",
+            agent_version=1,
+            run_id="example-run",
+            lease_epoch=1,
+        ),
+    )
+    catalog = _Catalog()
+    eid = "e6" * 16
+    catalog.record = {**catalog.record, "id": eid}
+    query = {"query": "操作", "modalities": ["video"], "limit": 1}
+    async with bridge(catalog) as call:
+        start = await call("search", query)
+        assert start.status_code == 200
+        read = await call("evidence", {"evidence_id": eid})
+        assert read.status_code == 200
+        limited = await call("search", query)
+        assert limited.status_code == 429 and 1 <= int(limited.headers["Retry-After"]) <= 61
+        separate = await call("search", query, **other)
+        assert separate.status_code == 200
+    audit = [
+        json.loads(line)
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith('{"event":"omnimind.request"')
+    ]
+    events = {event["request_id"]: event for event in audit}
+    first, second, busy, last = [
+        events[r.headers["X-OmniMind-Request-Id"]] for r in (start, read, limited, separate)
+    ]
+    assert first["scope"] == second["scope"] == busy["scope"] != last["scope"]
+    assert first["operation"] == "lamp.search" and second["operation"] == "lamp.evidence"
+    assert first["hit"] is True and second["hit"] is True
+    assert busy["hit"] is None and not busy["references"]
+    assert len(first["references"]) == 1
+    assert first["references"] == second["references"] != last["references"]
+    raw = json.dumps(audit, ensure_ascii=False)
+    for value in (
+        "backup-desk",
+        "customer-42",
+        "操作",
+        "演示片段",
+        eid,
+        "example-run",
+        "app.support",
+    ):
+        assert value not in raw

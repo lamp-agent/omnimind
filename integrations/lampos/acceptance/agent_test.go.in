@@ -1,9 +1,8 @@
 // Opt-in Go overlay. The runner adds this test to a LampOS gateway checkout
-// during compilation only. Use accept.py to select exactly this test.
+// during compilation only. Use accept.py to select one local suite.
 package gateway
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -42,8 +41,30 @@ const (
 
 type liveManualModel struct {
 	providers.ChatProvider
-	t     *testing.T
-	steps atomic.Int32
+	t         *testing.T
+	tools     [2]string
+	ticket    atomic.Pointer[liveTicket]
+	steps     atomic.Int32
+	prompt    atomic.Int64
+	generated atomic.Int64
+}
+
+func (m *liveManualModel) allowed(name string) bool {
+	return name == m.tools[0] || name == m.tools[1]
+}
+
+type liveTicket struct {
+	Name, Actor, Question string
+	Forbidden, Initial    []string
+	firstStep             int32
+}
+
+type liveFixture struct {
+	Prompt  string
+	Tickets []liveTicket
+	base    string
+	in      *json.Encoder
+	out     *json.Decoder
 }
 
 // Use one native Chat Completions request per model step. Deliver its completed
@@ -53,7 +74,7 @@ func (m *liveManualModel) Stream(ctx context.Context, q providers.ChatRequest, e
 	// LampOS may also offer platform tools. Never advertise them to the model.
 	var permitted []providers.ToolDefinition
 	for _, tool := range q.Tools {
-		if tool.Name == liveSearch || tool.Name == liveEvidence {
+		if m.allowed(tool.Name) {
 			permitted = append(permitted, tool)
 		}
 	}
@@ -88,6 +109,18 @@ func (m *liveManualModel) Stream(ctx context.Context, q providers.ChatRequest, e
 		q.MaxCompletionTokens = 224
 	}
 	wire, err := json.Marshal(q)
+	if ticket := m.ticket.Load(); ticket != nil {
+		markers := ticket.Forbidden
+		if n == ticket.firstStep {
+			markers = append(markers[:len(markers):len(markers)], ticket.Initial...)
+		}
+		for _, marker := range markers {
+			if bytes.Contains(wire, []byte(marker)) {
+				m.t.Log("OMNI_CHECK out-of-scope content in model input")
+				return errors.New("out-of-scope model input")
+			}
+		}
+	}
 	if err != nil || bytes.Contains(wire, []byte("SKU-990")) || n == 1 && bytes.Contains(wire, []byte("SKU-209")) {
 		m.t.Logf("OMNI_CHECK input rejected marshal=%t", err != nil)
 		return errors.New("unexpected answer in model input")
@@ -104,12 +137,14 @@ func (m *liveManualModel) Stream(ctx context.Context, q providers.ChatRequest, e
 	}
 	var names []string
 	for _, c := range reply.Message.ToolCalls {
-		if c.Name != liveSearch && c.Name != liveEvidence {
+		if !m.allowed(c.Name) {
 			m.t.Log("OMNI_CHECK unavailable tool")
 			return errors.New("model selected an unavailable tool")
 		}
 		names = append(names, c.Name)
 	}
+	m.prompt.Add(reply.Usage.InputTokens)
+	m.generated.Add(reply.Usage.OutputTokens)
 	m.t.Logf("OMNI_CHECK model step=%d prompt_tokens=%d generated_tokens=%d selected=%v",
 		n, reply.Usage.InputTokens, reply.Usage.OutputTokens, names)
 	var text strings.Builder
@@ -145,13 +180,13 @@ func liveManualClient(t *testing.T) *liveManualModel {
 	if err != nil {
 		t.Fatal("OMNI_CHECK invalid local model configuration")
 	}
-	return &liveManualModel{ChatProvider: client, t: t}
+	return &liveManualModel{ChatProvider: client, t: t, tools: [2]string{liveSearch, liveEvidence}}
 }
 
 // Neither tool credentials nor the model key are command-line arguments.
 // Start a fresh Python interpreter, pass test material over a pipe, and
-// wait for a single line containing the OS-assigned loopback port.
-func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string) string {
+// read the OS-assigned port. The support suite reuses the pipe to verify events.
+func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string, support bool) liveFixture {
 	t.Helper()
 	python := os.Getenv("OMNI_ACCEPTANCE_PYTHON")
 	if !filepath.IsAbs(python) || !filepath.IsAbs(root) {
@@ -176,13 +211,23 @@ func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.
 			t.Error("OMNI_CHECK the temporary knowledge service exited unsuccessfully")
 		}
 	})
-	liveManualCheck(t, json.NewEncoder(input).Encode(map[string]any{"jwks": jwks, "mac": mac}))
-	line, err := bufio.NewReader(io.LimitReader(output, 16)).ReadString('\n')
-	port, parseErr := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || parseErr != nil || port < 1 || port > 65535 {
+	f := liveFixture{in: json.NewEncoder(input), out: json.NewDecoder(io.LimitReader(output, 1<<20))}
+	liveManualCheck(t, f.in.Encode(map[string]any{"jwks": jwks, "mac": mac, "support": support}))
+	var port int
+	if f.out.Decode(&port) != nil || port < 1 || port > 65535 {
 		t.Fatal("OMNI_CHECK could not start fixture. Check the installed OmniMind environment and bridge example")
 	}
-	return "http://127.0.0.1:" + strconv.Itoa(port)
+	f.base = "http://127.0.0.1:" + strconv.Itoa(port)
+	if support {
+		liveManualCheck(t, f.out.Decode(&f))
+		if len(f.Tickets) != 5 || f.Prompt == "" {
+			t.Fatal("OMNI_CHECK unexpected support protocol")
+		}
+	} else {
+		f.Prompt = livePrompt
+		f.Tickets = []liveTicket{{Name: "manual", Actor: "customer-42", Question: liveQuestion}}
+	}
+	return f
 }
 
 func liveManualCheck(t *testing.T, err error) {
@@ -195,7 +240,7 @@ func liveManualCheck(t *testing.T, err error) {
 
 // Use the official parser and preserve both published tool schemas verbatim.
 // The app only installs the two read-only endpoints needed by this Agent.
-func liveManualTools(t *testing.T, root, base string) ([]byte, []BusinessEndpoint) {
+func liveManualTools(t *testing.T, root, base string, model *liveManualModel) ([]byte, []BusinessEndpoint) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, "lamp-extension.yaml"))
 	liveManualCheck(t, err)
@@ -204,7 +249,7 @@ func liveManualTools(t *testing.T, root, base string) ([]byte, []BusinessEndpoin
 	selected := extension.Manifest{ID: manifest.ID, Version: manifest.Version}
 	var allow []BusinessEndpoint
 	for _, tool := range manifest.Tools {
-		if tool.Name != liveSearch && tool.Name != liveEvidence {
+		if !model.allowed(tool.Name) {
 			continue
 		}
 		exact := base + "/integrations/lampos/" + strings.TrimPrefix(tool.Name, "omnimind_")
@@ -341,15 +386,30 @@ func checkLiveManual(t *testing.T, events []eventInfo, rec store.IngressReceipt)
 }
 
 func TestOmniMindLiveAgent(t *testing.T) {
+	runLiveAgent(t, false)
+}
+
+func TestOmniMindSupportAgent(t *testing.T) {
+	runLiveAgent(t, true)
+}
+
+func runLiveAgent(t *testing.T, support bool) {
 	root := os.Getenv("OMNI_ACCEPTANCE_BRIDGE")
 	if root == "" {
 		t.Skip("use the local synthetic runner")
 	}
 	// testing.T cancels its context before cleanup. Keep the server alive
 	// until its pipe is closed, then cancel this bounded test context last.
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	timeout := 150 * time.Second
+	if support {
+		timeout *= 5
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
 	model := liveManualClient(t)
+	if support {
+		model.tools = [2]string{"omnimind_lookup", "omnimind_review"}
+	}
 
 	// Ephemeral identity, local app store, generated MAC and temporary corpus.
 	pub, private, err := ed25519.GenerateKey(rand.Reader)
@@ -365,8 +425,8 @@ func TestOmniMindLiveAgent(t *testing.T) {
 	_, err = rand.Read(random)
 	liveManualCheck(t, err)
 	mac := hex.EncodeToString(random)
-	base := liveManualServer(t, ctx, root, jwks, mac)
-	body, endpoints := liveManualTools(t, root, base)
+	fixture := liveManualServer(t, ctx, root, jwks, mac, support)
+	body, endpoints := liveManualTools(t, root, fixture.base, model)
 	tools, err := newBusinessTools(BusinessToolConfig{Endpoints: endpoints}, runtime, func(name string) string {
 		if name == "TEST_MAC" {
 			return mac
@@ -378,7 +438,7 @@ func TestOmniMindLiveAgent(t *testing.T) {
 	f := newRemoteAppFixture(t, ctx, "support", "manual-expert", runtime, tools, nil, model)
 	f.call("/agents", f.appKey, "publisher", "publisher", createAgent{
 		ID: "manual-expert", Visibility: registry.Public, Archetype: registry.TaskSpecialist,
-		Version: registry.Version{SystemPrompt: livePrompt,
+		Version: registry.Version{SystemPrompt: fixture.Prompt,
 			HarnessDefaults: registry.HarnessDefaults{MaxRecentTurns: 1, MaxSteps: 5, MaxRunToolCalls: 4}},
 	}, http.StatusCreated)
 
@@ -397,22 +457,53 @@ func TestOmniMindLiveAgent(t *testing.T) {
 		return w.Body.Bytes()
 	}
 	request("POST", pluginPrefix+"/install?app_id=support", "publisher", body)
-	t.Log("OMNI_CHECK Installed two scoped read-only tools. Sending one Chinese question to the business Agent.")
-	msg := map[string]any{"external_session_key": "manual-live", "external_message_id": "manual-first",
-		"upsert_session": true, "topology": "GROUP", "text": liveQuestion}
-	var rec store.IngressReceipt
-	raw := f.call("/agents/manual-expert/messages", f.appKey, "account", "customer-42", msg, http.StatusAccepted)
-	if json.Unmarshal(raw, &rec) != nil || rec.RunID == "" || rec.SessionID == "" || rec.Duplicate {
-		t.Fatal("OMNI_CHECK missing fresh run receipt")
-	}
-	f.waitStatus(rec.RunID, store.RunCompleted)
-	var events []eventInfo
-	history := request("GET", agentAPIPrefix+"/sessions/"+rec.SessionID+"/events?limit=100", "customer-42", nil)
-	if json.Unmarshal(history, &events) != nil {
-		t.Fatal("OMNI_CHECK invalid session history")
-	}
-	checkLiveManual(t, events, rec)
-	if model.steps.Load() < 3 {
-		t.Fatal("OMNI_CHECK expected at least three independent model steps")
+	t.Logf("OMNI_CHECK Installed two scoped read-only tools. Sending %d Chinese question(s).", len(fixture.Tickets))
+	sessions := map[string]bool{}
+	for _, ticket := range fixture.Tickets {
+		previous := model.steps.Load()
+		ticket.firstStep = previous + 1
+		model.ticket.Store(&ticket)
+		beforePrompt, beforeGenerated := model.prompt.Load(), model.generated.Load()
+		msg := map[string]any{"external_session_key": ticket.Name + "-live", "external_message_id": ticket.Name + "-first",
+			"upsert_session": true, "topology": "GROUP", "text": ticket.Question}
+		var rec store.IngressReceipt
+		started := time.Now()
+		raw := f.call("/agents/manual-expert/messages", f.appKey, "account", ticket.Actor, msg, http.StatusAccepted)
+		if json.Unmarshal(raw, &rec) != nil || rec.RunID == "" || rec.SessionID == "" || rec.Duplicate || sessions[rec.SessionID] {
+			t.Fatal("OMNI_CHECK missing fresh run receipt")
+		}
+		sessions[rec.SessionID] = true
+		f.waitStatus(rec.RunID, store.RunCompleted)
+		elapsed := time.Since(started).Microseconds()
+		history := request("GET", agentAPIPrefix+"/sessions/"+rec.SessionID+"/events?limit=100", ticket.Actor, nil)
+		if !support {
+			var events []eventInfo
+			liveManualCheck(t, json.Unmarshal(history, &events))
+			checkLiveManual(t, events, rec)
+			if model.steps.Load() < 3 {
+				t.Fatal("OMNI_CHECK expected at least three independent model steps")
+			}
+			continue
+		}
+		// The child holds the exact expected IDs and offsets before the call.
+		// Keep the raw transcript inside the dedicated local verification pipe.
+		liveManualCheck(t, fixture.in.Encode(map[string]any{
+			"session": rec.SessionID, "run": rec.RunID, "events": json.RawMessage(history),
+		}))
+		var score map[string]any
+		liveManualCheck(t, fixture.out.Decode(&score))
+		if score["name"] != ticket.Name {
+			t.Fatal("OMNI_CHECK support result order mismatch")
+		}
+		score["elapsed_us"] = elapsed
+		score["steps"] = model.steps.Load() - previous
+		score["prompt_tokens"] = model.prompt.Load() - beforePrompt
+		score["generated_tokens"] = model.generated.Load() - beforeGenerated
+		row, err := json.Marshal(score)
+		liveManualCheck(t, err)
+		t.Logf("OMNI_REPORT %s", row)
+		if score["passed"] != true {
+			t.Error("OMNI_CHECK support decision, citation, or workflow differed")
+		}
 	}
 }

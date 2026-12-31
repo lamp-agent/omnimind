@@ -217,6 +217,8 @@ def _hit(value):
     for label in ("hits", "moments", "sequences", "pairs", "matches"):
         if isinstance(value.get(label), list):
             return bool(value[label])
+    if isinstance(value.get("evidence"), dict):
+        return bool(value["evidence"].get("evidence_id") or value["evidence"].get("id"))
     if "evidence_id" in value or "id" in value:
         return True
     return None

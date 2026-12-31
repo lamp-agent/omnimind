@@ -4,7 +4,7 @@
 
 业务系统继续通过 LampOS Agent API 调用 Agent。平台运营方给指定应用和 Agent 授权，再安装这个运行时扩展。知识库每次收到请求，都会核对实际调用者的身份和可读范围。业务方不需要接触向量索引，也不需要给每个 Agent 复制资料。
 
-可用[业务 Agent 实测指南](acceptance/README.zh-CN.md)检查模型能否用中文提问、检索手册、核实原文并给出证据编号。验收使用临时网关和两份合成手册，不接触生产业务账号。
+可用[五个售后案例](acceptance/README.zh-CN.md#五个售后案例)验收查编号、字段核对、资料冲突及同一账号下两名参与者的权限。可用[业务 Agent 实测指南](acceptance/README.zh-CN.md)检查模型能否用中文提问、检索手册、核实原文并给出证据编号。验收使用临时网关和两份合成手册，不接触生产业务账号。
 
 | 工具 | 参数 | 返回 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | `omnimind_sequence` | 用 `first` 和 `then` 分别描述两个不同事件。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 60）和 `limit`（1 至 5 组，默认 3） | `pairs` 中每组包含 `first` 和 `then` 两条证据、间隔秒数 `gap` 和排序分数 `score` |
 | `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
 | `omnimind_lookup` | 完整编码 `code`，可选 `collection`、`required_tags` 和 `limit`（1 至 10，默认 5） | `hits` 中包含当前证据 ID、原文及字符位置，`truncated` 标明结果是否截断 |
-| `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `code` 和 `expected`），或用 `question` 复核原始音画。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
+| `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `code` 和 `expected`），或用 `question` 复核原始音画（可附 `require_channels`）。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
 
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
@@ -43,7 +43,9 @@
 - `conflict` 表示取值有冲突，应列出各个值及其来源。
 - `insufficient` 表示证据不足，可查 `missing_ids` 确认缺口。
 
-如需核对原始音画，可单独调用 `{"evidence_ids":["<图片证据ID>"],"question":"面板是什么颜色？"}`，省略 `code`、`field` 和 `expected`。此模式默认关闭。启用时由运营方配置[复核模型](../../docs/perception.md)，并为 OmniMind 服务设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`。模型会收到问题和选中的图片、PDF 页面、音频或视频采样。返回 `observed` 时，`answer` 是模型的观察，引用里的 `reviewed` 标明实际查看的内容。应核实观察结果，遇到 `insufficient` 时应说明证据不足。启用前请确认媒体处理和模型推理总耗时能控制在清单规定的 60 秒内。
+如需核对原始音画，可单独调用 `{"evidence_ids":["<图片证据ID>"],"question":"面板是什么颜色？"}`，省略 `code`、`field` 和 `expected`。媒体提问可用 `require_channels` 指定必须覆盖的样本类型，从 `audio`、`frame`、`image`、`pdf` 中选择一项或多项，不能重复。例如，`{"evidence_ids":["<视频证据ID>"],"question":"提示音与闪光是否同时出现？","require_channels":["frame","audio"]}` 要求同时核对画面和声音。样本或引文不足时请留意 `insufficient`。
+
+此模式默认关闭。启用时由运营方配置[复核模型](../../docs/perception.md)，为 OmniMind 服务设置 `OMNIMIND_AGENT_MEDIA_REVIEW=1`，并在相应的知识授权中允许媒体复核。模型会收到问题和选中的图片、PDF 页面、音频或视频采样。返回 `observed` 时，`answer` 是模型的观察，引用里的 `reviewed` 标明实际查看的内容。应核实观察结果，遇到 `insufficient` 时应说明证据不足。启用前请确认媒体处理和模型推理总耗时能控制在清单规定的 60 秒内。
 
 两个工具只使用当前版本。选中证据只要有一条已过期、不可读或不符合筛选条件，整次复核就会返回 422。请在原筛选范围内重新查找有效证据。
 
@@ -105,7 +107,7 @@
 
 每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
 
-1.10.0 版的六个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+1.11.0 版的六个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
@@ -133,6 +135,14 @@ omnimind search "Tide sound exhibit" -c published-manuals
 
 `kb_tenant` 和 `collections` 指定允许读取的知识库租户和集合，模型无法通过工具参数修改。群聊只绑定允许向整组成员披露的资料。已进入会话的内容不会因撤销权限而自动删除。
 
+每条授权可以单独限定工具。例如，售后 Agent 只需查编号和核对原文字段，可在对应的授权对象中加入以下两项。
+
+```json
+{"tools":["omnimind_lookup","omnimind_review"],"media_review":false}
+```
+
+`tools` 填写已发布的工具全名，不能重复。空数组禁用全部工具。省略列表时，六个工具仍需通过其他授权检查。显式列出工具时，媒体提问必须同时满足四个条件，列表包含 `omnimind_review`、授权设为 `"media_review": true`、服务总开关已开启、复核模型已就绪。旧规则若未设置这两项，沿用服务总开关。单独设置 `"media_review": false` 即可禁止媒体提问，仍允许核对原文字段。所有调用都要通过身份和集合权限检查。
+
 个人 Agent 需要单独审批的服务入口和配置。授权里省略 `app_id`，使用个人租户，`actor_type` 设为 `HUMAN`，`actor_id` 与 `user_id` 相同。Runtime 配置中省略 `allowed_app_ids`，创建者用个人管理身份按 `?agent_id=...` 安装。
 
 ## 2. 启动知识库服务
@@ -157,9 +167,11 @@ Content-Type: application/yaml
 
 通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。
 
+从 1.10.x 升级时，请先升级服务，再更新清单以使用 `require_channels`。无需新增端点，开启媒体模型前应逐条检查工具权限和媒体权限。
+
 从 1.9.x 升级时，请先更新 OmniMind，再安装新版清单。六条路径及授权保持不变。请让 Agent 在查编号后，沿用同一编号核对字段。
 
-从 1.8.x 升级时，先部署新版 OmniMind，在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`，再安装 1.10.0 清单。按需分别向 Agent 授予 `omnimind_lookup` 和 `omnimind_review` 权限。原有四个工具的路径和权限不变。更早的版本请对照 Runtime 配置示例核对全部六个路径，包括 `sequence` 和 `moments`。
+从 1.8.x 升级时，先部署新版 OmniMind，在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`，再安装 1.11.0 清单。按需分别向 Agent 授予 `omnimind_lookup` 和 `omnimind_review` 权限。原有四个工具的路径和权限不变。更早的版本请对照 Runtime 配置示例核对全部六个路径，包括 `sequence` 和 `moments`。
 
 业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
 

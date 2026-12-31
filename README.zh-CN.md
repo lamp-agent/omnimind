@@ -47,7 +47,7 @@ python -m venv .venv
 | 查多个来源 | 检索时按文档分组，或使用 `omnimind search 潮汐 --group-by document`，每份文档保留一个片段 |
 | 让文字直达原件 | 在工作台把一段文字[关联到图片、录音或视频片段](docs/bindings.md)，双向回查 |
 | 找原文中的单个事实 | 可用[本机抽取](docs/span-model.md)、[双模型核对](docs/quote-reader.md)或[短答与原文核对](docs/fact-reader.md)。Windows 可选 [`-FactReader`](docs/local.md)，工作台会高亮引文 |
-| 给 Agent 接入 | [MCP 十个只读工具](docs/mcp.md) 或 [LampOS 运行时扩展](integrations/lampos/README.zh-CN.md) |
+| 给 Agent 接入 | [MCP 十三个只读工具](docs/mcp.md) 或 [LampOS 运行时扩展](integrations/lampos/README.zh-CN.md) |
 
 请在首次入库前选定主编码器。更换主编码器需要新建主索引。按[本机指南](docs/local.md)准备好模型后，双击 [Start-OmniMind-Audio.cmd](Start-OmniMind-Audio.cmd) 即可启用中英文声音检索。旧库可以用 `omnimind audio-index` 补建声音索引，原有引用保持不变。
 

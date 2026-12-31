@@ -12,6 +12,12 @@ from pathlib import Path
 
 import uvicorn
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import support
+else:
+    from . import support
+
 
 def application(home: Path, port: int):
     # The parent writes one JSON line to a dedicated pipe. Never copy its
@@ -26,11 +32,13 @@ def application(home: Path, port: int):
                 "app_id": "support",
                 "agent_id": "manual-expert",
                 "user_id": "account",
-                "actor_id": "customer-42",
+                "actor_id": actor,
                 "actor_type": "HUMAN",
-                "kb_tenant": "helpdesk",
-                "collections": ["published-manuals"],
+                "kb_tenant": tenant,
+                "collections": [support.COLLECTION],
             }
+            for actor, tenant in support.ACTORS.items()
+            if actor == "customer-42" or material.get("support")
         ],
     }
     (home / "test.jwks.json").write_text(json.dumps(material["jwks"]), encoding="utf8")
@@ -52,20 +60,40 @@ def application(home: Path, port: int):
     from omnimind.types import Principal
 
     library = KnowledgeBase(home / "library")
+    if material.get("support"):
+        return create_app(library), support.seed(library, home)
     owner = Principal("helpdesk", frozenset({"*"}), True)
     for group, sku in (("internal", "SKU-990"), ("published-manuals", "SKU-209")):
         path = home / (group + ".txt")
         path.write_text("Maple product version " + sku, encoding="utf8")
         library.ingest(owner, path, group, title=path.name)
-    return create_app(library)
+    return create_app(library), []
+
+
+async def verify(tickets):
+    """Keep the complete test transcripts and synthetic IDs inside the fixture."""
+    if tickets:
+        print(
+            json.dumps({"prompt": support.PROMPT, "tickets": [t.inputs() for t in tickets]}),
+            flush=True,
+        )
+        for ticket in tickets:
+            line = await asyncio.to_thread(sys.stdin.buffer.readline, 1 << 20)
+            if not line:
+                return
+            if not line.endswith(b"\n"):
+                raise ValueError("Oversized transcript")
+            print(json.dumps(ticket.score(json.loads(line))), flush=True)
+    await asyncio.to_thread(sys.stdin.buffer.readline)
 
 
 async def main() -> None:
     with tempfile.TemporaryDirectory(prefix="omnimind-agent-") as folder, socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+        app, tickets = application(Path(folder), port)
         config = uvicorn.Config(
-            application(Path(folder), port),
+            app,
             host="127.0.0.1",
             port=port,
             proxy_headers=False,
@@ -81,9 +109,11 @@ async def main() -> None:
             raise RuntimeError("Fixture exited before startup")
         print(port, flush=True)
         # Closing the pipe stops the fixture even if the test process exits unexpectedly.
-        await asyncio.to_thread(sys.stdin.buffer.readline)
-        server.should_exit = True
-        await task
+        try:
+            await verify(tickets)
+        finally:
+            server.should_exit = True
+            await task
 
 
 if __name__ == "__main__":

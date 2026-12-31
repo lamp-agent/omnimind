@@ -2,9 +2,9 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.10.0) exposes six read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.11.0) exposes six read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
 
-Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
+Run the [five support cases](acceptance/README.md#five-support-cases) to verify the complete lookup and field review workflow, including conflicting sources and two actors on one account. Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
 
 | Tool | Input | Response |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Use [the local model acceptance test](acceptance/README.md) to check whether an 
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
 | `omnimind_lookup` | A complete `code`, optional `collection`, `required_tags` and `limit` (1–10, default 5) | `hits` with current evidence IDs, quotes and character offsets, plus `truncated` |
-| `omnimind_review` | `evidence_ids` and either `field` with optional `code` and `expected` or a media `question`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
+| `omnimind_review` | `evidence_ids` and either `field` with optional `code` and `expected` or a media `question` with optional `require_channels`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
 
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
@@ -43,7 +43,9 @@ A field check reads complete lines in text or PDF passages. A matching line yiel
 - `conflict` means the cited values disagree. Show the differing values and their sources.
 - `insufficient` means the selection cannot establish a value. Check `missing_ids` for gaps.
 
-For media, use a separate call such as `{"evidence_ids":["<image_evidence_id>"],"question":"What color is the panel?"}`. Omit `code`, `field` and `expected`. This mode is disabled by default. To enable it, configure [the reviewer](../../docs/perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` for the OmniMind service. The reviewer receives the question and selected image, PDF page, audio or video samples. An `observed` response includes the model's `answer` and `reviewed` samples in its citations. Treat these observations as untrusted. With `insufficient`, leave the question open. Check that media preparation and inference together fit the manifest’s 60-second review timeout before enabling this mode.
+For media, use a separate call such as `{"evidence_ids":["<image_evidence_id>"],"question":"What color is the panel?"}`. Omit `code`, `field` and `expected`. For a media question, you can supply `require_channels` with one or more distinct values from `audio`, `frame`, `image` and `pdf`. For example, use `{"evidence_ids":["<video_evidence_id>"],"question":"Does the signal coincide with the flash?","require_channels":["frame","audio"]}` to require both a sampled frame and audio. Check for `insufficient` when the selected samples or citations cannot cover the requested channels.
+
+This mode is disabled by default. To enable it, configure [the reviewer](../../docs/perception.md) and set `OMNIMIND_AGENT_MEDIA_REVIEW=1` for the OmniMind service. Allow media in the corresponding knowledge grant. The reviewer receives the question and selected image, PDF page, audio or video samples. An `observed` response includes the model's `answer` and `reviewed` samples in its citations. Treat these observations as untrusted. With `insufficient`, leave the question open. Check that media preparation and inference together fit the manifest’s 60-second review timeout before enabling this mode.
 
 Both tools use current evidence only. If any selected ID is stale, unavailable or outside the filters, review returns 422 for the entire selection. Find current evidence under the original filters before retrying.
 
@@ -133,6 +135,14 @@ Copy [bridge.example.json](bridge.example.json) outside the checkout, for exampl
 
 `kb_tenant` and `collections` are the resulting **read-only** knowledge scope. Model arguments cannot set this scope. Use only collections appropriate to the whole audience of a shared chat, including its history. Removing a grant cannot erase content already delivered to a conversation.
 
+Each grant can restrict the available tools. For example, add both keys below to the relevant grant for a support Agent that only checks fields after a lookup.
+
+```json
+{"tools":["omnimind_lookup","omnimind_review"],"media_review":false}
+```
+
+Use distinct published tool names. An empty list denies all six routes. Omitting `tools` allows the six routes subject to the other checks. When you specify `tools`, media questions require `omnimind_review` in the list, `media_review: true`, the service switch and a configured reviewer. Existing grants with neither key inherit the service switch. Set `media_review: false` to deny media questions without disabling local field checks. Collection and identity restrictions always apply.
+
 For a personal Agent, use a separate approved service origin and configuration. Omit `app_id` from the grant, use the personal tenant, and set `actor_type` to `HUMAN` and `actor_id` equal to `user_id`. Omit `allowed_app_ids` in Runtime, and install using the creator's personal management flow with `?agent_id=...`.
 
 ## 2. Start the bridge
@@ -157,9 +167,11 @@ Content-Type: application/yaml
 
 Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy.
 
+From 1.10.x, deploy the service and update the manifest to use `require_channels`. No new endpoint is needed. Review the tool and media policy of each grant before enabling model access.
+
 If upgrading from 1.9.x, update OmniMind first and install the new manifest. The six routes and grants stay the same. Ask the Agent to repeat the exact code on field checks after lookup.
 
-When upgrading from 1.8.x, deploy OmniMind first. Add `/integrations/lampos/lookup` and `/integrations/lampos/review` to the proxy and Runtime before installing the 1.10.0 manifest. Grant `omnimind_lookup` and `omnimind_review` separately to Agents that need them. The original four tools keep their routes and permissions. For earlier versions, check all six destinations against the runtime example, including `sequence` and `moments`.
+When upgrading from 1.8.x, deploy OmniMind first. Add `/integrations/lampos/lookup` and `/integrations/lampos/review` to the proxy and Runtime before installing the 1.11.0 manifest. Grant `omnimind_lookup` and `omnimind_review` separately to Agents that need them. The original four tools keep their routes and permissions. For earlier versions, check all six destinations against the runtime example, including `sequence` and `moments`.
 
 The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
 

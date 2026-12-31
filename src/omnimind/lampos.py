@@ -12,7 +12,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 import jwt
@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from .activity import admit_lamp, observed
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .storage import check_collection
 from .types import Principal
@@ -35,6 +36,14 @@ _ID = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^\S(?:[^\x00\
 _SOURCE_ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
 _QUESTION = Annotated[str, Field(min_length=1, max_length=2048, pattern=r"\S")]
 _MODALITY = Literal["text", "image", "audio", "video", "pdf"]
+_TOOLS = (
+    "omnimind_search",
+    "omnimind_evidence",
+    "omnimind_sequence",
+    "omnimind_moments",
+    "omnimind_lookup",
+    "omnimind_review",
+)
 
 
 class _Strict(BaseModel):
@@ -50,6 +59,18 @@ class _Grant(_Strict):
     actor_type: Literal["HUMAN", "SYSTEM", "AGENT"]
     kb_tenant: _ID
     collections: list[_ID] = Field(min_length=1, max_length=64)
+    tools: list[str] = Field(default_factory=lambda: list(_TOOLS), max_length=len(_TOOLS))
+    media_review: bool = False
+
+    @model_validator(mode="after")
+    def check_tools(self):
+        if (
+            len(set(self.tools)) != len(self.tools)
+            or not set(self.tools).issubset(_TOOLS)
+            or (self.media_review and "omnimind_review" not in self.tools)
+        ):
+            raise ValueError("Use distinct published tools and enable review for media")
+        return self
 
     def identity(self) -> tuple[str, ...]:
         return (
@@ -60,6 +81,12 @@ class _Grant(_Strict):
             self.actor_id,
             self.actor_type,
         )
+
+
+class _Access(NamedTuple):
+    principal: Principal
+    tools: frozenset[str]
+    media_review: bool
 
 
 class _Settings(_Strict):
@@ -194,7 +221,7 @@ class _Policy:
         self._compile_rules(cfg)  # Validate the complete configuration on startup.
 
     @staticmethod
-    def _compile_rules(cfg: _Settings) -> dict[tuple[str, ...], Principal]:
+    def _compile_rules(cfg: _Settings) -> dict[tuple[str, ...], _Access]:
         rules = {}
         for rule in cfg.grants:
             if rule.app_id:
@@ -214,16 +241,21 @@ class _Policy:
                 raise ValueError(
                     "LampOS grants require explicit, unique identities and collections"
                 )
-            rules[rule.identity()] = Principal(
+            principal = Principal(
                 tenant=rule.kb_tenant,
                 subject=rule.actor_id,
                 collections=frozenset(check_collection(item) for item in rule.collections),
                 write=False,
             )
+            # Existing grants containing neither key inherit the service-wide opt-in.
+            legacy = rule.model_fields_set.isdisjoint({"tools", "media_review"})
+            rules[rule.identity()] = _Access(
+                principal, frozenset(rule.tools), legacy or rule.media_review
+            )
 
         return rules
 
-    def _lookup(self, identity: tuple[str, ...]) -> Principal | None:
+    def _lookup(self, identity: tuple[str, ...]) -> _Access | None:
         # One consistent file snapshot per authenticated request. A policy update or
         # revocation must also take effect in already active Agent conversations.
         try:
@@ -293,7 +325,7 @@ class _Policy:
             raise ValueError
         return ids
 
-    async def authorize(self, request: Request, action: str) -> tuple[Principal, bytes]:
+    async def authorize(self, request: Request, action: str) -> tuple[Principal, bytes, bool]:
         tokens = request.headers.getlist("x-lamp-agent-passport")
         signatures = request.headers.getlist("x-lamp-signature-256")
         if len(tokens) != 1 or len(signatures) != 1:
@@ -312,10 +344,11 @@ class _Policy:
                 raise ValueError
         except (jwt.PyJWTError, KeyError, TypeError, ValueError, OverflowError) as exc:
             raise HTTPException(401, "Invalid LampOS identity") from exc
-        who = await run_in_threadpool(self._lookup, identity)
-        if who is None:
+        access = await run_in_threadpool(self._lookup, identity)
+        if access is None or "omnimind_" + action not in access.tools:
             raise HTTPException(403, "No matching knowledge grant")
-        return who, bytes(body)
+        admit_lamp(access.principal, identity, action)
+        return access.principal, bytes(body), access.media_review
 
 
 def _project(hit: dict, max_chars: int, offset: int = 0) -> dict:
@@ -386,23 +419,25 @@ def router(kb: KnowledgeBase) -> APIRouter:
 
     @api.post("/lookup")
     async def lookup_code(request: Request) -> dict:
-        who, raw = await policy.authorize(request, "lookup")
+        who, raw, _ = await policy.authorize(request, "lookup")
         try:
             q = LookupRequest.model_validate_json(raw)
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
-            return await run_in_threadpool(lookup, kb, who, q)
+            return observed(await run_in_threadpool(lookup, kb, who, q))
         except ValueError as exc:
             raise HTTPException(422, "Invalid lookup arguments") from exc
 
     @api.post("/review")
     async def review(request: Request) -> dict:
-        who, raw = await policy.authorize(request, "review")
+        who, raw, media_review = await policy.authorize(request, "review")
         try:
             q = ReviewRequest.model_validate_json(raw)
+            if q.question is not None and not media_review:
+                raise HTTPException(403, "Media review unavailable")
             if q.collection and q.collection not in who.collections:
                 raise HTTPException(403, "Collection unavailable")
-            return await run_in_threadpool(review_evidence, kb, who, q, agent=True)
+            return observed(await run_in_threadpool(review_evidence, kb, who, q, agent=True))
         except (KeyError, FileNotFoundError) as exc:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
@@ -410,7 +445,7 @@ def router(kb: KnowledgeBase) -> APIRouter:
 
     @api.post("/search")
     async def search(request: Request) -> dict:
-        who, raw = await policy.authorize(request, "search")
+        who, raw, _ = await policy.authorize(request, "search")
         try:
             q = _Search.model_validate_json(raw)
             if (not q.query.strip() and not q.evidence_id) or (
@@ -428,19 +463,21 @@ def router(kb: KnowledgeBase) -> APIRouter:
                     collection=q.collection,
                     limit=q.limit,
                 )
-                return _search_results(hits[: q.limit], ranks=("question_rank", "history_rank"))
+                return observed(
+                    _search_results(hits[: q.limit], ranks=("question_rank", "history_rank"))
+                )
             if q.context_ids is not None:
                 options = q.model_dump(include={"context_ids", "collection", "limit"})
                 if q.include_other_sources:
                     options["include_other_sources"] = True
                 hits = await run_in_threadpool(kb.search_sources, who, q.query, **options)
                 ranks = ("context_rank", "global_rank") if q.include_other_sources else ()
-                return _search_results(hits[: q.limit], ranks=ranks)
+                return observed(_search_results(hits[: q.limit], ranks=ranks))
             if q.group_by == "page":
                 hits = await run_in_threadpool(
                     kb.search_pages, who, q.query, collection=q.collection, limit=q.limit
                 )
-                return {"hits": [_page_reference(hit) for hit in hits[: q.limit]]}
+                return observed({"hits": [_page_reference(hit) for hit in hits[: q.limit]]})
             if q.attachment_limit is not None:
                 found = await run_in_threadpool(
                     kb.search_with_attachments,
@@ -450,13 +487,15 @@ def router(kb: KnowledgeBase) -> APIRouter:
                     limit=q.limit,
                     attachment_limit=q.attachment_limit,
                 )
-                return {
-                    "hits": [_project(row, 450) for row in found["hits"][: q.limit]],
-                    "attachments": [
-                        _related_reference(row, include_anchor=True)
-                        for row in found["attachments"][: q.attachment_limit]
-                    ],
-                }
+                return observed(
+                    {
+                        "hits": [_project(row, 450) for row in found["hits"][: q.limit]],
+                        "attachments": [
+                            _related_reference(row, include_anchor=True)
+                            for row in found["attachments"][: q.attachment_limit]
+                        ],
+                    }
+                )
             args = q.model_dump(
                 exclude={
                     "attachment_limit",
@@ -474,11 +513,11 @@ def router(kb: KnowledgeBase) -> APIRouter:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid search arguments") from exc
-        return _search_results(hits)
+        return observed(_search_results(hits))
 
     @api.post("/evidence")
     async def evidence(request: Request) -> dict:
-        who, raw = await policy.authorize(request, "evidence")
+        who, raw, _ = await policy.authorize(request, "evidence")
         try:
             q = _Evidence.model_validate_json(raw)
             hit = await run_in_threadpool(kb.evidence, who, q.evidence_id)
@@ -492,11 +531,11 @@ def router(kb: KnowledgeBase) -> APIRouter:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid evidence arguments") from exc
-        return result
+        return observed(result)
 
     @api.post("/sequence")
     async def sequence(request: Request) -> dict:
-        who, raw = await policy.authorize(request, "sequence")
+        who, raw, _ = await policy.authorize(request, "sequence")
         try:
             q = _Sequence.model_validate_json(raw)
             if q.collection and q.collection not in who.collections:
@@ -506,21 +545,23 @@ def router(kb: KnowledgeBase) -> APIRouter:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid sequence arguments") from exc
-        return {
-            "pairs": [
-                {
-                    "first": _project(pair["first"], 450),
-                    "then": _project(pair["then"], 450),
-                    "gap": pair["gap"],
-                    "score": pair["score"],
-                }
-                for pair in pairs
-            ]
-        }
+        return observed(
+            {
+                "pairs": [
+                    {
+                        "first": _project(pair["first"], 450),
+                        "then": _project(pair["then"], 450),
+                        "gap": pair["gap"],
+                        "score": pair["score"],
+                    }
+                    for pair in pairs
+                ]
+            }
+        )
 
     @api.post("/moments")
     async def moments(request: Request) -> dict:
-        who, raw = await policy.authorize(request, "moments")
+        who, raw, _ = await policy.authorize(request, "moments")
         try:
             q = _Moments.model_validate_json(raw)
             if not q.query.strip():
@@ -537,17 +578,19 @@ def router(kb: KnowledgeBase) -> APIRouter:
             raise HTTPException(422, "Evidence unavailable") from exc
         except ValueError as exc:
             raise HTTPException(422, "Invalid moment arguments") from exc
-        return {
-            "moments": [
-                {
-                    "document_id": match["document_id"],
-                    "start": match["start"],
-                    "end": match["end"],
-                    "score": match["score"],
-                    "segments": [_project(hit, 256) for hit in match["segments"]],
-                }
-                for match in candidates
-            ]
-        }
+        return observed(
+            {
+                "moments": [
+                    {
+                        "document_id": match["document_id"],
+                        "start": match["start"],
+                        "end": match["end"],
+                        "score": match["score"],
+                        "segments": [_project(hit, 256) for hit in match["segments"]],
+                    }
+                    for match in candidates
+                ]
+            }
+        )
 
     return api

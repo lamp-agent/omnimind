@@ -59,7 +59,7 @@ Run `omnimind demo` to see two manuals disagree about E17. After a correction, b
 - Choose **PDF pages** or run `omnimind search-pages "Tide" -c exhibit` to see one passage per matching PDF page. The [optional page index](docs/pages.md) adds separate image and full-text vectors without changing existing citations.
 - Choose **Docs & media** or run `omnimind search-attachments "Tide" -n 5 --attachment-limit 5`. This follows [explicit links across the document](docs/bindings.md#find-attachments-across-a-document), keeping both the search hit and the exact passage that introduced the file.
 - [Compare two to six originals](docs/perception.md#compare-specific-originals) with an explicitly configured reviewer. The response must cite every selected item. Only send media that the model service is authorized to receive.
-- Connect Codex, Claude and OpenClaw to one backend via [ten read-only MCP tools](docs/mcp.md). Business agents can call [six LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
+- Connect Codex, Claude and OpenClaw to one backend via [thirteen read-only MCP tools](docs/mcp.md). Business agents can call [six LampOS tools](integrations/lampos/README.md) through the Agent API, with separate collection grants for each caller.
 
 ## Modes and boundaries
 

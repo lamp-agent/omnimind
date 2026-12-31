@@ -2,8 +2,7 @@
 
 [中文](README.zh-CN.md) · [LampOS setup](../README.md) · [Smoke test without a model](../README.md#cross-language-smoke-test)
 
-This opt-in test asks a model to find and verify one fact through the business
-Agent API. It sends one fixed user question in Chinese.
+Run the default manual check or the [five support cases](#five-support-cases) through the business Agent API. The default check sends one fixed user question in Chinese.
 
 > Maple 产品手册标注的当前 SKU 是什么？请打开原文核实，并引用证据编号。
 
@@ -69,7 +68,59 @@ python3 integrations/lampos/acceptance/accept.py build --lamp ../lamp --output w
 Then use only the PowerShell `run` command above. The Windows interpreter,
 binary and model server all use Windows loopback.
 
-## Read the result
+## Five support cases
+
+To evaluate identifier and field checks, use the current [six-tool manifest](../lamp-extension.yaml)
+and matching OmniMind version. Rebuild the test binary after updating this checkout.
+The support Agent receives only `omnimind_lookup` and `omnimind_review`. The same app
+and account send five Chinese questions in separate sessions. Each actor has an
+independent read grant to a different knowledge tenant.
+
+~~~sh
+.venv/bin/python -I -B integrations/lampos/acceptance/accept.py run --binary work/agent.test --port 8080 --model Qwen3.5-2B-Q4_K_M --suite support --report work/support-agent.json
+~~~
+
+~~~powershell
+.\.venv\Scripts\python.exe -I -B integrations\lampos\acceptance\accept.py run --binary work\agent.test.exe --port 8080 --model Qwen3.5-2B-Q4_K_M --suite support --report work\support-agent.json
+~~~
+
+| Case | Expected behavior |
+| --- | --- |
+| `current` | For E18, use the current guide and give its remedy with the full evidence ID. |
+| `missing` | E17 precedes E18 in one passage. E17 has no remedy. Reply `证据不足` without borrowing the next entry. |
+| `conflict` | Two current sources disagree about E27. Reply `冲突` and cite both IDs. |
+| `absent` | E99 exists only in a different firmware or an internal collection. Return `未找到` with no ID. |
+| `other_actor` | The second actor asks the same E18 question. Return that actor’s own remedy and evidence ID. |
+
+Model choices, arguments and final answers travel through LampOS unchanged. A short
+Chinese instruction defines the answer format. Use both exact tags, retain the code
+and pass all lookup IDs into a later review for `处理办法`. An empty lookup needs
+no review. Five model steps and four tool calls are available per case. The support
+suite has a 780-second outer timeout.
+
+The [scorer](support.py) checks committed Agent API session events against the
+original text, revisions, identifiers and character ranges saved before the first
+question. A correct final answer alone cannot pass. Each case records three verdicts.
+
+- `workflow` requires the lookup and all applicable review receipts, paired with
+  the Agent's calls in the correct order.
+- `decision` checks the exact remedy or one of the required Chinese outcomes.
+- `citations` checks the complete set of evidence IDs without duplicates. The missing
+  and absent cases require no ID. `fully_correct` counts cases meeting all three checks.
+
+`--report` is optional and requires a new path. A complete run writes the JSON report
+even when a case fails. The command exits with an error unless all five cases pass.
+An incomplete run or an out-of-scope event fails without a complete report.
+The file includes the case names, verdicts, step and token counts, OmniMind version,
+digests of the protocol, gateway binary and model alias, and latency from message
+submission through completion. `both_actors_verified` requires passing both E18
+sessions with their distinct remedies and references.
+Token counts depend on provider reporting. The median and maximum describe these
+five synthetic sessions only. The file omits prompts, responses, credentials and
+evidence IDs. Record the model build, hardware and LampOS revision separately
+before comparing runs.
+
+## Read the default result
 
 Use `accept.py run` with the binary you just built. Running the gateway
 binary without filters would select unrelated tests. The wrapper selects
@@ -99,7 +150,7 @@ We built the Windows test executable with Go 1.24.13 under WSL using the LampOS 
 
 ## Scope
 
-The gateway runs its Agent API handlers in memory. It creates a synthetic
+The gateway runs its Agent API handlers in memory. In the default check it creates a synthetic
 business Agent and installs just `omnimind_search` and `omnimind_evidence`
 from the manifest. The adapter offers exactly these two tools, merges leading
 system messages and delivers each complete model reply as one callback.

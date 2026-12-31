@@ -68,6 +68,17 @@ python -m benchmarks.tickets --split dev --output work/tickets-dev.json
 
 示例包含 4 个虚构产品系列、38 个问题。开发组和留出组各有 19 个问题。每组包含相近编号、同段多个条目、旧版、另一租户的资料和不可见的内部记录。题目涉及文本手册里的“处理办法”，数据量很小。真实部署时应另取脱敏工单，单独测量模型选工具、图片识别和处理时长。
 
+## 固定版本的结果 · Frozen results
+
+[留出组报告](../benchmarks/results/tickets.json)对应版本 0.15.0。两组方法收到相同的 19 个工单，覆盖两个留出的虚构产品系列。逐条重新打开引用后，绑定编号的方法通过全部 19 题。7 道有答案的题同时答对内容与出处。12 道应暂停作答的题均未给出处理建议，其中 2 道冲突题给出双方引文。对照组严格通过 12 题。
+
+| Holdout method | Correct answer with evidence | False answers on nulls | Strict passes |
+| --- | ---: | ---: | ---: |
+| Field check without code | 2/7 | 0/12 | 12/19 |
+| Field bound to the selected code | 7/7 | 0/12 | 19/19 |
+
+The fixed synthetic fixture tests record attribution and refusal behavior. The [public community support panel](public-support.md) tests retrieval with real user questions. Neither measures a support team's resolution rate.
+
 ## 导入自己的资料
 
 将脱敏资料、工单原话和人工核对的标准答案放入一个 UTF-8 JSON 文件。请先去掉个人信息、凭据和不宜保存的业务信息。可以在仓库外准备文件，示例命令使用相对路径。报告默认只写汇总数字、版本和配置，不记录问题、答案、原文、文件路径、资料名、分组名、证据编号或私有输入摘要。

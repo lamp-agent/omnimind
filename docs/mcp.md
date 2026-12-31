@@ -1,7 +1,7 @@
 # Read-only MCP for OmniMind
 
 An MCP host starts `omnimind-mcp` as a child process. It speaks JSON-RPC over
-stdin/stdout and exposes the same ten read-only tools in either mode. Choose
+stdin/stdout and exposes the same thirteen read-only tools in either mode. Choose
 embedded mode for an index on this machine or the HTTP bridge for one central
 OmniMind instance shared by several clients. Each process has a fixed tenant and
 an explicit set of collections.
@@ -78,7 +78,7 @@ the client's protected environment. Keep tokens out of checked-in files.
 Every tool call rechecks the current token against the same tenant and
 intersects the allowed collections with the process grant. Removing the token
 from the grant file stops subsequent calls. A writable bearer still gets only
-the ten read tools. A process launched without these settings trusts its local
+the thirteen read tools. A process launched without these settings trusts its local
 operator and uses only the explicit tenant and collections.
 
 ## Client examples for embedded mode
@@ -156,6 +156,9 @@ title and version. Say which details you could not verify.”
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `kb_collections` | `{}` | Readable collection names, document and segment counts |
+| `kb_ticket` | `{"question":"Perch v2 报 E17，怎么处理？"}` | [Support decision](tickets.md) with literal fields or a reason to ask for more information |
+| `kb_quotes` | `{"phrase":"check the inlet","channel":"speech"}` | [Timed speech or subtitle quotes](moment-quotes.md) with source and precision |
+| `kb_regions` | `{"evidence_id":"<hit.id>","quote":"E17","quote_start":5,"quote_end":8}` | [Preview coordinates](regions.md) verified against the stored text |
 | `kb_lookup` | `{"code":"E17","required_tags":["Model-X","v2"]}` | Current excerpts containing the exact code, with evidence IDs and a truncation flag |
 | `kb_review` | `{"evidence_ids":["<hit.evidence_id>"],"code":"E17","field":"Action","expected":"Open Help"}` | Field comparison with quoted lines, or observations for a media question |
 | `kb_search` | `{"query":"projector setup","modalities":["pdf","video"],"limit":5}` | Ranked evidence with a short excerpt |
@@ -201,6 +204,14 @@ resized to fit 768 × 768 pixels. Sounds start at the evidence boundary and run
 for at most 5 seconds in mono 16 kHz WAV. A preview returns an additional MCP
 image or audio block. Clients that cannot render those blocks can still use
 text and location metadata.
+
+### Choose a source check
+
+For a single product and firmware, try `kb_ticket` with the user's question, an optional literal field label and known scope. Return the recorded value with its citation. On `conflict` share the alternative quotes. On `insufficient` use the reason to request specific information.
+
+For recordings, `kb_quotes` finds a phrase within one timed transcript entry. Check `precision` and `clipped`, then review the indicated time range. For a PDF or image, pass a citation's exact text and offsets to `kb_regions`. Its normalized coordinates apply to the preview for the same evidence ID. Only draw a box for `located`. To verify both sound and picture in a video with an enabled reviewer, supply `require_channels: ["audio","frame"]` to `kb_review` along with a media question.
+
+In remote mode, calls count toward the grant's [request limits](usage.md). Upgrade both ends before adding new tools to client instructions.
 
 ### Verify a support instruction
 
@@ -473,6 +484,8 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 `{"kind":"audio"}` 可单独取音轨。图片最长边为 768 像素，声音最长 5 秒。
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
+
+**根据问题选择工具。** 客服知道产品和固件时，直接将原话交给 [`kb_ticket`](tickets.md)。出现冲突时列出各方原文。证据不足时根据 `reason` 提示补充信息。用 [`kb_quotes`](moment-quotes.md) 在字幕或转写里查找原话，用 [`kb_regions`](regions.md) 在 PDF 或图片上定位引文。需要同时核对声画时，给 `kb_review` 传入问题并指定 `require_channels` 为 `["audio","frame"]`。远程模式的用量、限流和审计见[共享服务用量](usage.md)。
 
 **按编号核对处理办法。** 用户反馈 Model-X v2 报错 E17 时，先调用 `kb_lookup`。
 

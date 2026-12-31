@@ -128,8 +128,12 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/versions` | All revisions of that source, newest first |
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
+| `GET /usage` | [Per-grant counts and latency](usage.md) for this worker |
+| `POST /ticket` | [Support decision](tickets.md) from a `question` with optional `collection`, `required_tags`, `code`, `field` and `expected` |
+| `POST /search/quotes` | [Timed quote](moment-quotes.md) in a transcript or subtitle. Send `phrase` and optional `channel`, `match`, `collection`, `required_tags`, `evidence_ids` and `limit` |
+| `POST /evidence/{evidence_id}/regions` | [Locate text on a preview](regions.md) using `quote` and optional `quote_start` and `quote_end` |
 | `POST /lookup` | [Complete identifier](evidence-review.md) in current indexed text. Send `code`, optional `required_tags`, `collection` and `limit` (1–10). Returns `hits` and `truncated` |
-| `POST /review` | [Review](evidence-review.md) 1–6 current `evidence_ids` with the same optional tag and collection filters. Send `field`, the optional record `code` and optionally `expected` for literal checks, or `question` to use a configured media reviewer |
+| `POST /review` | [Review](evidence-review.md) 1–6 current `evidence_ids` with the same optional tag and collection filters. Send `field`, the optional record `code` and optionally `expected` for literal checks, or `question` with optional `require_channels` to use a configured media reviewer |
 | `POST /search` | `query`, `evidence_id` or both. Returns ranked evidence. A reference query excludes the seed. Optional `group_by` is `evidence` (default) or `document` |
 | `POST /search/pages` | [One result per PDF page](pages.md) for a text `query`, optional `collection` and `limit` (1–100, default 5). Each hit includes the matching revision and page, component ranks and vector indexing coverage. |
 | `POST /search/attachments` | [Document search with original attachments](bindings.md#find-attachments-across-a-document). Text `query`, optional `collection`, `limit` (1–20) and `attachment_limit` (1–10). Both limits default to 5. Returns `hits` and `attachments` |
@@ -181,6 +185,8 @@ Send `Authorization: Bearer <token>` on each data request, including media playb
 Keep client tokens out of URLs, logs, source files and manifests. Serve the UI and API from the same origin. An external deployment needs authenticated access, TLS, correctly forwarded host and scheme, trusted proxy settings, capacity limits and a dedicated data directory. The [LampOS bridge](../integrations/lampos/README.md) uses its own signed requests and mappings when enabled. Local-only mode also limits that bridge to loopback.
 
 ## 中文说明
+
+[工单核对](tickets.md)使用 `POST /api/ticket`。[逐字定位](moment-quotes.md)使用 `POST /api/search/quotes`，[图片和 PDF 引文位置](regions.md)使用 `POST /api/evidence/{evidence_id}/regions`。使用同一身份请求 [`GET /api/usage`](usage.md) 可查看当前进程的调用情况。收到 429 时按响应头 `Retry-After` 建议的秒数等待。
 
 用 [`POST /api/lookup` 和 `POST /api/review`](evidence-review.md) 按完整编号、型号和固件标签查找并核对当前资料。传入字段名时只比对原文。传入问题时会把选中的原件样本发给配置的媒体模型。
 
