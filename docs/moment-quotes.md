@@ -133,3 +133,19 @@ Use the [Tiny revision](enrich.md) or [Small revision](https://huggingface.co/Sy
 在 4 个含内嵌字幕和镜头切换的合成视频上，三种方式均找对了 12 道正例的来源。两种原话定位都复原了全部 12 个字幕区间，对 12 个近似的无匹配短语都返回空结果。这组题没有用到逗号放宽规则。另一个实验使用 73 段有人工参考文本的英文语音，每条原句配一个替换末词的反例。语音参考仅能评估来源，没有独立的逐词时间标注。
 
 在上述英文录音上，Small 的关键词检索有 67 次首位命中，但 73 个反例只有 1 次返回空结果。逐字查找时首位命中 34 次，允许词间逗号后为 37 次，两者均对 73 个反例留空。建议先用关键词找候选，再用逐字查找和原件回放确认引用。旧音视频可在启用语音识别后重新入库，以获得新的时间对齐信息。
+
+## Finding a recording within a longer track
+
+A keyword can lead to the correct file and still open the wrong part of the recording. [This diagnostic](../benchmarks/speech_timeline.py) joins the same 73 English recordings in their original order into nine tracks (8 × 8, then 9), with 750 ms of silence before, between and after clips. It locks the decoded audio, source intervals, track order and query list before transcription. The original samples occupy half-open intervals in a 16 kHz mono timeline.
+
+Run this command once for each local model, using a new output path. Use the [speech data and dependencies](enrich.md) above.
+
+```bash
+python -m benchmarks.speech_timeline --speech-corpus validation.parquet --model PATH --output timeline.json
+```
+
+For each of the 73 positive probes the report checks whether a top result points to the correct track, whether the midpoint lies inside the source recording, and whether the entire returned interval stays inside it. It repeats this at ranks 1 and 5, and counts empty lists for the 73 missing phrases. Every returned citation is reopened as a separate read-only caller. The source intervals allow us to test which recording a player opens. They cannot certify boundaries of individual words.
+
+### 在长音轨中找原话
+
+将同一批 73 段英语录音按原顺序拼成 9 条音轨，相邻片段之间以及每条音轨的首尾都留 750 毫秒静音。固定每个原始片段的起止采样点，再进行转写。评测分别检查文件是否正确、返回片段的中点是否落在目标录音里，以及整个时间段是否都在目标录音里。首条和前五条分别计分，另外 73 个缺失短语单独统计空结果。每条引用都通过另一位只读用户重新打开。这个实验可以检查是否跳到了对应录音，无法判断每个字的时间是否准确。
