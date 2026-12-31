@@ -1,0 +1,48 @@
+{
+  "channel": "subtitle",
+  "encoder": "local-v2",
+  "enrichment": "off",
+  "manifest_sha256": "a0a0052c6665a1eafd88ba350ff2f46d62d106eac61869f481bf8c4a55d24ad3",
+  "omnimind": "0.14.0",
+  "protocol": "omnimind-moment-quotes-v1",
+  "recordings": 4,
+  "results": {
+    "lexical": {
+      "correct_source_at_1": 12,
+      "correct_source_at_5": 12,
+      "exact_source_and_interval": 0,
+      "median_first_correct_seconds": 2.0,
+      "negative_empty": 0,
+      "negatives": 12,
+      "positive_sets_with_other_source": 0,
+      "positives": 12,
+      "truncated": 0
+    },
+    "quote": {
+      "correct_source_at_1": 12,
+      "correct_source_at_5": 12,
+      "exact_source_and_interval": 12,
+      "median_first_correct_seconds": 0.6,
+      "negative_empty": 12,
+      "negatives": 12,
+      "positive_sets_with_other_source": 0,
+      "positives": 12,
+      "truncated": 0
+    },
+    "words": {
+      "correct_source_at_1": 12,
+      "correct_source_at_5": 12,
+      "exact_source_and_interval": 12,
+      "median_first_correct_seconds": 0.6,
+      "negative_empty": 12,
+      "negatives": 12,
+      "normalized_correct_source_at_1": 0,
+      "normalized_negatives_with_hit": 0,
+      "normalized_positives_with_other_source": 0,
+      "positive_sets_with_other_source": 0,
+      "positives": 12,
+      "truncated": 0
+    }
+  },
+  "synthetic": true
+}

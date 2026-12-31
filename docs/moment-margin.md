@@ -48,6 +48,8 @@ python -m benchmarks.moment_margin --index work/video-time/index-gemma --output 
 
 For a local archive containing the three exact matrices listed above, replace `--index work/video-time/index-gemma` with `--archive work/video-time/dense-020`. This reproduces the table without loading a model. The command also needs the pinned question files and sample manifest. The archive is local. Regenerating the embeddings with a different runtime may produce slightly different scores.
 
+[Aggregate report and paired intervals](../benchmarks/results/moment/margin.json)
+
 ## 中文解读
 
 完整问题的最高分与其他视频最强匹配之间的差距，能不能帮助区分近似画面？本次固定在最高分上加一半跨视频分差，两个方法分别用公开组 105 道正例的第 10 个低分作门槛，保留同分结果。统计拦截了多少无答案题，也统计因此少找回了多少正确片段。按来源留一重算时，同一视频衍生的题目一起留出。滚动组只有 2 道无答案题，只能作为有限检查。

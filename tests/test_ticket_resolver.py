@@ -168,3 +168,61 @@ def test_an_unusable_version_cannot_widen_scope_or_raise_on_valid_input(library)
     publish("leaflet")
     result = ask("Perch v" + "7" * 90 + " QZ-54 怎么处理？")
     assert result["status"] == "insufficient" and not result["citations"]
+
+
+@pytest.mark.parametrize(
+    ("model", "version"),
+    [
+        ("Model:Perch", "Firmware:6.3.4"),
+        ("型号：Perch", "固件版本=v6.3.4"),
+        ("产品型号: Perch", "v6.3.4"),
+    ],
+)
+def test_ticket_resolves_typed_scope_tags_with_literal_citations(library, model, version):
+    publish, ask = library
+    tags = [model, version, "Kestrel", "v7", "air"]
+    text = (
+        "型号: Perch\n固件版本: v6.3.4\n"
+        + _MANUAL
+        + "\n\n型号: Kestrel\n固件版本: v7\n故障码: QZ-54\n处理办法: 旋转阀门"
+    )
+    source = publish("scoped", text, tags)
+    for options in ({}, {"required_tags": [model, version]}):
+        result = ask(**options)
+        assert result["status"] == "consistent" and result["answer"] == "更换滤芯"
+        assert set(result["required_tags"]) == {model, version}
+        [citation] = result["citations"]
+        assert citation["evidence_id"] == source["id"]
+        text = source["text"]
+        for kind in ("model", "version"):
+            proof = citation["scope"][kind]
+            assert text[proof["quote_start"] : proof["quote_end"]] == proof["quote"]
+    assert ask("Kestrel v7 QZ-54 怎么处理？")["answer"] == "旋转阀门"
+    assert not ask("Perch 和 Kestrel v6.3.4 QZ-54 怎么处理？")["answer"]
+    assert not ask("Perch v7 QZ-54 怎么处理？")["answer"]
+    assert not ask("Perch v6.3.4、v7 QZ-54 怎么处理？")["answer"]
+
+
+def test_unknown_prefix_is_not_a_typed_model(library):
+    publish, ask = library
+    publish("untyped", _MANUAL, ["region:Perch", "v6.3.4"])
+    assert ask()["status"] == "insufficient"
+
+
+def test_unknown_cost_or_warranty_never_falls_back_to_remedy(library):
+    publish, ask = library
+    publish("rates")
+    for question in (
+        "How much will it cost to fix QZ-54 on Perch v6.3.4?",
+        "Perch v6.3.4 维修 QZ-54 处理要多久？",
+        "Perch v6.3.4 QZ-54 修复是否在保修内？",
+    ):
+        item = ask(question)
+        assert item["status"] == "insufficient" and item["reason"] == "unknown_field"
+
+
+def test_department_tag_alone_cannot_override_typed_model(library):
+    publish, ask = library
+    publish("tagged", _MANUAL, ["Model:Perch", "v6.3.4", "service"])
+    assert not ask("service v6.3.4 QZ-54 怎么处理？")["answer"]
+    assert ask(required_tags=["Model:Perch", "v6.3.4", "service"])["answer"] == "更换滤芯"

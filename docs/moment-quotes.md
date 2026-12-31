@@ -91,6 +91,8 @@ The `words` report separately counts correct first results that needed the comma
 
 ### Embedded subtitle results
 
+[Report from the four generated clips](../benchmarks/results/moment/quotes-subtitles.json)
+
 | Method | Correct source first | Full cue with correct source | Missing line returned empty | Median first correct span |
 | --- | ---: | ---: | ---: | ---: |
 | Lexical search | 12/12 | 0/12 | 0/12 | 2.0 s |

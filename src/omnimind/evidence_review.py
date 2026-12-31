@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .record_fields import CODE_PATTERN, fields_for_record
+from .record_scope import RecordScope
 from .storage import FIELDS, JOIN, hit_view, scope
 
 if TYPE_CHECKING:
@@ -253,19 +254,31 @@ def _check_fields(kb, who: Principal, hits: list[dict], request: ReviewRequest) 
     values = set()
     for hit in hits:
         found = {}
-        matches, incomplete = fields_for_record(_lines(hit), request.field, request.code)
+        applicability = RecordScope(hit["tags"], request.required_tags)
+        matches, incomplete = fields_for_record(
+            _lines(hit), request.field, request.code, scope=applicability
+        )
         for line, value, anchor in matches:
             if value not in found:
                 citation = _cite(hit, line.start, line.end)
                 if request.code is not None and anchor:
                     citation.update(code=anchor.text, code_start=anchor.start, code_end=anchor.end)
+                    if detail := applicability.citation_for(anchor):
+                        citation["scope"] = detail
                 found[value] = {**citation, "value": value}
                 if len(found) == _FIELDS_PER_HIT:
                     break
-        if request.code is not None and not matches and hit["modality"] == "pdf":
+        if request.code is not None and not matches and incomplete and hit["modality"] == "pdf":
             from .pdf_tables import pdf_table_field
 
-            cell = pdf_table_field(kb, who, hit, code=request.code, field=request.field)
+            cell = pdf_table_field(
+                kb,
+                who,
+                hit,
+                code=request.code,
+                field=request.field,
+                required_tags=request.required_tags,
+            )
             if cell is not None:
                 found[cell["value"]] = {**_cite(hit), **cell}
                 incomplete = False

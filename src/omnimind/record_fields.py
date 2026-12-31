@@ -6,6 +6,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from .record_scope import Declaration, RecordScope
+
 CODE_PATTERN = r"[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*"
 _CHINESE = (
     r"(?:(?:故障|错误|报错|告警|异常|报警|问题)(?:码|代码|编码|编号|号)|"
@@ -53,6 +55,7 @@ class Span:
 class _Record:
     anchor: Span | None = None
     values: list[tuple[Span, str]] = field(default_factory=list)
+    declarations: list[Declaration] = field(default_factory=list)
     incomplete: bool = False
 
 
@@ -94,18 +97,34 @@ def _cells(offset: int, text: str) -> tuple[list[Span], bool]:
 
 
 def fields_for_record(
-    lines: Iterable[tuple[int, str]], key: str, code: str | None
+    lines: Iterable[tuple[int, str]],
+    key: str,
+    code: str | None,
+    *,
+    scope: RecordScope | None = None,
 ) -> tuple[list[tuple[Span, str, Span | None]], bool]:
     """Return citable values and whether any selected record was incomplete."""
     records = []
     active = None
+    pending = []
     identifiers = set()
     ambiguous = False
     for offset, text in lines:
         cells, table = _cells(offset, text)
+        if table:
+            if active:
+                active.declarations.extend(pending)
+            active = None
+            pending = []
         anchors = []
+        declarations = []
         uncertain = False
         for cell in cells:
+            if scope is not None and code is not None:
+                declaration = scope.declaration(cell, code)
+                if declaration:
+                    declarations.append(declaration)
+                    continue
             anchor, invalid = _identifier(cell)
             if anchor:
                 identifiers.add(anchor.text.lower())
@@ -114,10 +133,16 @@ def fields_for_record(
         if uncertain or len(anchors) > 1:
             ambiguous = True
             active = None
+            pending = []
             continue
         if anchors:
-            active = _Record(anchors[0])
+            # Labels immediately preceding the new code belong to the new record.
+            active = _Record(anchors[0], declarations=pending + declarations)
+            pending = []
             records.append(active)
+        elif declarations and not table:
+            # Defer attribution until the next code or field. Never carry old labels forward.
+            pending.extend(declarations)
         elif (
             table
             or not _PAIR.fullmatch(text)
@@ -125,7 +150,10 @@ def fields_for_record(
             or _SECTION.match(text.strip())
         ):
             # Never carry an identifier through a new section, gap or tabular row.
+            if active:
+                active.declarations.extend(pending)
             active = None
+            pending = []
         if table and not anchors:
             continue
         for cell in cells:
@@ -137,6 +165,8 @@ def fields_for_record(
                     continue
                 active = _Record()
                 records.append(active)
+            active.declarations.extend(pending)
+            pending = []
             value = pair[2].strip()
             if (
                 not value
@@ -151,13 +181,24 @@ def fields_for_record(
         if table:
             active = None
 
+    if active:
+        active.declarations.extend(pending)
     if code is None and (ambiguous or len(identifiers) > 1):
         return [], True
     matches = []
     incomplete = False
+    excluded = False
     for record in records:
         if code is not None and (not record.anchor or record.anchor.text.lower() != code.lower()):
             continue
+        if scope is not None and code is not None:
+            decision = scope.bind(record.anchor, record.declarations)
+            if decision == "unknown":
+                incomplete = True
+                continue
+            if decision == "other":
+                excluded = True
+                continue
         incomplete |= record.incomplete or (code is not None and not record.values)
         matches.extend((line, value, record.anchor) for line, value in record.values)
-    return matches, incomplete or not matches
+    return matches, incomplete or (not matches and not excluded)

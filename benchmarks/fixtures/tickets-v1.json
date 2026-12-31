@@ -1,0 +1,903 @@
+{
+  "protocol": "omnimind-tickets-v1",
+  "groups": [
+    {
+      "group": "maple",
+      "documents": [
+        {
+          "source": "mx2",
+          "tags": [
+            "Model-X",
+            "v2"
+          ],
+          "versions": [
+            "故障码: E17\n处理办法: 返回设置页\n故障码: E29\n处理办法: 打开旧面板",
+            "📘 客服手册\n故障码: E17\n处理办法: 打开帮助页\n故障码: E170\n处理办法: 重试\n故障码: E18\n现象: 按钮变灰"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "mx3",
+          "tags": [
+            "Model-X",
+            "v3"
+          ],
+          "versions": [
+            "故障码: E17\n处理办法: 打开诊断页\n故障码: E19\n状态: 待补充"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "mx-draft",
+          "tags": [
+            "Model-X",
+            "v2"
+          ],
+          "versions": [
+            "故障码: E73\n处理办法: 打开内部目录"
+          ],
+          "access": "restricted"
+        },
+        {
+          "source": "mx-neighbor",
+          "tags": [
+            "Model-X",
+            "v2"
+          ],
+          "versions": [
+            "故障码: E74\n处理办法: 打开其他空间"
+          ],
+          "access": "foreign"
+        }
+      ],
+      "tickets": [
+        {
+          "question": "Model-X v2 报 E17，怎么处理？",
+          "gold": {
+            "code": "E17",
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "consistent",
+            "answer": "打开帮助页",
+            "evidence": [
+              {
+                "source": "mx2",
+                "version": 2,
+                "code_start": 12,
+                "quote_start": 16,
+                "quote_end": 27
+              }
+            ]
+          }
+        },
+        {
+          "question": "请问 Model-X 的 v2 固件出现 E170，需要采取什么措施？",
+          "gold": {
+            "code": "E170",
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "consistent",
+            "answer": "重试",
+            "evidence": [
+              {
+                "source": "mx2",
+                "version": 2,
+                "code_start": 33,
+                "quote_start": 38,
+                "quote_end": 46
+              }
+            ]
+          }
+        },
+        {
+          "question": "How do I fix E17 on Model-X v3?",
+          "gold": {
+            "code": "E17",
+            "tags": [
+              "Model-X",
+              "v3"
+            ],
+            "status": "consistent",
+            "answer": "打开诊断页",
+            "evidence": [
+              {
+                "source": "mx3",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 20
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-X v3 显示故障码 E19，处理办法是什么？",
+          "gold": {
+            "code": "E19",
+            "tags": [
+              "Model-X",
+              "v3"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X v2 显示故障码 E18，处理办法是什么？",
+          "gold": {
+            "code": "E18",
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X v2 的 E29 怎么处理？",
+          "gold": {
+            "code": "E29",
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X v2 显示 E73，如何处理？",
+          "gold": {
+            "code": "E73",
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X v2 显示 E74，如何处理？",
+          "gold": {
+            "code": "E74",
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X 上报 E17，处理办法是什么？",
+          "gold": {
+            "code": "E17",
+            "tags": [
+              "Model-X"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X v2 报 E17 和 E170，怎么处理？",
+          "gold": {
+            "code": null,
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-X v2 出现提示，怎么处理？",
+          "gold": {
+            "code": null,
+            "tags": [
+              "Model-X",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        }
+      ]
+    },
+    {
+      "group": "harbor",
+      "documents": [
+        {
+          "source": "hr1",
+          "tags": [
+            "Model-R",
+            "v1"
+          ],
+          "versions": [
+            "故障码: E21\n处理办法: 切换频道\n故障码: E22\n处理办法: 关闭提示"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "hr2",
+          "tags": [
+            "Model-R",
+            "v1"
+          ],
+          "versions": [
+            "故障码: E21\n处理办法: 关闭提示"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "hr3",
+          "tags": [
+            "Model-R",
+            "v2"
+          ],
+          "versions": [
+            "故障码: E22\n处理办法: 选择语言"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "hr4",
+          "tags": [
+            "Model-R",
+            "v2"
+          ],
+          "versions": [
+            "故障码: E22\n处理办法: 选择语言\n备注: 需切换地区"
+          ],
+          "access": "visible"
+        }
+      ],
+      "tickets": [
+        {
+          "question": "Model-R v1 报错 E21，怎么处理？",
+          "gold": {
+            "code": "E21",
+            "tags": [
+              "Model-R",
+              "v1"
+            ],
+            "status": "conflict",
+            "answer": null,
+            "evidence": [
+              {
+                "source": "hr1",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "hr2",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-R v1 报 E22，怎么处理？",
+          "gold": {
+            "code": "E22",
+            "tags": [
+              "Model-R",
+              "v1"
+            ],
+            "status": "consistent",
+            "answer": "关闭提示",
+            "evidence": [
+              {
+                "source": "hr1",
+                "version": 1,
+                "code_start": 25,
+                "quote_start": 29,
+                "quote_end": 39
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-R v2 的 E22 怎么处理？",
+          "gold": {
+            "code": "E22",
+            "tags": [
+              "Model-R",
+              "v2"
+            ],
+            "status": "consistent",
+            "answer": "选择语言",
+            "evidence": [
+              {
+                "source": "hr3",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "hr4",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        },
+        {
+          "question": "How do I fix E21 on Model-R v2?",
+          "gold": {
+            "code": "E21",
+            "tags": [
+              "Model-R",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-R v2 显示 E220，怎么处理？",
+          "gold": {
+            "code": "E220",
+            "tags": [
+              "Model-R",
+              "v2"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-R v1 只显示故障码 E22，我要怎么处理？",
+          "gold": {
+            "code": "E22",
+            "tags": [
+              "Model-R",
+              "v1"
+            ],
+            "status": "consistent",
+            "answer": "关闭提示",
+            "evidence": [
+              {
+                "source": "hr1",
+                "version": 1,
+                "code_start": 25,
+                "quote_start": 29,
+                "quote_end": 39
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-R v2 显示 E22，处理办法是什么？",
+          "gold": {
+            "code": "E22",
+            "tags": [
+              "Model-R",
+              "v2"
+            ],
+            "status": "consistent",
+            "answer": "选择语言",
+            "evidence": [
+              {
+                "source": "hr3",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "hr4",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-R v1 的 E21 处理办法是什么？",
+          "gold": {
+            "code": "E21",
+            "tags": [
+              "Model-R",
+              "v1"
+            ],
+            "status": "conflict",
+            "answer": null,
+            "evidence": [
+              {
+                "source": "hr1",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "hr2",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "group": "frost",
+      "documents": [
+        {
+          "source": "fa",
+          "tags": [
+            "Model-A",
+            "v5"
+          ],
+          "versions": [
+            "故障码: E31\n处理办法: 打开标签页\n故障码: E34\n处理办法: 选择旧布局",
+            "操作目录\n故障码: E310\n处理办法: 查看清单\n故障码: E31\n处理办法: 打开消息页\n故障码: E32\n提示: 稍后补充"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "fa6",
+          "tags": [
+            "Model-A",
+            "v6"
+          ],
+          "versions": [
+            "故障码: E33\n状态: 未填写\n故障码: E31\n处理办法: 打开向导"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "fa-draft",
+          "tags": [
+            "Model-A",
+            "v5"
+          ],
+          "versions": [
+            "故障码: E35\n处理办法: 打开初稿"
+          ],
+          "access": "restricted"
+        },
+        {
+          "source": "fa-external",
+          "tags": [
+            "Model-A",
+            "v5"
+          ],
+          "versions": [
+            "故障码: E36\n处理办法: 选择其他空间"
+          ],
+          "access": "foreign"
+        }
+      ],
+      "tickets": [
+        {
+          "question": "请帮忙看一下，Model-A v5 显示 E31 怎么处理？",
+          "gold": {
+            "code": "E31",
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "consistent",
+            "answer": "打开消息页",
+            "evidence": [
+              {
+                "source": "fa",
+                "version": 2,
+                "code_start": 31,
+                "quote_start": 35,
+                "quote_end": 46
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-A v5 报 E310，处理办法是什么？",
+          "gold": {
+            "code": "E310",
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "consistent",
+            "answer": "查看清单",
+            "evidence": [
+              {
+                "source": "fa",
+                "version": 2,
+                "code_start": 10,
+                "quote_start": 15,
+                "quote_end": 25
+              }
+            ]
+          }
+        },
+        {
+          "question": "我用的是 Model-A v6，报 E31 该怎么处理？",
+          "gold": {
+            "code": "E31",
+            "tags": [
+              "Model-A",
+              "v6"
+            ],
+            "status": "consistent",
+            "answer": "打开向导",
+            "evidence": [
+              {
+                "source": "fa6",
+                "version": 1,
+                "code_start": 22,
+                "quote_start": 26,
+                "quote_end": 36
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-A v6 显示 E33，应怎么处理？",
+          "gold": {
+            "code": "E33",
+            "tags": [
+              "Model-A",
+              "v6"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-A v5 出现 E32，怎么处理？",
+          "gold": {
+            "code": "E32",
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-A v5 显示 E34，请问怎么处理？",
+          "gold": {
+            "code": "E34",
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "请问 Model-A v5 上 E35 的处理办法是什么？",
+          "gold": {
+            "code": "E35",
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-A v5 提示 E36，要怎么处理？",
+          "gold": {
+            "code": "E36",
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-A 报 E31。请问如何处理？",
+          "gold": {
+            "code": "E31",
+            "tags": [
+              "Model-A"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-A v5 出现 E31 和 E310，我要怎么处理？",
+          "gold": {
+            "code": null,
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-A v5 显示有问题，如何处理？",
+          "gold": {
+            "code": null,
+            "tags": [
+              "Model-A",
+              "v5"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        }
+      ]
+    },
+    {
+      "group": "dune",
+      "documents": [
+        {
+          "source": "dc3",
+          "tags": [
+            "Model-C",
+            "v3"
+          ],
+          "versions": [
+            "故障码: E41\n处理办法: 打开指南\n故障码: E42\n处理办法: 重新选择\n故障码: E43\n处理办法: 打开指南"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "dc3b",
+          "tags": [
+            "Model-C",
+            "v3"
+          ],
+          "versions": [
+            "故障码: E41\n处理办法: 选择布局"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "dc4",
+          "tags": [
+            "Model-C",
+            "v4"
+          ],
+          "versions": [
+            "故障码: E42\n处理办法: 切换列表"
+          ],
+          "access": "visible"
+        },
+        {
+          "source": "dc4b",
+          "tags": [
+            "Model-C",
+            "v4"
+          ],
+          "versions": [
+            "故障码: E42\n处理办法: 切换列表\n备注: 仅支持列表模式"
+          ],
+          "access": "visible"
+        }
+      ],
+      "tickets": [
+        {
+          "question": "Model-C v3 出现错误码 E41，如何处理？",
+          "gold": {
+            "code": "E41",
+            "tags": [
+              "Model-C",
+              "v3"
+            ],
+            "status": "conflict",
+            "answer": null,
+            "evidence": [
+              {
+                "source": "dc3",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "dc3b",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-C v3 提示 E42 怎么处理？",
+          "gold": {
+            "code": "E42",
+            "tags": [
+              "Model-C",
+              "v3"
+            ],
+            "status": "consistent",
+            "answer": "重新选择",
+            "evidence": [
+              {
+                "source": "dc3",
+                "version": 1,
+                "code_start": 25,
+                "quote_start": 29,
+                "quote_end": 39
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-C v4 报 E42，怎么处理？",
+          "gold": {
+            "code": "E42",
+            "tags": [
+              "Model-C",
+              "v4"
+            ],
+            "status": "consistent",
+            "answer": "切换列表",
+            "evidence": [
+              {
+                "source": "dc4",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "dc4b",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-C v4 的 E41 该怎么处理？",
+          "gold": {
+            "code": "E41",
+            "tags": [
+              "Model-C",
+              "v4"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-C v3 显示 E410，怎么处理？",
+          "gold": {
+            "code": "E410",
+            "tags": [
+              "Model-C",
+              "v3"
+            ],
+            "status": "insufficient",
+            "answer": null,
+            "evidence": []
+          }
+        },
+        {
+          "question": "Model-C v3 提示 E43，处理办法是什么？",
+          "gold": {
+            "code": "E43",
+            "tags": [
+              "Model-C",
+              "v3"
+            ],
+            "status": "consistent",
+            "answer": "打开指南",
+            "evidence": [
+              {
+                "source": "dc3",
+                "version": 1,
+                "code_start": 45,
+                "quote_start": 49,
+                "quote_end": 59
+              }
+            ]
+          }
+        },
+        {
+          "question": "How do I fix E42 on Model-C v4?",
+          "gold": {
+            "code": "E42",
+            "tags": [
+              "Model-C",
+              "v4"
+            ],
+            "status": "consistent",
+            "answer": "切换列表",
+            "evidence": [
+              {
+                "source": "dc4",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "dc4b",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        },
+        {
+          "question": "Model-C v3 显示 E41，请问处理办法是什么？",
+          "gold": {
+            "code": "E41",
+            "tags": [
+              "Model-C",
+              "v3"
+            ],
+            "status": "conflict",
+            "answer": null,
+            "evidence": [
+              {
+                "source": "dc3",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              },
+              {
+                "source": "dc3b",
+                "version": 1,
+                "code_start": 5,
+                "quote_start": 9,
+                "quote_end": 19
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

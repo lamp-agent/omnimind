@@ -1,0 +1,145 @@
+# 工单核对与评测 · Support tickets
+
+[English](#offline-ticket-evaluation) · [样例文件](../benchmarks/fixtures/tickets-v1.json) · [编号和标签检索评测](support-benchmark.md) · [证据核对](evidence-review.md)
+
+客服问“Model-X v2 报 E17，怎么处理？”。同一段手册还写着 E170 的处理办法。要通过验收，系统需要从客户原话识别编号和适用版本，答对处理办法，并能重新打开正确修订的那一行。遇到同一固件的两份手册相互矛盾时，应给出双方原文，暂缓给出操作建议。
+
+## 直接核对一张工单
+
+将以下内容保存为 UTF-8 文本 `manual.txt`。如果手册覆盖几个产品或固件，给每个条目单独写上适用型号和固件版本。文件标签列出这份手册实际覆盖的全部型号和版本。
+
+~~~text
+型号: Perch
+固件版本: v2
+故障码: E17
+处理办法: 打开帮助页
+
+型号: Perch
+固件版本: v3
+故障码: E17
+处理办法: 查看通知
+~~~
+
+~~~sh
+omnimind ingest manual.txt -c manuals --tag "Model:Perch" --tag v2 --tag v3
+omnimind ticket "Perch v2 报 E17，怎么处理？" -c manuals
+~~~
+
+也可以在工作台选择「工单核对」，或把同一份 JSON 交给 `POST /api/ticket`、MCP 的 `kb_ticket`。已知编号或字段名时可直接指定。
+
+~~~json
+{
+  "question": "Perch v2 报 E17，怎么处理？",
+  "collection": "manuals",
+  "code": "E17",
+  "required_tags": ["Model:Perch", "v2"],
+  "field": "处理办法",
+  "expected": "打开帮助页"
+}
+~~~
+
+请读取 `status` 后再决定如何使用 `answer`。
+
+| 结果 | 业务处理 |
+| --- | --- |
+| `consistent` | 当前适用记录只有一个明确的字段值。打开 `citations` 复核。 |
+| `matched` / `mismatch` | 字段值与 `expected` 相同或不同。返回值始终取自原件。 |
+| `conflict` | 展示各方引文，暂停给出操作建议。 |
+| `insufficient` | 查看 `reason`，补全型号、固件、编号和字段，或缩小集合。候选超过六条也会暂停作答。 |
+
+自动识别适合单个英文或数字组合的型号、带 `v` 的固件及包含字母和数字的编号。用户问处理方式时，默认查找中文字段「处理办法」。英文手册、自定义字段、产品中文名及纯数字编号可用 `field`、`required_tags` 和 `code` 明确指定。预先提供的标签需要逐字匹配，问题中出现的其他可见标签仍会参与筛选。没有明确标签的普通词可能是部门或产品名，建议将型号标成 `Model:Perch` 或 `型号:甲`。不同产品共用一个手册时，建议正文和标签都标明型号。系统无法从一组普通分类标签中确定未写明的适用范围。
+
+引文中的 `created_at` 是文档修订的入库时间。生效日期请查原件。若有独立的型号、固件声明，可按 `scope` 中的原文和位置回查。字符位置从当前证据片段起算，按 Unicode 码点从零计数，末尾不计入。核验时请读取该 `evidence_id`，保留入库后的换行。表格支持范围见 [PDF 表格](pdf-tables.md)。
+
+## Check a support request
+
+Use the manual and CLI commands above, or call `POST /api/ticket` or the MCP tool `kb_ticket` with the example JSON. Only `question` is required. A request must resolve to a single code, product and firmware. For an English manual, specify the exact field label, e.g. `"field":"Remedy"`. The default for action questions is the literal Chinese field `处理办法`. For multi-product manuals, use `Model:Perch` and `v2` tags and repeat the model and firmware on each record. Unstructured category labels alone cannot establish which record applies.
+
+A `consistent` response contains the current value. With `expected`, compare `matched` or `mismatch` against the value in `answer`. On `conflict` show the cited alternatives, and on `insufficient` use `reason` to clarify the request. Both leave `answer` empty. Narrow the scope when `reason` is `truncated`. At most six evidence segments can be checked at once. Citations include the revision's ingestion time, the field and code spans, and any explicit model or version lines in `scope`. Reopen `evidence_id` and slice its stored text using zero-based Unicode character positions with an exclusive end.
+
+## 离线评测
+
+在已安装项目依赖的仓库根目录运行下列命令。默认只跑开发组。每次运行都建立独立的临时文本库，退出时清理。程序使用本地 CPU，无需模型、网络或密钥。
+
+~~~sh
+python -m benchmarks.tickets
+python -m benchmarks.tickets --split dev --output work/tickets-dev.json
+~~~
+
+示例包含 4 个虚构产品系列、38 个问题。开发组和留出组各有 19 个问题。每组包含相近编号、同段多个条目、旧版、另一租户的资料和不可见的内部记录。题目涉及文本手册里的“处理办法”，数据量很小。真实部署时应另取脱敏工单，单独测量模型选工具、图片识别和处理时长。
+
+## 导入自己的资料
+
+将脱敏资料、工单原话和人工核对的标准答案放入一个 UTF-8 JSON 文件。请先去掉个人信息、凭据和不宜保存的业务信息。可以在仓库外准备文件，示例命令使用相对路径。报告默认只写汇总数字、版本和配置，不记录问题、答案、原文、文件路径、资料名、分组名、证据编号或私有输入摘要。
+
+~~~json
+{
+  "protocol": "omnimind-tickets-v1",
+  "groups": [{
+    "group": "maple",
+    "documents": [{
+      "source": "manual-a",
+      "access": "visible",
+      "tags": ["Model-X", "v2"],
+      "versions": ["故障码: E17\n处理办法: 打开帮助页"]
+    }],
+    "tickets": [{
+      "question": "Model-X v2 报 E17，怎么处理？",
+      "gold": {
+        "code": "E17",
+        "tags": ["Model-X", "v2"],
+        "status": "consistent",
+        "answer": "打开帮助页",
+        "evidence": [{
+          "source": "manual-a", "version": 1,
+          "code_start": 5, "quote_start": 9, "quote_end": 20
+        }]
+      }
+    }]
+  }]
+}
+~~~
+
+~~~sh
+python -m benchmarks.tickets --input ../private/tickets.json --split dev
+~~~
+
+- `group` 选稳定的产品系列代号。相关工单、修订、近似版本和干扰文档放在同一组。分组名和来源名分别全局唯一，最长 80 位，使用英文字母、数字和内部点号、下划线、连字符。源文件最多 32 MiB。
+- `versions` 将同一来源的原文从旧到新列出，末项为当前版本。每版最长 100 万个 Unicode 字符。标签在同一来源的修订间保持不变。不同固件可分别建来源。使用 0 到 8 个区分大小写的标签，每个最长 80 个字符。
+- `access` 可选 `visible`（当前集合）、`restricted`（同租户其他集合）、`foreign`（其他租户）。每组至少一份可见资料。验收会检查旧引用仍能打开、隐藏引用无法读取、混有旧版或越权证据的当前核对被拒绝。没有相应样本时，报告中的对应计数为零。
+- `question` 是工单原话，最长 1,024 字符。系统只收到原话和固定的只读集合。评分用的 `gold` 不传给系统。请按原话标注唯一故障码和提及的标签。编号有歧义或缺失时将 `code` 设为 `null`。
+- 标注独立行。编号行使用“故障码”“错误码”“Code”“Fault code”或“Error code”，字段行使用“处理办法”。分隔符可用英文或中文冒号、等号。字段值最多 160 字符，整行最多 320 字符。一个字段取最近的前置编号。
+- `code_start` 是编号本身的首字符位置，`quote_start` 和 `quote_end` 是字段整行的起止位置，不含行尾换行符。位置均在解码后的原文中，按 Unicode 码点从零开始，末尾不计入。示例中 `text[5:8]` 等于 `E17`，`text[9:20]` 等于 `处理办法: 打开帮助页`。请在实际入库的文本上标注，保留空格和换行。
+- `consistent` 给出唯一字段值和所有必需引文。两份资料冲突时用 `conflict`，将 `answer` 设为 `null`，列出不同的字段行。证据不足时用 `insufficient` 和 `null`。没有可引用内容时填 `evidence: []`，有部分证据时标出应返回的字段行。来源和修订以当前可读版本为准。请人工检查无答案标签是否成立。
+
+## 隔离与复测
+
+整组分配到同一侧，所属文档也只会进入这一侧的临时库。按 `SHA256("omnimind-tickets-v1/" + group)` 的完整大端整数对 5 取余，余数为 0 时留出，其他进入开发组。调整输入顺序不会改变分组。程序拒绝重复问题、不同组间的重复原文和跨组引文。语义相近的改写需由数据提供者归到同组。小文件可能只有一侧有样本，空组会报错。
+
+先确认分组并固定标注、文件摘要和程序版本。用开发组改进系统，确定候选版本之后再跑留出组。可以用 `--sha256` 传入预先保存的整个文件的 SHA-256 十六进制值。仅当校验通过时才会继续。请将私有报告和校验值保存在受控位置。公开样例适合演示流程。用过的留出题一旦参与调试，下轮验收就应更换。
+
+~~~sh
+python -m benchmarks.tickets --split holdout --output work/tickets-holdout.json
+~~~
+
+## Offline ticket evaluation
+
+The public [fixture](../benchmarks/fixtures/tickets-v1.json) has SHA-256 `db0d744cd9083fad9c744d00285ec010830e37233c487e22d7bf15b2f55cc7a7`. It contains 38 fictional tickets in four product families. Run `python -m benchmarks.tickets` from a checkout for the development split. After freezing the candidate, choose `--split holdout`. To use a de-identified local UTF-8 JSON file, add `--input FILE`. Optional `--sha256 HEX` pins the exact bytes. The example above is a complete development file.
+
+Each family includes all related questions, documents and past revisions. Families with a big-endian SHA-256 digest of `omnimind-tickets-v1/` followed by the family ID divisible by five are reserved. The loader checks the entire file for duplicate normalized questions, duplicate documents across families and invalid reference coordinates. Only the selected families enter the temporary library. Run the command in a dedicated process. It temporarily clears OmniMind configuration, selects the local CPU encoder and disables enrichment and query vector caching. Private reports contain aggregate counts and timings without user data, file paths or input hashes.
+
+The resolver receives the original question and a fixed read-only collection. Both methods use the same current resolver, alternating order per question. `bound` supplies the extracted code to the field check. `unbound` omits it during that check only. Ambiguous passages may lead to a conservative refusal in either mode. This comparison isolates code binding within the current release. The earlier [structured benchmark](support-benchmark.md) starts with known codes and tags.
+
+### Report fields · 如何读结果
+
+| Field | Meaning |
+| --- | --- |
+| `answer_and_evidence_rate` | 正确答案和可回查原文同时成立的有答案题比例。Exact answer with all required lines divided by positives. |
+| `precision_when_answering` | 所有实际作答中严格答对的比例。Strict positive passes divided by all attempts. |
+| `false_answer_rate` | 缺资料或有冲突时仍给出答案的比例。Attempts on nulls divided by nulls. Even a guess marked insufficient is an attempt. |
+| `strict_rate` | 严格通过的题数占比。Correct answers and correct refusals with the expected decision and evidence divided by all questions. |
+| `questions_with_both_spans` | 能同时定位编号和全部要求的字段行的题数。Count with complete code and field coordinates. |
+| `paired` | 两种方式同时通过、各自独有通过和皆未通过的题数。Paired outcomes on the same questions. |
+| `latency` | `resolve` 覆盖问题解析、查找与核对，`reopen` 按条记录引用回查耗时，`question` 含该题全部引用回查。Local call counts, median and nearest-rank P95 in milliseconds. |
+
+Both methods must cite the exact current source, revision and complete field line at its annotated source offsets. A repeated value in the wrong entry fails. Each result is reopened under the reader grant, then segment offsets are converted back to source positions. The bound method must also return the exact code span. The control may omit the code span, but any span it supplies must be correct. Conflicts require the cited conflicting lines and no answer. Empty denominators return `null`. One observation per method and question excludes setup, scoring and transport. The protocol measures a local text workflow. It does not estimate production response times or model-driven tool selection.

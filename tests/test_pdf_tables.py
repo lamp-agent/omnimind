@@ -85,16 +85,20 @@ def test_receipt_has_three_exact_slices_and_same_preview_quads(kb):
 @pytest.mark.parametrize("order", ["row", "column"])
 def test_chinese_native_table_with_compact_cjk_cells(kb, order):
     hit = _publish(kb, benchmark._case("zh", order, (0, 1, 2)))
+    _require_cjk(kb, hit)
+    answer = _ticket(kb, field=None)
+    assert answer["answer"] == "复位" and answer["status"] == "consistent"
+    assert answer["citations"][0]["table"]["header"]["quote"] == "处理办法"
+    assert _ticket(kb, code="E170", field=None)["answer"] == "重启"
+
+
+def _require_cjk(kb, hit):
     with Image.open(io.BytesIO(kb.preview(READER, hit["id"]))) as im:
         if (
             im.crop((0, 0, int(im.width * 0.7), int(im.height * 0.27))).convert("L").getextrema()[0]
             == 255
         ):
             pytest.skip("The system PDF renderer has no CJK fallback font")
-    answer = _ticket(kb, field=None)
-    assert answer["answer"] == "复位" and answer["status"] == "consistent"
-    assert answer["citations"][0]["table"]["header"]["quote"] == "处理办法"
-    assert _ticket(kb, code="E170", field=None)["answer"] == "重启"
 
 
 @pytest.mark.parametrize("control", benchmark._NEGATIVES)
@@ -275,6 +279,201 @@ async def test_http_lookup_review_and_ticket_reach_same_revision(kb):
         )
         assert result.status_code == 200
         assert result.json()["regions"][0]["quad"] == header["quad"]
+
+
+def _scoped_page(kb, tags, headings, rows, *, lang="en", order="row"):
+    case = benchmark._case(lang, order, (0, 1))
+    cells = [
+        (22 + j * 165, 255 - i * 33, text)
+        for i, row in enumerate([headings, *rows])
+        for j, text in enumerate(row)
+    ]
+    if order == "column":
+        cells.sort(key=lambda cell: cell[0])
+    hit = _publish(kb, {**case, "cells": cells}, tags=tags)
+    if lang == "zh":
+        _require_cjk(kb, hit)
+    return hit
+
+
+def _scoped_review(kb, hit, tags, field="Remedy"):
+    return review_evidence(
+        kb,
+        READER,
+        ReviewRequest(evidence_ids=[hit["id"]], code="XR9", field=field, required_tags=tags),
+    )
+
+
+def _scoped_ticket(kb, tags, field="Remedy"):
+    return resolve_ticket(
+        kb,
+        READER,
+        TicketRequest(question="XR9?", code="XR9", required_tags=tags, field=field),
+    )
+
+
+@pytest.mark.parametrize(
+    ("headings", "values"),
+    [
+        (["Model", "Firmware"], ["Kestrel", "v3"]),
+        (["Model", "Firmware"], ["Perch", "v3"]),
+        (["Model", "Firmware"], ["Kestrel", "v4"]),
+        (["Model"], ["Kestrel"]),
+        (["Firmware version"], ["v3"]),
+        (["Firmware range"], ["v3-v5"]),
+        (["FW", "Version"], ["v4", "v4"]),
+        (["Model", "Product"], ["Perch", "Perch"]),
+    ],
+)
+def test_page_tags_do_not_override_inapplicable_or_ambiguous_rows(kb, headings, values):
+    hit = _scoped_page(
+        kb,
+        ["Perch", "Kestrel", "v4"],
+        [*headings, "Code", "Remedy"],
+        [[*values, "XR9", "Reset"]],
+    )
+    tags = ["Perch", "v4"]
+    check = _scoped_review(kb, hit, tags)
+    assert check["status"] == "insufficient" and not check["citations"]
+    assert _scoped_ticket(kb, tags)["answer"] == ""
+
+
+@pytest.mark.parametrize(("lang", "order"), [("en", "row"), ("en", "column"), ("zh", "column")])
+def test_scope_selects_exactly_one_printed_row_with_citable_evidence(kb, lang, order):
+    en = lang == "en"
+    headers = (
+        ["Model", "Firmware", "Code", "Remedy"]
+        if en
+        else ["型号", "固件版本", "故障码", "处理办法"]
+    )
+    rows = [
+        ["Perch", "v3", "XR9", "Reset" if en else "复位"],
+        ["Kestrel", "v4", "XR9", "Wait" if en else "等待"],
+        ["Perch", "v4", "xr9", "Close" if en else "关闭"],
+    ]
+    hit = _scoped_page(kb, ["Perch", "Kestrel", "v3", "v4"], headers, rows, lang=lang, order=order)
+    tags = ["Perch", "v4"]
+    result = _scoped_review(kb, hit, tags, headers[-1])
+    assert result["status"] == "consistent"
+    [citation] = result["citations"]
+    assert citation["code"] == "xr9" and citation["value"] == rows[-1][-1]
+    assert _scoped_ticket(kb, tags, headers[-1])["answer"] == rows[-1][-1]
+    for col, kind in enumerate(("model", "version")):
+        record = citation["scope"][kind]
+        assert record["value"] == record["quote"] == tags[col]
+        assert record["header"]["quote"] == headers[col]
+        assert abs(record["quad"][0][1] - citation["table"]["code_quad"][0][1]) < 0.025
+        for part in [record, record["header"]]:
+            request = RegionRequest(**{k: part[k] for k in ("quote", "quote_start", "quote_end")})
+            [region] = locate_regions(kb, READER, hit["id"], request)["regions"]
+            assert region["quad"] == part["quad"]
+    assert _scoped_review(kb, hit, ["Kestrel", "v3"], headers[-1])["status"] == "insufficient"
+
+
+@pytest.mark.parametrize(
+    ("column", "other", "current", "kind"),
+    [("Model", "Kestrel", "Perch", "model"), ("Firmware", "v3", "v4", "version")],
+)
+def test_one_scope_column_can_disambiguate_a_code(kb, column, other, current, kind):
+    tags = ["Perch", "v4"]
+    hit = _scoped_page(
+        kb,
+        [*tags, other],
+        [column, "Code", "Remedy"],
+        [[other, "XR9", "Wait"], [current, "XR9", "Stop"]],
+    )
+    result = _scoped_review(kb, hit, tags)
+    [citation] = result["citations"]
+    assert citation["value"] == "Stop" and set(citation["scope"]) == {kind}
+    assert _scoped_ticket(kb, tags)["answer"] == "Stop"
+
+
+@pytest.mark.parametrize("value", ["Wait", "Stop"])
+def test_two_matching_scoped_rows_never_count_as_one(kb, value):
+    tags = ["Perch", "v4"]
+    hit = _scoped_page(
+        kb,
+        tags,
+        ["Model", "Firmware", "Code", "Remedy"],
+        [["Perch", "v4", "XR9", "Stop"], ["Perch", "v4", "xr9", value]],
+    )
+    assert _scoped_review(kb, hit, tags)["status"] == "insufficient"
+
+
+def test_multiple_document_versions_require_printed_version(kb):
+    tags = ["Perch", "v4"]
+    hit = _scoped_page(kb, [*tags, "v3"], ["Model", "Code", "Remedy"], [["Perch", "XR9", "Wait"]])
+    assert _scoped_review(kb, hit, tags)["status"] == "insufficient"
+    assert _scoped_ticket(kb, tags)["answer"] == ""
+    assert pdf_tables.pdf_table_field(kb, READER, hit, code="XR9", field="Remedy") is None
+
+
+def test_unreported_model_cannot_override_catalog_tags(kb):
+    hit = _scoped_page(
+        kb, ["Perch", "v4"], ["Model", "Code", "Remedy"], [["Kestrel", "XR9", "Wait"]]
+    )
+    assert _scoped_review(kb, hit, None)["status"] == "insufficient"
+    assert (
+        pdf_tables.pdf_table_field(
+            kb, READER, hit, code="XR9", field="Remedy", required_tags=["Kestrel", "v4"]
+        )
+        is None
+    )
+
+
+def test_request_with_only_a_version_cannot_choose_between_printed_models(kb):
+    hit = _scoped_page(
+        kb,
+        ["Perch", "Kestrel", "v4"],
+        ["Model", "Code", "Remedy"],
+        [["Perch", "XR9", "Reset"], ["Kestrel", "XR8", "Wait"]],
+    )
+    assert _scoped_review(kb, hit, ["v4"])["status"] == "insufficient"
+    assert _scoped_review(kb, hit, ["Perch", "v4"])["status"] == "consistent"
+
+
+@pytest.mark.parametrize(("column", "entry"), [("Firmware", "v3-v5"), ("Model", "Perch/Kestrel")])
+def test_a_list_or_range_is_not_a_single_scope_even_when_tagged(kb, column, entry):
+    tags = [entry]
+    hit = _scoped_page(kb, tags, [column, "Code", "Remedy"], [[entry, "XR9", "Reset"]])
+    assert _scoped_review(kb, hit, tags)["status"] == "insufficient"
+
+
+def test_matching_scoped_key_repeated_in_a_note_is_ambiguous(kb):
+    tags = ["Perch", "v4"]
+    hit = _scoped_page(
+        kb,
+        tags,
+        ["Model", "Code", "Remedy", "Notes"],
+        [["Perch", "XR9", "Reset", "See XR9"]],
+    )
+    assert _scoped_review(kb, hit, tags)["status"] == "insufficient"
+
+
+@pytest.mark.asyncio
+async def test_http_review_and_ticket_preserve_the_scoped_row(kb):
+    hit = _scoped_page(
+        kb,
+        ["Perch", "v3", "v4"],
+        ["Firmware", "Remedy", "Code", "Model"],
+        [["v3", "Reset", "XR9", "Perch"], ["v4", "Wait", "XR9", "Perch"]],
+        order="column",
+    )
+    body = dict(code="XR9", field="Remedy", required_tags=["Perch", "v4"])
+    transport = httpx.ASGITransport(app=create_app(kb), client=("127.0.0.1", 5271))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        check = await client.post(
+            "/api/review", json={**body, "evidence_ids": [hit["id"]], "expected": "Wait"}
+        )
+        ticket = await client.post("/api/ticket", json={**body, "question": "What should I do?"})
+        assert check.status_code == ticket.status_code == 200
+        assert check.json()["status"] == "matched" and ticket.json()["answer"] == "Wait"
+        [citation] = check.json()["citations"]
+        assert ticket.json()["citations"][0]["scope"] == citation["scope"]
+        version = citation["scope"]["version"]
+        assert version["value"] == "v4" and version["header"]["quote"] == "Firmware"
+        assert version["quote_start"] == hit["text"].index("v4")
+        assert citation["code_start"] == hit["text"].rindex("XR9")
 
 
 def test_frozen_table_tasks_and_token_baseline(monkeypatch):

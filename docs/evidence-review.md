@@ -1,6 +1,6 @@
 # 查编号与核对原件 · Lookup and review
 
-[English](#lookup-and-review) · [离线演示](support-demo.md) · [工作台与 Agent 共用资料](shared-library.md) · [合成工单评测](support-benchmark.md)
+[English](#lookup-and-review) · [离线演示](support-demo.md) · [工作台与 Agent 共用资料](shared-library.md) · [工单核对](tickets.md) · [逐字定位](moment-quotes.md) · [证据区域](regions.md) · [合成工单评测](support-benchmark.md)
 
 客户说 Model-X 运行 v2 时出现 E17。客服要先排除 E170 和其他固件的说明，再核对手册和速查表是否给出了同一个处理办法。运行 `omnimind demo` 可以在临时库里看完整过程。
 

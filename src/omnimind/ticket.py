@@ -18,6 +18,7 @@ from .evidence_review import (
     _Selection,
 )
 from .record_fields import CODE_PATTERN
+from .record_scope import RecordScope
 from .storage import scope
 
 if TYPE_CHECKING:
@@ -53,6 +54,13 @@ class TicketRequest(_Selection):
         return self
 
 
+def _tag_word(tag):
+    kind, value = RecordScope.tag_kind(tag)
+    if kind == "version" and value[:1].lower() != "v":
+        value = "v" + value
+    return value.lower()
+
+
 def _matching_tags(db, who, collection, words):
     """Resolve only literal question tokens in the caller's visible tag vocabulary."""
     where, args = scope(who, collection)
@@ -60,14 +68,21 @@ def _matching_tags(db, who, collection, words):
     if not words:
         return result
     # Ignore unmentioned tags. Returns no document metadata or unrestricted tag lists.
+    # Keep the original, case-sensitive metadata in the eventual selection.
+    # Only the declared model or firmware value may match a word in the question.
+    keys = set(words) | {w[1:] for w in words if _VERSION.fullmatch(w)}
     rows = db.execute(
         f"""SELECT DISTINCT t.value FROM documents d JOIN json_each(d.tags) t
-            WHERE {where} AND lower(t.value) IN (SELECT value FROM json_each(?))""",
-        [*args, json.dumps(sorted(words))],
+            WHERE {where} AND lower(trim(substr(t.value,
+                instr(replace(replace(t.value, '：', ':'), '=', ':'), ':')+1)))
+                IN (SELECT value FROM json_each(?))""",
+        [*args, json.dumps(sorted(keys))],
     )
     for row in rows:
         tag = row[0]
-        result.setdefault(tag.lower(), set()).add(tag)
+        key = _tag_word(tag)
+        if key in words:
+            result.setdefault(key, set()).add(tag)
     return result
 
 
@@ -81,7 +96,7 @@ def _parse(db, who, request):
     codes = {}
     if request.code is not None:
         codes[request.code.lower()] = request.code
-    explicit = {tag.lower(): tag for tag in required}
+    explicit = {_tag_word(tag): tag for tag in required}
     for word, original in words.items():
         if word in codes:
             continue
@@ -104,8 +119,14 @@ def _parse(db, who, request):
                 tags.append(original)
         elif any(c.isdigit() for c in word) and any(c.isalpha() for c in word):
             codes[word] = original
-    versions = [t for t in tags if _VERSION.fullmatch(t)]
+    versions = [t for t in tags if RecordScope.tag_kind(t)[0] == "version" or _VERSION.fullmatch(t)]
+    typed = [t for t in tags if RecordScope.tag_kind(t)[0] == "model"]
     models = [t for t in tags if t not in versions]
+    # Extra explicit tags may narrow by department. Never treat another product
+    # in the question as such a filter if the selection already names a model.
+    ambiguous |= len(typed) > 1 or (
+        len(models) > 1 and any(t not in required and t not in typed for t in models)
+    )
     code = next(iter(codes.values())) if len(codes) == 1 else None
     if len(codes) > 1:
         reason = "multiple_codes"
@@ -168,8 +189,6 @@ def _resolve(kb, db, who, request, bind_code):
         **filters,
     )
     rows = _selected_rows(db, who, check)
-    if any(sum(bool(_VERSION.fullmatch(tag)) for tag in row["tags"]) != 1 for row in rows):
-        return {**output, "reason": "ambiguous_tags"}
     review = _check_fields(kb, who, rows, check)
     published = {row["id"]: row["created_at"] for row in rows}
     for item in review["citations"]:

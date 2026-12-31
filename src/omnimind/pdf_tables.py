@@ -10,6 +10,7 @@ from statistics import median
 from typing import TYPE_CHECKING
 
 from .record_fields import CODE_PATTERN
+from .record_scope import RecordScope
 from .regions import _pdf_regions
 
 if TYPE_CHECKING:
@@ -22,6 +23,10 @@ _IDENTIFIER = re.compile(CODE_PATTERN)
 _HEADER = re.compile(
     r"(?:code|id|sku|dtc|(?:error|fault|alarm|product|item|device|part) (?:code|id)|"
     r"(?:故障|错误|告警|报警|异常)(?:码|代码|编号)|(?:产品|设备|物料|条目|商品)?(?:编号|编码)|货号|料号)",
+    re.ASCII | re.IGNORECASE,
+)
+_SCOPE_HINT = re.compile(
+    r"(?:firmware|versions?|models?|(?<![a-z])fw(?![a-z])|型号|机型|固件|版本|适用)",
     re.ASCII | re.IGNORECASE,
 )
 _EMPTY = {"-", "–", "—", "/", "n/a", "null", "暂无", "未知", "未填"}
@@ -88,38 +93,81 @@ def _rows(regions, width, height):
     return rows
 
 
-def _bind(rows, code, field):
+def _location(cell):
+    return {k: cell.region[k] for k in ("quote", "quote_start", "quote_end", "quad")}
+
+
+def _select(rows, headers, key_col, code, occurrences, scope):
+    """Allow repeated codes only when the printed scope selects exactly one record."""
+    cols = {}
+    for i, name in enumerate(headers):
+        kind = scope.classify(name)
+        if kind:
+            if kind in cols or i == key_col:
+                return None
+            cols[kind] = i
+        elif _SCOPE_HINT.search(name):
+            # An unsupported version range or model list must not bypass the scope check.
+            return None
+    if "model" in cols:
+        # Observe every printed model, including rows with a different code.
+        for row in rows[1:]:
+            scope.observe_model(row[cols["model"]].text)
+    records = set()
+    selected = None
+    for row in rows[1:]:
+        raw = row[key_col].text
+        key = raw.lower()
+        if not 2 <= len(raw) <= 64 or not _IDENTIFIER.fullmatch(raw):
+            return None
+        applicable = {kind: row[i].text for kind, i in cols.items()}
+        identity = (key, *applicable.values())
+        if identity in records or key in headers:
+            return None
+        records.add(identity)
+        if key != code.lower():
+            continue
+        occurrences -= 1
+        match = scope.select(**applicable)
+        if match == "other":
+            continue
+        if match != "match" or selected is not None:
+            return None
+        selected = row
+    # An occurrence in a note or title cannot stand in for a key cell.
+    if selected is None or occurrences:
+        return None
+    positions = {
+        kind: {
+            **_location(selected[i]),
+            "value": selected[i].text,
+            "header": _location(rows[0][i]),
+        }
+        for kind, i in cols.items()
+    }
+    return selected, positions
+
+
+def _bind(rows, code, field, occurrences, scope):
     if not rows:
         return None
     names = [cell.text for cell in rows[0]]
     headers = [" ".join(name.split()) for name in names]
-    keys = {name.casefold() for name in headers}
-    if len(keys) != len(names) or field not in names:
+    keys = [name.casefold() for name in headers]
+    if len(set(keys)) != len(names) or field not in names:
         return None
     code_cols = [i for i, k in enumerate(headers) if _HEADER.fullmatch(k)]
     target_col = names.index(field)
     if len(code_cols) != 1 or code_cols[0] == target_col:
         return None
     key_col = code_cols[0]
-    records = {}
-    for row in rows[1:]:
-        raw = row[key_col].text
-        key = raw.lower()
-        if (
-            not 2 <= len(raw) <= 64
-            or not _IDENTIFIER.fullmatch(raw)
-            or key in records
-            or key in keys
-        ):
-            return None
-        records[key] = row
-    selected = records.get(code.lower())
-    if selected is None:
+    match = _select(rows, keys, key_col, code, occurrences, scope)
+    if match is None:
         return None
+    selected, positions = match
 
     anchor = selected[key_col].region
     value = selected[target_col].region
-    header = rows[0][target_col].region
     if value["quote"].startswith((":", "：", "=")):
         return None
     return {
@@ -130,8 +178,9 @@ def _bind(rows, code, field):
         "code": anchor["quote"],
         "code_start": anchor["quote_start"],
         "code_end": anchor["quote_end"],
+        **({"scope": positions} if positions else {}),
         "table": {
-            "header": {k: header[k] for k in ("quote", "quote_start", "quote_end", "quad")},
+            "header": _location(rows[0][target_col]),
             "code_quad": anchor["quad"],
             "value_quad": value["quad"],
         },
@@ -143,7 +192,13 @@ def _stamp(stat):
 
 
 def pdf_table_field(
-    kb: Catalog, who: Principal, hit: dict, *, code: str, field: str
+    kb: Catalog,
+    who: Principal,
+    hit: dict,
+    *,
+    code: str,
+    field: str,
+    required_tags: list[str] | None = None,
 ) -> dict | None:
     """Use only a current, readable PDF hit after the ordinary line check has failed."""
     if hit["modality"] != "pdf" or not code or not field:
@@ -158,16 +213,17 @@ def pdf_table_field(
     ):
         return None
     native = hit["text"][: right - left]
-    if (
-        field not in native
-        or sum(m[0].lower() == code.lower() for m in _IDENTIFIER.finditer(native)) != 1
-    ):
+    occurrences = sum(m[0].lower() == code.lower() for m in _IDENTIFIER.finditer(native))
+    if field not in native or not 1 <= occurrences <= 31:
         return None
     checked = kb.evidence(who, hit["id"])
     if not checked["is_current"] or any(
-        hit[k] != checked[k] for k in ("text", "document_id", "page", "meta")
+        hit[k] != checked[k] for k in ("text", "document_id", "page", "meta", "tags")
     ):
         return None
+    if not set(required_tags or ()).issubset(checked["tags"]):
+        return None
+    scope = RecordScope(checked["tags"], required_tags)
     doc = kb.document(who, checked["document_id"])
     if doc["retired_at"] is not None or not 0 < doc["size"] <= _MAX_BYTES:
         return None
@@ -191,4 +247,5 @@ def pdf_table_field(
         return None
     if kb.document(who, doc["id"])["retired_at"] is not None:
         return None
-    return _bind(_rows(regions, meta["width_pt"], meta["height_pt"]), code, field)
+    rows = _rows(regions, meta["width_pt"], meta["height_pt"])
+    return _bind(rows, code, field, occurrences, scope)

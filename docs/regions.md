@@ -46,6 +46,16 @@ The native cases contain repeated values. The printed row label determines the o
 
 `iou50_hits` counts targets at IoU ≥ 0.50. `misplaced` counts returned locations below that threshold. `missing_text` and `no_location` distinguish a missing text match from a match without usable coordinates. Both contribute zero to `mean_iou`. `whole_preview_mean_iou` describes how much of the original full preview the target occupies. `false_locations` counts boxes drawn on negative controls, including absent words, stale offsets and unanchored repeated native values. This is a placement check on a known passage. It does not measure page ranking or answer correctness.
 
+### Measured placement on generated pages
+
+| Input | IoU ≥ 0.5 | Mean IoU | Incorrect boxes on controls |
+| --- | ---: | ---: | ---: |
+| Native PDF | 48/48 | 0.98448 | 0/48 |
+| Scanned PDF with OCR | 12/12 | 0.85702 | 0/8 |
+| Screenshot with OCR | 12/12 | 0.85702 | 0/8 |
+
+[Run details](../benchmarks/results/regions.json) include the generator fingerprint and OCR version. The scan and screenshot tests reuse the same layouts. Measure actual document layouts before depending on precise highlighting.
+
 ## 在预览中定位引文
 
 一张表里可能有两处 E17。使用引文的证据 ID、原句和起止位置，请求 `POST /api/evidence/{evidence_id}/regions`，就能在对应版本的预览图上标出具体位置。页码是 PDF 中的顺序页号。旧引用仍在授权范围内时，返回原修订版和 `is_current: false`。

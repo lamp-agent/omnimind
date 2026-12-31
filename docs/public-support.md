@@ -1,0 +1,73 @@
+# 真实技术提问检索 · Community support retrieval
+
+[English](#community-support-retrieval) · [工单验收](tickets.md) · [评测代码](../benchmarks/public_support.py) · [数据加载与抽样](../benchmarks/public_support_data.py)
+
+一位用户用新的措辞描述 TeX 排版问题，资料库里已经有人问过同样的问题。给系统原始提问后，前十条结果能否找回社区标注的重复帖子？
+
+[CQADupStack 原始论文](https://eltimster.github.io/www/pubs/adcs2015.pdf)介绍了社区用户如何标注重复问题。[标注质量研究](https://eltimster.github.io/www/pubs/sigir2016-webqa.pdf)解释了这些判断可能不完整。本评测只用 [BEIR 的 TeX 子集](https://huggingface.co/datasets/BeIR/cqadupstack)和[官方测试相关性标注](https://huggingface.co/datasets/BeIR/cqadupstack-qrels)。共 68,184 条历史问题、2,906 个英文测试查询和 5,154 个正例配对。每个查询至少有一个正例。它可以检验真实措辞下的检索，无法评估答案质量、无答案时的误答率或人工客服节省的时间。
+
+## 数据准备
+
+在已安装本项目的 Python 3.11 或更新版本环境中准备 PyArrow，数据读取使用 PyArrow 26.0.1 验证。仅下载下表的三个文件，保留文件名，放在同一目录。默认目录为 `work/public-support`。评测程序只读本地文件，先核对完整 SHA-256，校验通过才解析文件。保持原始字节和换行符。
+
+| 固定文件 / Pinned file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [corpus-00000-of-00001.parquet](https://huggingface.co/datasets/BeIR/cqadupstack/resolve/e84b7220ce5a4e6c49aeb568983b0ec5a7584c2c/tex/corpus/corpus-00000-of-00001.parquet) | 44756206 | `8a74ec254c98f6f10fbf593612c9eadc94bce735628c6b45a309a8376ba8a012` |
+| [queries-00000-of-00001.parquet](https://huggingface.co/datasets/BeIR/cqadupstack/resolve/e84b7220ce5a4e6c49aeb568983b0ec5a7584c2c/tex/queries/queries-00000-of-00001.parquet) | 117655 | `56cd33284d76af58153f5ad3a21f21bbf8d0a49bc579cb521bea51174cc585bb` |
+| [test.tsv](https://huggingface.co/datasets/BeIR/cqadupstack-qrels/resolve/13595a9f221256a9a21e91c8b0fed3563382b6a7/tex/test.tsv) | 80904 | `ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04` |
+
+原始帖子可能含用户自行填写的个人信息。资料库会保留原文和检索索引。请将数据目录及其备份保存在受控位置，仅分享汇总报告。报告中不包含原文、作者、用户问题、单条帖子编号或本地路径。
+
+## 离线复测
+
+从仓库根目录运行。第一次可先用 `--check-data` 核对文件及抽样信息，跳过建库和检索。
+
+~~~sh
+python -m benchmarks.public_support --check-data
+python -m benchmarks.public_support --output work/public-support/small.json
+python -m benchmarks.public_support --corpus full --index-only
+python -m benchmarks.public_support --corpus full --queries sample --output work/public-support/full-128.json
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --output work/public-support/full-all.json
+~~~
+
+| 语料 / Corpus | 查询 / Queries | 文档 | 问题 | 正例配对 | 用途 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `sample` | `sample` | 2,048 | 128 | 171 | 快速复测，保留所选问题的所有正例，其他候选较少 |
+| `full` | `sample` | 68,184 | 128 | 171 | 在原始规模下对照相同的 128 个问题 |
+| `full` | `all` | 68,184 | 2,906 | 5,154 | 完整 TeX 子集 |
+
+前两种方案共享查询，后两种共享索引。完整查询包含抽样的 128 题，三份报告不能相加。抽样得到的数值不能和全量榜单直接比较。完整 TeX 成绩也只覆盖 BEIR CQADupStack 十二个社区中的一个。
+
+默认给向量缓存 256 MiB。全量示例把 `--cache-mb` 设为 1024，以容纳更多向量。报告保留实际配置。每个问题分别比较混合检索与关键词检索的 nDCG@10，按问题有放回地抽样 10,000 次，报告均值差和 95% 分位数区间。语料和标注固定，相关问题可能影响区间的解释。
+
+**断点续建。** 资料库保存在数据目录的 `indexes` 下。每个语料范围和模型配置使用独立目录。加入 `--index-only --max-new 100` 可限制本次最多新建 100 条。中断后重跑同一命令，已提交的文档按原顺序、来源、权限、版本、文件摘要与当前输入核对后续建。完整入库后会再检查原件、索引条目和向量。路径被占用或内容不一致时先检查原因。若需新建，请把三个原始文件放在独立目录，用 `--data` 指向该目录。检索阶段中断后复用索引并从第一题重测。
+
+**可选模型。** 默认使用本地 CPU 特征编码器。已安装 [Gemma 依赖和本地模型](gemma.md) 时可运行下列命令。模型须预先备好。程序忽略继承的 OmniMind 模型和网络服务设置，并开启推理库的离线模式。下例使用支持 BF16 的 CUDA 设备。
+
+~~~sh
+python -m benchmarks.public_support --encoder gemma --gemma-path models/embeddinggemma-2 --device cuda --dtype bfloat16 --output work/public-support/gemma-small.json
+~~~
+
+## Community support retrieval
+
+This experiment asks the normal OmniMind library to find earlier questions marked as duplicates of real user questions on the TeX community forum. The [original dataset](https://github.com/D1Doris/CQADupStack) is represented here by the [BEIR](https://github.com/beir-cellar/beir) TeX test collection. Missing judgments can include unmarked duplicates. Every query has a known positive. The task measures retrieval only.
+
+Use a project checkout with PyArrow 26.0.1. Save the three linked files above, unchanged, under `work/public-support` or pass their directory with `--data`. Run the commands above for the small panel, full corpus with the same queries, or full TeX test set. The optional Gemma profile requires local weights and the project's Gemma dependencies. The default needs no model downloads. The persistent catalog includes original text and derived vectors. Keep it local and share only the aggregate reports.
+
+### Frozen protocol
+
+1. Verify all three SHA-256 values and the binary relevance judgments. Query and corpus IDs must be disjoint. No titles, labels or forum tags are added to queries. Use the original English query text.
+2. Sort IDs by the raw SHA-256 bytes of the UTF-8 string `omnimind-beir-tex-v1/query/{id}` for queries or `omnimind-beir-tex-v1/document/{id}` for posts. The sample queries are the first 128. Include their complete set of judged positives in the small collection, fill to 2,048 in document hash order, then sort the combined collection in that same order. Report order fingerprints over compact JSON lists of document IDs and of query IDs paired with their lexicographically sorted positive IDs.
+3. Index each post once through `KnowledgeBase.ingest`. Each text file consists of the original title, two LF characters and the body. The catalog title is a constant `Q`. Use normal text segmentation, current revisions and exact vector scoring. Disable query embedding reuse, reranking, enrichment and external encoders. Documents, queries and judgments come only from TeX.
+4. Use `KnowledgeBase.search` with document grouping and a limit of ten. Rotate the order of lexical, hybrid and dense search across queries. Same collection and read-only principal for each mode. Verify every returned document belongs to the current authorized collection and reopen each nonempty ranking's first citation. Test a reader from another tenant and one from another collection. Each must fail to open the probe citation and receive empty results on the probe query in all three modes.
+5. Compute unweighted means over all selected queries, including empty rankings. Report the fraction with a judged hit at rank one or within ten, the proportion of each query's known positives found within ten, reciprocal rank of the first positive within ten and binary nDCG@10. For nDCG, each positive at one-based rank `r` contributes `1/log2(1+r)`. Normalize by an ideal list containing up to ten known positives. Absent judgments contribute zero. The paired counts compare hybrid and lexical nDCG on each query. The 95% percentile interval resamples the paired differences by query, with replacement, 10,000 times using NumPy default_rng with seed 20261231. It conditions on this corpus and set of judgments.
+6. Report local search latency as median and nearest-rank P95 milliseconds per method. Include one call per query and mode without a separate warm-up pass. Reopening evidence, scoring, permission probes and indexing are outside the timed search. The index timing includes resume validation and final verification in **this invocation**. It can be much shorter when an index already exists.
+
+### Reference fingerprints
+
+| Panel | SHA-256 |
+| --- | --- |
+| 2,048 documents | `c0744a94fd1a6b0e73539437cc48b82a0dfba84d33ea1e5a7f38efb5dff859de` |
+| 68,184 documents | `38090b672479523624e834ee0b9a5f988926b23a916148b5f09bd6bcc027e2b5` |
+| 128 queries and labels | `b83dcf102bc823132dc83fe55d0777a5da6cae619538545e26ab06a8c9091920` |
+| 2,906 queries and labels | `46d5a5111b440468945973199dd927b89a817ad87ede1dd1e85ed4fd97423294` |
