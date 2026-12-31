@@ -103,13 +103,15 @@ def _configure(opts):
         OMNIMIND_QUERY_BATCH_SIZE="4",
         OMNIMIND_QUERY_BATCH_MS=str(opts.batch_ms),
     )
+    if opts.gemma_dtype and "gemma" not in opts.encoder:
+        raise ValueError("A Gemma numeric format needs a Gemma encoder")
     if "gemma" in opts.encoder:
         if not opts.gemma or not opts.gemma.is_dir():
             raise ValueError("Provide a local --gemma directory")
         env.update(
             OMNIMIND_GEMMA_PATH=str(opts.gemma.resolve()),
             OMNIMIND_GEMMA_DEVICE=opts.device,
-            OMNIMIND_GEMMA_DTYPE="bfloat16",
+            OMNIMIND_GEMMA_DTYPE=opts.gemma_dtype or "bfloat16",
             OMNIMIND_GEMMA_BATCH_SIZE="4",
         )
     if "e5" in opts.encoder:
@@ -346,6 +348,8 @@ def compare(left, right):
         "device",
         "gpu",
         "torch",
+        "torch_threads",
+        "platform",
         "cuda",
         "numpy",
         "python",
@@ -374,6 +378,11 @@ def main(argv=None):
     parser.add_argument("--encoder", choices=("local", "gemma", "e5", "e5+gemma"), default="local")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--gemma", type=Path)
+    parser.add_argument(
+        "--gemma-dtype",
+        choices=("bfloat16", "float32"),
+        help="Gemma compute dtype (default bfloat16, use float32 for the default CPU math)",
+    )
     parser.add_argument("--e5", type=Path)
     parser.add_argument("--resident", type=int, choices=range(29), default=0)
     parser.add_argument("--decoder-mb", type=int, default=0)

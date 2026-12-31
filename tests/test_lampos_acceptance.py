@@ -115,7 +115,14 @@ def test_unverified_binary_cannot_request_model_or_earn_credit(
 def test_protocol_covers_sources_and_manifest_but_ignores_checkout_newlines(tmp_path, monkeypatch):
     destination = tmp_path / "acceptance"
     destination.mkdir()
-    names = ["accept.py", "support.py", "fixture.py", "agent_test.go.in", "../lamp-extension.yaml"]
+    names = [
+        "accept.py",
+        "support.py",
+        "transfer.py",
+        "fixture.py",
+        "agent_test.go.in",
+        "../lamp-extension.yaml",
+    ]
     expected = accept._protocol_id()
     for name in names:
         value = (accept.HERE / name).read_text(encoding="utf8")
@@ -471,14 +478,25 @@ async def test_fixture_reports_only_fixed_failure_codes(monkeypatch, capsys, rea
     assert json.loads(out.splitlines()[-1]) == {"error": reported}
 
 
-def test_direct_ticket_checks_original_question_receipt_and_final_answer(tmp_path, monkeypatch):
+@pytest.mark.parametrize("suite", ["ticket", "transfer"])
+def test_direct_ticket_checks_original_question_receipt_and_final_answer(
+    tmp_path, monkeypatch, suite
+):
     from contextlib import closing
 
     from omnimind.core import KnowledgeBase
 
     monkeypatch.setenv("OMNIMIND_ENCODER", "local")
     with closing(KnowledgeBase(tmp_path / "db")) as kb:
-        cases = support.seed(kb, tmp_path)
+        from integrations.lampos.acceptance import transfer
+
+        if suite == "transfer":
+            assert transfer.TAGS != support.TAGS
+            assert list(transfer.CASES) == list(support.CASES)
+            cases = transfer.seed(kb, tmp_path, support)
+        else:
+            cases = support.seed(kb, tmp_path)
+        assert len(cases) == 5
         for ticket in cases:
             turn = _turn(kb, ticket, direct=True)
             result = ticket.score(turn, direct=True)
@@ -525,7 +543,9 @@ def test_direct_ticket_report_does_not_accept_multi_step_counts(tmp_path):
         row.update(valid_tickets=1, calls=1, steps=2)
     run.records = [json.dumps(row) for row in rows]
     summary = accept._report(run, digest, "local", binary, direct=True)
-    assert summary["protocol"] == "omnimind-lampos-ticket-v1" and summary["fully_correct"] == 5
+    assert summary["protocol"] == "omnimind-lampos-ticket-v2" and summary["fully_correct"] == 5
+    other = accept._report(run, digest, "local", binary, transfer=True)
+    assert other["protocol"] == "omnimind-lampos-transfer-v1" and other["fully_correct"] == 5
     rows[0].update(calls=2)
     run.records[0] = json.dumps(rows[0])
     assert accept._report(run, digest, "local", binary, direct=True)["status"] == "incomplete"

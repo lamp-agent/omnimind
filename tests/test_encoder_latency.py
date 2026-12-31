@@ -40,6 +40,9 @@ def test_real_search_probe_exercises_repeats_and_concurrent_misses(tmp_path, mon
     altered["panel_sha256"] = "mismatch"
     with pytest.raises(ValueError, match="panel"):
         probe.compare(reports[0], altered)
+    for key, value in (("torch_threads", 2), ("platform", "other")):
+        with pytest.raises(ValueError, match=key):
+            probe.compare(reports[0], {**reports[1], key: value})
 
 
 @pytest.mark.parametrize(
@@ -47,6 +50,7 @@ def test_real_search_probe_exercises_repeats_and_concurrent_misses(tmp_path, mon
     [
         ["--encoder", "gemma"],
         ["--encoder", "e5"],
+        ["--gemma-dtype", "float32"],
         ["--device", "cuda"],
         ["--encoder", "e5+gemma"],
         ["--batch-ms", "2"],
@@ -69,3 +73,20 @@ def test_numerical_check_follows_text_after_reordering():
     )
     with pytest.raises(RuntimeError):
         probe._agreement({"q": a}, {"wrong": b}, [[1]], [[1]])
+
+
+@pytest.mark.parametrize("dtype", [None, "float32", "bfloat16"])
+def test_gemma_precision_is_explicit_and_local(tmp_path, dtype, monkeypatch):
+    observed = {}
+
+    def capture(opts):
+        observed.update(probe._configure(opts))
+        return {}
+
+    monkeypatch.setattr(probe, "run", capture)
+    arguments = ["--encoder", "gemma", "--gemma", str(tmp_path)]
+    if dtype:
+        arguments.extend(["--gemma-dtype", dtype])
+    probe.main([*arguments, "--output", str(tmp_path / "example.json")])
+    assert observed["OMNIMIND_GEMMA_DTYPE"] == (dtype or "bfloat16")
+    assert observed["HF_HUB_OFFLINE"] == "1" and observed["OMNIMIND_GEMMA_DEVICE"] == "cpu"

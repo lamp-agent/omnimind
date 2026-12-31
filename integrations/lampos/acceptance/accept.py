@@ -19,6 +19,7 @@ STAMP = "__OMNIMIND_PROTOCOL_SHA256__"
 TEST = "TestOmniMindLiveAgent"
 SUPPORT = "TestOmniMindSupportAgent"
 TICKET = "TestOmniMindTicketAgent"
+TRANSFER = "TestOmniMindTransferAgent"
 KEY = "OMNIMIND_ACCEPTANCE_API_KEY"
 OVERLAY = "omnimind_live_agent_test.go"
 
@@ -91,6 +92,7 @@ def _protocol_id(template: str | None = None) -> str:
     for value in (
         "accept.py",
         "support.py",
+        "transfer.py",
         "fixture.py",
         "agent_test.go.in",
         "../lamp-extension.yaml",
@@ -219,22 +221,27 @@ def _validated_rows(records, cases, direct=False):
     return rows
 
 
-def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False):
+def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False, transfer=False):
     """Never issue suite metrics for an interrupted or unverified run."""
     if __name__ == "__main__":
         sys.path.insert(0, str(HERE))
         import support
+        import transfer as other
     else:
         from . import support
+        from . import transfer as other
 
     from omnimind import __version__
 
     with binary.open("rb") as stream:
         binary_sha = hashlib.file_digest(stream, "sha256").hexdigest()
-    names = list(support.CASES)
+    direct = direct or transfer
+    cases = other.CASES if transfer else support.CASES
+    suite_id = "omnimind-lampos-ticket-v2" if direct else "omnimind-lampos-support-v1"
+    names = list(cases)
     failure = run.failure
     try:
-        rows = _validated_rows(run.records, support.CASES, direct)
+        rows = _validated_rows(run.records, cases, direct)
     except (ValueError, RecursionError):
         rows, failure = [], "invalid_results"
     if protocol != _protocol_id():
@@ -245,7 +252,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False)
     elif not run.passed and not (run.scoring_failure and correct < len(names)):
         failure = failure or "gateway_failed"
     metadata = {
-        "protocol": "omnimind-lampos-ticket-v1" if direct else "omnimind-lampos-support-v1",
+        "protocol": "omnimind-lampos-transfer-v1" if transfer else suite_id,
         "synthetic": True,
         "protocol_sha256": protocol,
         "omnimind": __version__,
@@ -268,7 +275,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False)
                     "elapsed_us": elapsed,
                 }
         return {**metadata, "status": "incomplete", "failure": failure, "pending": pending}
-    need_id = [r for r in rows if support.CASES[r["name"]][2] in ("consistent", "conflict")]
+    need_id = [r for r in rows if cases[r["name"]][2] in ("consistent", "conflict")]
     abstain = [r for r in rows if r not in need_id]
     elapsed = sorted(r["elapsed_us"] for r in rows)
     return {
@@ -330,12 +337,12 @@ def _preflight(binary: Path, folder: str, env: dict[str, str], protocol: str) ->
 def run(args: argparse.Namespace) -> int:
     """Keep unrelated credentials, deployment settings and proxies out of the test."""
     suite = getattr(args, "suite", "manual")
-    direct = suite == "ticket"
-    multiple = suite in ("support", "ticket")
+    direct = suite in ("ticket", "transfer")
+    multiple = suite == "support" or direct
     report = getattr(args, "report", None)
     if report and (not multiple or report.exists() or report.is_symlink()):
-        raise SystemExit("Choose a new report path with --suite support or --suite ticket.")
-    test = TICKET if direct else SUPPORT if multiple else TEST
+        raise SystemExit("Choose a new report path with --suite support, ticket or transfer.")
+    test = {"ticket": TICKET, "transfer": TRANSFER, "support": SUPPORT, "manual": TEST}[suite]
     seconds = 780 if multiple else 180
     protocol = _protocol_id()
     binary = args.binary.resolve()
@@ -399,7 +406,9 @@ def run(args: argparse.Namespace) -> int:
     if execution.failure in {"protocol_mismatch", "protocol_changed", "protocol_timeout"}:
         print("Gateway contract could not be verified. Rebuild with accept.py build and retry.")
     if multiple:
-        summary = _report(execution, protocol, args.model, binary, direct=direct)
+        summary = _report(
+            execution, protocol, args.model, binary, direct=direct, transfer=suite == "transfer"
+        )
         if report:
             report.parent.mkdir(parents=True, exist_ok=True)
             with report.open("x", encoding="utf8") as output:
@@ -445,9 +454,11 @@ def main() -> int:
     execute.add_argument("--binary", type=Path, required=True, help="Locally built test executable")
     execute.add_argument("--model", required=True, help="Model alias on your local server")
     execute.add_argument("--port", type=int, required=True, help="HTTP model port on 127.0.0.1")
-    execute.add_argument("--suite", choices=("manual", "support", "ticket"), default="manual")
     execute.add_argument(
-        "--report", type=Path, help="New JSON output path for --suite support or ticket"
+        "--suite", choices=("manual", "support", "ticket", "transfer"), default="manual"
+    )
+    execute.add_argument(
+        "--report", type=Path, help="New JSON output path for --suite support, ticket or transfer"
     )
     args = parser.parse_args()
     try:

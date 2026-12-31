@@ -15,8 +15,9 @@ import uvicorn
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import support
+    import transfer
 else:
-    from . import support
+    from . import support, transfer
 
 
 def application(home: Path, port: int):
@@ -64,6 +65,10 @@ def application(home: Path, port: int):
     from omnimind.types import Principal
 
     library = KnowledgeBase(home / "library")
+    if material.get("transfer"):
+        if not direct or not material.get("support"):
+            raise ValueError("Transfer requires the direct ticket suite")
+        return create_app(library), transfer.seed(library, home, support), direct
     if material.get("support"):
         return create_app(library), support.seed(library, home), direct
     owner = Principal("helpdesk", frozenset({"*"}), True)
