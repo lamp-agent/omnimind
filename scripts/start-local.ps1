@@ -22,6 +22,8 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .\scripts\start-local.ps1 -Environment .venv-e5 -Encoder 'e5+gemma' -E5Path models\e5-omni-7B -GemmaPath models\embeddinggemma-2 -Device cuda -E5Stream -RgbImages -CheckOnly
 .EXAMPLE
 .\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5ResidentLayers 2 -QueryCacheMB 4 -QueryCacheTTL 120 -CheckOnly
+.EXAMPLE
+.\scripts\start-local.ps1 -VectorCacheMB 64 -VectorSpillMB 256 -CheckOnly
 #>
 [CmdletBinding()]
 param(
@@ -54,9 +56,19 @@ param(
     [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $E5ResidentLayers,
     [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $E5DecoderMB,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $QueryBatchMS,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $QueryBatchSize,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $QueryCacheMB,
     [ValidatePattern('\A[0-9]{1,5}\z')]
-    [string] $QueryCacheTTL
+    [string] $QueryCacheTTL,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $VectorCacheMB,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $VectorSpillMB
 )
 
 Set-StrictMode -Version Latest
@@ -145,9 +157,14 @@ $parameters = @('-I', '-B', '-X', 'utf8', '-', $source, $data, $Encoder.ToLowerI
 if ($dual) { $parameters += $gemmaSnapshot }
 if ($FactReader) { $parameters += '--fact-reader' }
 if ($E5Stream) { $parameters += '--e5-stream' }
+if ($PSBoundParameters.ContainsKey('E5DecoderMB')) { $parameters += "--e5-decoder-mb=$E5DecoderMB" }
+if ($PSBoundParameters.ContainsKey('QueryBatchMS')) { $parameters += "--query-batch-ms=$QueryBatchMS" }
+if ($PSBoundParameters.ContainsKey('QueryBatchSize')) { $parameters += "--query-batch-size=$QueryBatchSize" }
 if ($PSBoundParameters.ContainsKey('E5ResidentLayers')) { $parameters += "--e5-resident-layers=$E5ResidentLayers" }
 if ($PSBoundParameters.ContainsKey('QueryCacheMB')) { $parameters += "--query-cache-mb=$QueryCacheMB" }
 if ($PSBoundParameters.ContainsKey('QueryCacheTTL')) { $parameters += "--query-cache-ttl=$QueryCacheTTL" }
+if ($PSBoundParameters.ContainsKey('VectorCacheMB')) { $parameters += "--vector-cache-mb=$VectorCacheMB" }
+if ($PSBoundParameters.ContainsKey('VectorSpillMB')) { $parameters += "--vector-spill-mb=$VectorSpillMB" }
 @'
 import os
 import re
@@ -172,9 +189,14 @@ if dual:
 e5 = encoder == "e5" or dual
 neural = e5 or encoder == "gemma+signal"
 limits = {
+    "--e5-decoder-mb": ("-E5DecoderMB", 65536),
+    "--query-batch-ms": ("-QueryBatchMS", 8),
+    "--query-batch-size": ("-QueryBatchSize", 8),
     "--e5-resident-layers": ("-E5ResidentLayers", 28),
     "--query-cache-mb": ("-QueryCacheMB", 256),
     "--query-cache-ttl": ("-QueryCacheTTL", 86400),
+    "--vector-cache-mb": ("-VectorCacheMB", 65536),
+    "--vector-spill-mb": ("-VectorSpillMB", 65536),
 }
 parsed = {}
 for option in options:
@@ -193,8 +215,19 @@ for option in options:
 fact = "--fact-reader" in parsed
 stream = "--e5-stream" in parsed
 resident = parsed.get("--e5-resident-layers", 0)
+decoder_mb = parsed.get("--e5-decoder-mb", 0)
+batch_ms = parsed.get("--query-batch-ms", 0)
+batch_size = parsed.get("--query-batch-size", 4)
 cache_mb = parsed.get("--query-cache-mb", 4 if neural else 0)
 cache_ttl = parsed.get("--query-cache-ttl", 300)
+vector_mb = parsed.get("--vector-cache-mb", 64)
+spill_mb = parsed.get("--vector-spill-mb", 0)
+if decoder_mb and (not stream or resident):
+    sys.exit("-E5DecoderMB requires -E5Stream and no fixed resident layers.")
+if batch_size < 2:
+    sys.exit("-QueryBatchSize requires 2 through 8.")
+if batch_ms and not (neural and cache_mb and cache_ttl):
+    sys.exit("-QueryBatchMS needs a local neural encoder and an enabled query cache.")
 if resident and not stream:
     sys.exit("Nonzero -E5ResidentLayers requires -E5Stream.")
 if stream and not e5:
@@ -221,12 +254,15 @@ for name in list(os.environ):
         del os.environ[name]
 os.environ.update(OMNIMIND_HOME=data, OMNIMIND_ENCODER=encoder, OMNIMIND_OCR=ocr,
                   OMNIMIND_QUERY_CACHE_MB=str(cache_mb), OMNIMIND_QUERY_CACHE_TTL=str(cache_ttl),
+                  OMNIMIND_QUERY_BATCH_MS=str(batch_ms), OMNIMIND_QUERY_BATCH_SIZE=str(batch_size),
+                  OMNIMIND_CACHE_MB=str(vector_mb), OMNIMIND_VECTOR_SPILL_MB=str(spill_mb),
                   HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
 if e5:
     os.environ.update(OMNIMIND_E5_PATH=snapshot, OMNIMIND_E5_DEVICE=device)
     if stream:
         os.environ["OMNIMIND_E5_STREAM"] = "1"
         os.environ["OMNIMIND_E5_RESIDENT_LAYERS"] = str(resident)
+        os.environ["OMNIMIND_E5_DECODER_MB"] = str(decoder_mb)
     if dual:
         os.environ.update(OMNIMIND_GEMMA_PATH=gemma_snapshot, OMNIMIND_GEMMA_DEVICE=device,
                           OMNIMIND_GEMMA_DTYPE="bfloat16", OMNIMIND_GEMMA_BATCH_SIZE="4")
@@ -356,7 +392,9 @@ try:
     if e5:
         require_packages("torch", "torchvision", "transformers", "safetensors", "librosa")
         print(f"E5-Omni | device={device} | streaming={'on' if stream else 'off'}", flush=True)
-        if stream:
+        if stream and decoder_mb:
+            print(f"E5 decoder budget: {decoder_mb} MiB | Layers chosen on first load.", flush=True)
+        elif stream:
             print(f"E5 resident layers: {resident}/28 | More layers use more GPU memory.", flush=True)
         if dual:
             print(f"EmbeddingGemma 2 | device={device} | dtype=bfloat16 | batch=4", flush=True)
@@ -398,10 +436,13 @@ try:
             from rapidocr_onnxruntime import RapidOCR
 
     print(f"OmniMind | {encoder_name} | enrichment={enrichment.name}\nData: {data}", flush=True)
+    if batch_ms:
+        print(f"Text query grouping: up to {batch_size} in {batch_ms} ms.", flush=True)
     cache_enabled = cache_mb > 0 and cache_ttl > 0
     print(f"Text query cache: {'on' if cache_enabled else 'off'} | "
           f"{cache_mb} MiB | TTL {cache_ttl} s"
           + (" | Vector budget excludes bookkeeping." if cache_enabled else ""), flush=True)
+    print(f"Indexed vectors: RAM {vector_mb} MiB | Temporary disk {spill_mb} MiB", flush=True)
     if neural:
         print(f"Image input: {images}", flush=True)
         if images == "rgb":

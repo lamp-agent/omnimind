@@ -18,11 +18,30 @@ Set these integer values before starting the service. Either zero disables the c
 
 To measure the effect, compare two service starts with budgets of 0 and 4 MiB. Warm up each with a different question, then time the first request and repeated requests separately under one grant. Check that IDs and scores match. Report median and p95 latency for repeats alongside first-request latency. Leave caching off for benchmarks that replay recorded vectors in a fixed order.
 
+## Optional batching for concurrent text queries
+
+Batching is **off by default**. It may help when multiple clients send different short questions to the same GPU at once. It adds a wait on a single cache miss. Set these variables before creating the library or running `omnimind serve` with your usual model and access settings. The Windows launcher clears inherited batch settings.
+
+| Environment variable | Range | Default |
+| --- | --- | --- |
+| `OMNIMIND_QUERY_BATCH_MS` | 0 to disable, 1–8 ms to collect requests | 0 |
+| `OMNIMIND_QUERY_BATCH_SIZE` | 2–8 distinct questions | 4 |
+
+Only the four built-in neural profiles above can batch, with the cache enabled. Each group shares the same library, encoder, tenant, subject, permissions and requested collection. Questions longer than 512 UTF-8 bytes run separately. Cache hits skip the wait. Identical misses share a row even during inference.
+
+The first caller collects questions without holding the model lock or starting a worker thread. Collection ends when full or at the deadline. Scheduling, time waiting for the model and inference can add further latency. Each library tracks up to 16 distinct pending questions. Additional misses run individually. The group releases its question text after encoding. If inference fails, the callers receive the error and can retry.
+
+E5 uses the last attended token after left padding. Gemma averages the unmasked states and can split the group into smaller batches. Different input lengths and BF16 rounding can change the order of close matches. Before enabling batching, compare two fresh runs on the same index, GPU, precision and authorization scope.
+
+1. Keep the cache at 4 MiB and batch size at 4. Set the window to 0 ms for one run and 6 ms for the other. Warm up with a separate question.
+2. Release four clients together for each group of new questions. Mix short and longer prompts, repeat the same workload in both runs and record how many rows the encoder actually processed per call. Measure repeated questions separately.
+3. Compare each question's vector cosine similarity, top result and top five evidence IDs. Check throughput, median and p95 request latency, including single-client latency. Leave batching off if ranking changes matter or the added wait outweighs the benefit.
+
 ## 文本查询缓存
 
 多个客户端通过[同一个服务](shared-library.md)反复查询同一个问题时，可以复用主模型算出的文本向量。每次请求都会重新检查权限、读取当前索引并排序。文档新增、修订或删除生效后，下一次搜索就能看到变化。
 
-上表参数在启动时读取，任一项设为 `0` 即关闭。内置 Gemma、Gemma + Signal、E5 和 E5 + Gemma 默认每个知识库实例使用 4 MiB 向量预算，其他编码器默认关闭。有效期默认 300 秒，命中不续期。Windows 启动时可用 `-QueryCacheMB 4 -QueryCacheTTL 120` 把有效期改为两分钟。
+缓存容量和有效期在启动时读取，任一项设为 `0` 即关闭缓存。内置 Gemma、Gemma + Signal、E5 和 E5 + Gemma 默认每个知识库实例使用 4 MiB 向量预算，其他编码器默认关闭。有效期默认 300 秒，命中不续期。Windows 启动时可用 `-QueryCacheMB 4 -QueryCacheTTL 120` 把有效期改为两分钟。
 
 - 同一实例、编码器、租户、调用者、集合授权、写权限和指定集合下，去掉首尾空白后完全相同的问题可以复用向量。并发的相同请求也能共用一次编码。
 - 适用于常规向量检索、混合检索和 PDF 页面检索。带媒体、证据引用、历史时间、追问上下文或附件的请求会绕过该缓存。关键词搜索、音频专家和重排各自独立运行。
@@ -30,3 +49,26 @@ To measure the effect, compare two service starts with budgets of 0 and 4 MiB. W
 - 请将本地模型文件保持只读。文件丢失、替换或大小、修改时间发生变化时，启用缓存的检索会报错。恢复原模型后重启服务。如果更换向量空间，请新建索引。仅在自定义编码器能为相同输入稳定生成相同向量时手动开启缓存。
 
 测速时将容量分别设为 0 和 4 MiB，各启动一次服务。先用另一个问题预热，再以同一身份查询目标问题。分别记录首次耗时和重复请求的中位数、P95，同时核对两组结果的证据 ID 和分数。按固定顺序回放预先录制的向量时，请保持缓存关闭。
+
+### 并发短问题合批
+
+**默认关闭**。多个客户端同时向同一块 GPU 提交不同的短问题时，可以尝试合批。单个问题未命中缓存时也会多等一会儿。请在创建知识库实例或用原有模型和权限配置运行 `omnimind serve` 前设置环境变量。Windows 启动脚本会清除继承的合批参数。
+
+- `OMNIMIND_QUERY_BATCH_MS` 默认 0，设为 1–8 指定收集问题的毫秒数。改回 0 并重启即可关闭合批，查询缓存仍可独立使用。
+- `OMNIMIND_QUERY_BATCH_SIZE` 默认 4，允许 2–8 个不同问题。
+
+只有启用查询缓存的上述四种内置神经模型配置参与合批。知识库实例、编码器、租户、调用者、权限和指定集合必须全部一致。超过 512 个 UTF-8 字节的问题单独编码。命中缓存时无需等待，编码期间到达的相同问题也能共用一次推理。
+
+首个请求负责收集问题，收满或到时就提交给模型。等待期间不占模型锁，也不启动后台线程。线程调度、等待模型和推理本身还要另计耗时。每个实例最多跟踪 16 个等待或正在编码的不同问题，超出的新问题单独编码。合批完成后释放问题原文。推理失败时，同组调用者都会收到错误，可以重试。
+
+E5 左侧补齐输入后取最后一个有效词元，Gemma 对有效位置求均值，还可能拆成更小的批次。输入长度和 BF16 舍入可能改变相近结果的排序。建议固定索引、GPU、精度和授权范围，分别重启服务做对照。
+
+1. 缓存固定为 4 MiB，每批上限 4 个问题。两轮收集时间分别设为 0 和 6 毫秒，先用另一个问题预热。
+2. 每组让四个客户端同时发出长短不同的新问题。两轮使用同一组问题，记录编码器每次实际处理的行数。重复问题另行计时。
+3. 逐题核对向量余弦相似度、首条结果和前五条证据 ID，再比较吞吐量、请求延迟中位数和 P95，并单测一个客户端的延迟。若排序变化影响使用，或多等的时间抵消了并发收益，请保持关闭。
+
+## Windows launch options
+
+Use `-QueryBatchMS 6 -QueryBatchSize 4` to opt into groups of up to four short questions in a six-millisecond window. The launcher requires a built-in neural profile and a nonzero query cache and TTL. These flags are separate from the [vector block budgets](vector-cache.md). Compare the [measured rankings and latency](encoder-latency.md) for the intended model before deployment.
+
+Windows 启动器用 `-QueryBatchMS 6 -QueryBatchSize 4` 启用短问题合批。默认关闭。需要本地神经模型和非零的查询缓存容量与有效期。合批可能影响数值和排序，建议在自己的资料上比较后再选用。

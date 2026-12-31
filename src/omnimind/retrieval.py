@@ -6,8 +6,6 @@ import json
 import math
 import os
 import re
-import threading
-from collections import OrderedDict
 from contextlib import closing, nullcontext
 
 import numpy as np
@@ -17,11 +15,12 @@ from .embeddings import is_e5
 from .query_cache import QueryCache
 from .storage import FIELDS, JOIN, hit_view, scope
 from .types import Segment
+from .vector_cache import VectorBlocks
 
 _KINDS = {"text", "audio", "video", "pdf", "image"}
 
 
-def _score_block(block, queries, k, measure=None, *, signed=False):
+def _best_rows(block, queries, k, measure=None, *, signed=False):
     ids, vecs = block
     # MaxSim across media windows. A short match should survive unrelated minutes.
     similarities = (
@@ -34,8 +33,45 @@ def _score_block(block, queries, k, measure=None, *, signed=False):
         if not np.isfinite(scores).all():
             raise RuntimeError("Nonfinite dense cosine similarity")
         np.clip(scores, -1.0, 1.0, out=scores)
-    best = np.argpartition(-scores, k - 1)[:k] if len(scores) > k else range(len(scores))
-    return [(int(ids[i]), float(scores[i])) for i in best if signed or scores[i] > 0.00001]
+    if len(scores) > k:
+        best = np.argpartition(-scores, k - 1)[:k]
+        ids, scores = np.asarray(ids)[best], scores[best]
+    if not signed:
+        keep = scores > 0.00001
+        ids, scores = np.asarray(ids)[keep], scores[keep]
+    return np.asarray(ids), scores
+
+
+def _score_block(block, queries, k, measure=None, *, signed=False):
+    ids, scores = _best_rows(block, queries, k, measure, signed=signed)
+    return list(zip(ids.tolist(), scores.tolist(), strict=True))
+
+
+class _TopK:
+    """Keep only the best k rows across groups without changing intra-block ties."""
+
+    def __init__(self, k):
+        self.limit = k
+        self.blocks = []
+
+    def add(self, ids, scores):
+        if len(ids):
+            self.blocks.append((ids, scores))
+            if len(self.blocks) >= 64:
+                self._merge()
+
+    def _merge(self):
+        ids = np.concatenate([b[0] for b in self.blocks])
+        scores = np.concatenate([b[1] for b in self.blocks])
+        best = np.lexsort((ids, -scores))[: self.limit]
+        self.blocks = [(ids[best], scores[best])]
+
+    def finish(self):
+        if not self.blocks:
+            return {}
+        self._merge()
+        ids, scores = self.blocks[0]
+        return dict(zip(ids.tolist(), scores.tolist(), strict=True))
 
 
 def _sample_windows(stream, limit=32):
@@ -58,10 +94,15 @@ class Retriever:
     def __init__(self, kb):
         self.kb = kb
         self.query_cache = QueryCache(kb.encoder)
-        self._cache = OrderedDict()
-        self._size = 0
+        self._cache = VectorBlocks(getattr(kb, "root", None))
         self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
-        self._lock = threading.RLock()
+
+    @property
+    def _size(self):
+        return self._cache.memory_bytes
+
+    def close(self):
+        self._cache.clear()
 
     def _dense(self, db, where, params, queries, k, *, signed=False):
         measure = getattr(self.kb.encoder, "similarities", None)
@@ -94,59 +135,39 @@ class Retriever:
                         key=lambda pair: (-pair[1], pair[0]),
                     )
                 )
-        epoch = db.execute("SELECT value FROM settings WHERE key='epoch'").fetchone()[0]
-        key = (epoch, where, *params)
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached:
-                self._cache.move_to_end(key)
-        if cached:
-            blocks, size, complete = cached
-        else:
-            blocks, size, complete = [], 0, False
-        scores = [item for block in blocks for item in score(block)]
-        if not complete:
-            # Store a prefix of whole blocks even when this scope exceeds the budget.
-            # Use the last immutable sequence number, never an offset or a row count.
-            # Resuming at the same boundaries preserves top-k tie behavior.
-            tail = ""
+        settings = dict(
+            db.execute("SELECT key,value FROM settings WHERE key IN ('epoch','catalog_id')")
+        )
+        key = (settings.get("catalog_id"), settings["epoch"], where, *params)
+        top = _TopK(k)
+
+        def consume(block):
+            if block[1].shape[1] != queries.shape[1]:
+                raise RuntimeError("Embedding dimension changed. Reindex with one encoder.")
+            top.add(*_best_rows(block, queries, k, measure, signed=signed))
+
+        def read(after):
+            # Stream only authorized vectors from the caller's read snapshot.
+            # Keep the original sequence boundaries, including holes and exclusions.
+            tail = "" if after is None else " AND c.seq>?"
             bound = list(params)
-            if blocks:
-                tail = " AND c.seq>?"
-                bound.append(int(blocks[-1][0][-1]))
-            # Materialize only authorized integer IDs. Sorting rows with large
-            # vector payloads can spill the entire matrix to a temp file.
+            if after is not None:
+                bound.append(after)
             cursor = db.execute(
                 f"""SELECT v.seq,v.vec FROM vectors v WHERE v.seq IN (
                     SELECT c.seq FROM {JOIN} WHERE {where}{tail}
                 ) ORDER BY v.seq""",
                 bound,
             )
-            keep = cached is None and self._budget > 0
             while rows := cursor.fetchmany(1024):
-                ids = np.array([r[0] for r in rows], dtype=np.int64)
+                ids = np.fromiter((r[0] for r in rows), dtype="<i8", count=len(rows))
                 matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(
                     len(rows), -1
                 )
-                if matrix.shape[1] != queries.shape[1]:
-                    raise RuntimeError("Embedding dimension changed. Reindex with one encoder.")
-                block = ids, matrix
-                scores.extend(score(block))
-                cost = matrix.nbytes + ids.nbytes
-                if keep and size + cost <= self._budget:
-                    blocks.append(block)
-                    size += cost
-                else:
-                    keep = False
-            if cached is None and blocks:
-                with self._lock:
-                    if key not in self._cache:
-                        while self._cache and self._size + size > self._budget:
-                            _, (_, old_size, _) = self._cache.popitem(last=False)
-                            self._size -= old_size
-                        self._cache[key] = (tuple(blocks), size, keep)
-                        self._size += size
-        return dict(sorted(scores, key=lambda x: (-x[1], x[0]))[:k])
+                yield ids, matrix
+
+        self._cache.scan(key, self._budget, read, consume)
+        return top.finish()
 
     def _queries(self, db, who, query, file, evidence_id, as_of):
         rows = []

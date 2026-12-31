@@ -28,6 +28,9 @@ def snapshot(tmp_path, monkeypatch):
         "E5_DEVICE",
         "E5_STREAM",
         "E5_RESIDENT_LAYERS",
+        "E5_DECODER_MB",
+        "QUERY_BATCH_MS",
+        "QUERY_BATCH_SIZE",
         "QUERY_CACHE_MB",
         "QUERY_CACHE_TTL",
         "GEMMA_PATH",
@@ -111,6 +114,25 @@ def child(home, path, *options, check=True, extras=False, second=None):
     return status.value.code, settings
 
 
+def test_e5_budget_and_query_groups(snapshot, tmp_path, capsys):
+    code, settings = child(
+        tmp_path / "no data",
+        snapshot,
+        "--e5-stream",
+        "--e5-decoder-mb=8192",
+        "--query-batch-ms=6",
+        "--query-batch-size=3",
+    )
+    assert code == 0
+    assert settings["OMNIMIND_E5_DECODER_MB"] == "8192"
+    assert (
+        settings["OMNIMIND_QUERY_BATCH_MS"] == "6" and settings["OMNIMIND_QUERY_BATCH_SIZE"] == "3"
+    )
+    text = capsys.readouterr().out
+    assert "E5 decoder budget: 8192 MiB" in text and "up to 3 in 6 ms" in text
+    assert not (tmp_path / "no data").exists()
+
+
 def test_e5_preflight_isolates_the_profile_and_optional_experts(snapshot, tmp_path, capsys):
     home = tmp_path / "no data"
     sound = tmp_path / "clap"
@@ -172,6 +194,11 @@ def test_either_zero_disables_the_query_cache(snapshot, tmp_path, capsys, option
     ("options", "message"),
     [
         (("--e5-resident-layers=1",), "-E5Stream"),
+        (("--e5-decoder-mb=1",), "-E5Stream"),
+        (("--e5-stream", "--e5-decoder-mb=1024", "--e5-resident-layers=2"), "-E5DecoderMB"),
+        (("--query-batch-ms=9",), "-QueryBatchMS"),
+        (("--query-batch-size=1",), "-QueryBatchSize"),
+        (("--query-batch-ms=3", "--query-cache-mb=0"), "-QueryBatchMS"),
         (("--e5-stream", "--e5-resident-layers=29"), "-E5ResidentLayers"),
         (("--query-cache-mb=257",), "-QueryCacheMB"),
         (("--query-cache-ttl=86401",), "-QueryCacheTTL"),

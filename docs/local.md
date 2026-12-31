@@ -37,7 +37,7 @@ Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The Po
 首次查询仍需编码，每次检索都重新检查权限、读取资料库。缓存只在内存中保留向量，
 服务停止后清空。调整缓存或常驻层数都无需重建索引。
 
-- `-QueryCacheMB` 指定每个资料库的向量缓存上限（0–256 MiB），另有少量管理开销。
+- `-QueryCacheMB` 指定每个资料库的查询向量缓存上限（0–256 MiB），另有少量管理开销。
   Gemma、Gemma+signal、E5 和 E5+Gemma 默认 4 MiB，轻量模式默认 0。
 - `-QueryCacheTTL` 指定向量有效期（0–86400 秒），默认 300 秒。容量或有效期设为 0 即关闭缓存。
 - `-E5ResidentLayers` 指定 E5 流式加载时常驻显存的前几层（0–28 层），默认 0。
@@ -58,6 +58,26 @@ Repeated text searches can reuse an in-memory query vector for the same user,
 permissions and collection. Each search checks access and reads the current library.
 Changing these options preserves the index. Preflight reports the settings and
 skips GPU memory checks.
+
+## 已入库向量缓存 · Indexed vector cache
+
+精确检索可复用已入库的向量块。`-VectorCacheMB` 控制内存预算，默认 64 MiB。
+`-VectorSpillMB` 控制临时磁盘预算，默认 0。两项分别接受 0–65536 的整数，
+设为 0 关闭对应缓存。启用磁盘缓存前，请确认资料库所在磁盘有足够空间。
+
+~~~powershell
+.\scripts\start-local.ps1 -VectorCacheMB 64 -VectorSpillMB 256 -CheckOnly
+~~~
+
+启动器忽略继承的 `OMNIMIND_CACHE_MB` 和 `OMNIMIND_VECTOR_SPILL_MB`。
+核对预检输出中的 `Indexed vectors`，去掉 `-CheckOnly` 并保留其余参数即可启动。
+这两项独立于上面的查询向量缓存。参阅[向量块缓存](vector-cache.md)和[负载评测](scale.md)。
+
+Exact search can reuse [indexed vector blocks](vector-cache.md). The example sets a 64 MiB
+memory budget and allows up to 256 MiB of temporary disk storage. Check free space on the
+library volume first. The launcher ignores inherited values for both settings. Check the
+`Indexed vectors` line, then remove `-CheckOnly` to start with the same budgets.
+Use the [load benchmark](scale.md) to compare configurations.
 
 ## 可选 RGB 图片输入 · Optional RGB image input
 
@@ -334,7 +354,9 @@ Paths with spaces are supported. For example:
 | `-E5Stream` | Load E5 decoder layers as needed to reduce GPU memory use. Disabled by default. |
 | `-E5ResidentLayers` | Keep the first 0–28 E5 decoder layers on the GPU. Defaults to 0. Positive values require `-E5Stream` and use more GPU memory to reduce repeated weight reads. |
 | `-QueryCacheMB` | Per-library query vector budget, 0–256 MiB plus bookkeeping. Defaults to 4 for local Gemma and E5 profiles, including combinations, and 0 for the lightweight profile. |
-| `-QueryCacheTTL` | Vector lifetime in seconds, 0–86400. Defaults to 300. Setting either cache option to 0 disables reuse. |
+| `-QueryCacheTTL` | Query vector lifetime in seconds, 0–86400. Defaults to 300. Setting either query cache option to 0 disables reuse. |
+| `-VectorCacheMB` | Memory budget for indexed vector blocks, 0–65536 MiB. Defaults to 64. |
+| `-VectorSpillMB` | Temporary disk budget for indexed vector blocks, 0–65536 MiB. Defaults to 0 (off). |
 | `-RgbImages` | Use RGB input for image files with Gemma or E5. Defaults to JPEG. Reimport existing images to apply the change. |
 | `-Device` | Defaults to `cpu` for Gemma and `cuda` with E5. Use `cuda:N` to select a specific GPU. Both models share the same device in the combined profile. |
 | `-WhisperPath` | Local faster-whisper model directory with `model.bin`, `tokenizer.json` and `config.json`. CPU int8 transcription. |

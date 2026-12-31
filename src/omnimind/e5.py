@@ -43,6 +43,23 @@ _AUDIO = "<|audio_bos|><|AUDIO|><|audio_eos|>"
 _VIDEO = "<|vision_bos|><|VIDEO|><|vision_eos|>"
 
 
+# Every layer in the pinned BF16 shards has the same size, including both layer norms.
+_LAYER_BYTES = 466_115_584
+
+
+def _resident_count(budget_mb, cuda, *, joint):
+    """Choose once, after the towers load. Leave space for inference and one streamed layer."""
+    free, total = cuda.mem_get_info()
+    fraction = cuda.get_per_process_memory_fraction()
+    available = min(free, int(total * fraction) - cuda.memory_reserved())
+    # Dual search may load Gemma after E5. The allowance includes media activations.
+    spare = (6144 if joint else 4096) * 1024**2
+    capacity = min(budget_mb * 1024**2, max(0, available - spare)) // _LAYER_BYTES
+    if capacity >= _DECODER_LAYERS:
+        return _DECODER_LAYERS
+    return max(0, capacity - 1)
+
+
 def _stamp(root):
     result = []
     for name in _FILES:
@@ -215,6 +232,15 @@ class E5Encoder:
         if not re.fullmatch(r"[0-9]{1,5}", count) or int(count) > _DECODER_LAYERS:
             raise ValueError(f"OMNIMIND_E5_RESIDENT_LAYERS must be 0 to {_DECODER_LAYERS}")
         self.resident_layers = int(count)
+        budget = os.environ.get("OMNIMIND_E5_DECODER_MB", "0")
+        if not re.fullmatch(r"[0-9]{1,5}", budget) or int(budget) > 65536:
+            raise ValueError("OMNIMIND_E5_DECODER_MB must be 0 to 65536")
+        self.decoder_mb = int(budget)
+        self._joint = os.environ.get("OMNIMIND_ENCODER", "").strip().lower() == "e5+gemma"
+        if self.decoder_mb and (not self.streaming or self.resident_layers):
+            raise ValueError(
+                "OMNIMIND_E5_DECODER_MB requires OMNIMIND_E5_STREAM=1 and zero fixed layers"
+            )
         if self.resident_layers and not self.streaming:
             raise ValueError("OMNIMIND_E5_RESIDENT_LAYERS requires OMNIMIND_E5_STREAM=1")
         self._root = Path(root).expanduser().resolve()
@@ -235,9 +261,14 @@ class E5Encoder:
                 if not torch.cuda.is_bf16_supported(including_emulation=False):
                     raise RuntimeError("E5-Omni requires CUDA with BF16 support")
                 self._device = f"cuda:{torch.cuda.current_device()}"
-                self._processor, self._model, self._decoder = _load_model(
+                processor, model, decoder = _load_model(
                     self._root, self._device, torch, self.streaming, self.resident_layers
                 )
+                if self.decoder_mb:
+                    count = _resident_count(self.decoder_mb, torch.cuda, joint=self._joint)
+                    decoder.resident_layers = count
+                    self.resident_layers = count
+                self._processor, self._model, self._decoder = processor, model, decoder
             self._torch = torch
         except ImportError as exc:
             raise RuntimeError("Install lamp-omnimind[e5] for local inference") from exc

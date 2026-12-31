@@ -14,13 +14,14 @@ import numpy as np
 from . import e5, gemma
 from ._embeddings.dual import DualEncoder
 from .embeddings import Encoder
+from .query_batch import QueryBatch
 from .types import Principal, Segment
 
 
-def _setting(name, default, limit):
+def _setting(name, default, limit, minimum=0):
     raw = os.getenv(name, str(default))
-    if not raw.isascii() or not raw.isdecimal() or len(raw) > 9 or int(raw) > limit:
-        raise ValueError(f"{name} must be an integer from 0 to {limit}")
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 9 or not minimum <= int(raw) <= limit:
+        raise ValueError(f"{name} must be an integer from {minimum} to {limit}")
     return int(raw)
 
 
@@ -61,6 +62,13 @@ class QueryCache:
         mb = _setting("OMNIMIND_QUERY_CACHE_MB", 4 if self._files else 0, 256)
         self.capacity_bytes = mb * 1024**2
         self.ttl_seconds = _setting("OMNIMIND_QUERY_CACHE_TTL", 300, 86400)
+        milliseconds = _setting("OMNIMIND_QUERY_BATCH_MS", 0, 8)
+        size = _setting("OMNIMIND_QUERY_BATCH_SIZE", 4, 8, minimum=2)
+        self._batch = (
+            QueryBatch(milliseconds, size)
+            if milliseconds and self._files and self.capacity_bytes and self.ttl_seconds
+            else None
+        )
         self._salt = os.urandom(32)
         self._entries: OrderedDict[bytes, tuple[float, bytes]] = OrderedDict()
         self._used = 0
@@ -106,6 +114,34 @@ class QueryCache:
             self._entries[key] = (monotonic() + self.ttl_seconds, data)
             self._used += len(data)
 
+    def _encode_batch(self, kb, prompts):
+        # Never hold the model lock while collecting requests or awaiting a leader.
+        with kb._model:
+            if self._encoder is not kb.encoder:
+                raise RuntimeError("Encoder changed during a query batch")
+            results = {key: self._lookup(key) for key in prompts}
+            missing = [key for key, row in results.items() if row is None]
+            if missing:
+                self._check_snapshot()
+                matrix = kb.encode(
+                    [Segment(text=prompts[key], meta={"is_query": True}) for key in missing]
+                )
+                self._check_snapshot()
+                if (
+                    not isinstance(matrix, np.ndarray)
+                    or matrix.dtype != np.float32
+                    or matrix.ndim != 2
+                    or matrix.shape[0] != len(missing)
+                    or not matrix.shape[1]
+                    or not np.isfinite(matrix).all()
+                    or not matrix.any(axis=1).all()
+                ):
+                    raise RuntimeError("Invalid text query batch")
+                for i, key in enumerate(missing):
+                    results[key] = matrix[i : i + 1]
+                    self._store(key, results[key])
+            return results
+
     def encode(self, kb, who, query, collection):
         def compute():
             return kb.encode([Segment(text=query, meta={"is_query": True})])
@@ -123,6 +159,15 @@ class QueryCache:
         cached = self._lookup(key)
         if cached is not None:
             return cached
+        if self._batch is not None and len(query.encode("utf8")) <= 512:
+            group = hashlib.blake2b(
+                json.dumps((kb.encoder.name, scope)).encode("utf8"), key=self._salt, digest_size=32
+            ).digest()
+            result = self._batch.encode(
+                group, key, query, lambda prompts: self._encode_batch(kb, prompts)
+            )
+            self._check_snapshot()
+            return result
         # The KB already serializes inference with a reentrant lock. Check again
         # under that lock so concurrent misses don't queue duplicate inference.
         with kb._model:

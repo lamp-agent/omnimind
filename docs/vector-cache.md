@@ -53,3 +53,17 @@ The original measurements used an existing isolated test catalog and the first f
 ## 中文摘要
 
 本次对照只覆盖 Finance EN 的前 5 个英文问题。五种方法各自的前 100 个页面及顺序与已保存的结果一致。64 MiB 缓存下，进程逻辑读取量下降 77.8%，正反两轮耗时都缩短。128 MiB 下两轮的耗时优劣相反。表中读写量来自 Windows 进程计数器，不能直接换算成物理磁盘流量。实验未读取相关性标注，也未评估全部 309 问的检索质量。
+
+## Optional temporary blocks
+
+When RAM cannot hold the complete working set, set `OMNIMIND_VECTOR_SPILL_MB` to the amount of temporary disk space to use (0–65536 MiB, default 0). The Windows launcher accepts `-VectorCacheMB` and `-VectorSpillMB`. These settings apply to exact dense and hybrid retrieval. The separate [text query cache](query-cache.md) only reuses embeddings of repeated questions.
+
+- Estimate a full working set in bytes as **visible rows × (8 + 4 × dimensions)**. The in-memory prefix uses complete 1,024-row blocks. Allow one extra block when setting a split budget. Each process has its own cache. Simultaneous cold scans, live readers, SQLite buffers and model memory add to process memory.
+- A private temporary file under the library stores only sequence numbers and vectors after the memory prefix. Use trusted local storage and protect its permissions like the catalog. Closing the library unlinks these files once active readers finish. They are disposable and are excluded from snapshots.
+- A damaged block, short write or full file budget falls back to the authorized SQLite snapshot. A new catalog identity, publication epoch or filter set cannot reuse a mismatched prefix. See the [one-million-row comparison](scale.md#one-million-segments-and-two-run-orders) before enabling spill.
+
+### 限制内存和临时磁盘
+
+精确向量检索默认使用 64 MiB 内存，不占用临时文件预算。可设置 `OMNIMIND_CACHE_MB` 和 `OMNIMIND_VECTOR_SPILL_MB`，后者最大为 65536 MiB。Windows 启动器参数为 `-VectorCacheMB` 和 `-VectorSpillMB`。例如，100 万条 64 维向量和序号约需 252 MiB；可以给 256 MiB 内存，也可以给 64 MiB 内存和 192 MiB 临时文件。模型、读请求和数据库还需要额外空间。
+
+临时文件和索引在同一私有目录下，包含向量和序号。进程关闭并且读者退出后自动释放，备份不包含临时文件。文件损坏、空间不足或读取失败时，系统从当前请求有权访问的数据库快照接着读。不同授权范围、资料版本和筛选条件分开缓存。

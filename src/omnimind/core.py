@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sqlite3
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -64,6 +65,11 @@ class KnowledgeBase(Catalog):
 
         self._retriever = Retriever(self)
         self._pages = PageSearch(self)
+
+    def close(self):
+        """Dispose of temporary vector files after active readers finish."""
+        self._retriever.close()
+        super().close()
 
     def encode(self, inputs: list[Segment]) -> np.ndarray:
         with self._model:
@@ -143,6 +149,11 @@ class KnowledgeBase(Catalog):
             raise ValueError("No indexable segments")
         return count
 
+    def _extractor_for(self, kind: str) -> str:
+        if self._rgb_images and kind == "image":
+            return self._extractor + _RGB_SUFFIX
+        return self._extractor
+
     def ingest(
         self,
         who: Principal,
@@ -152,15 +163,15 @@ class KnowledgeBase(Catalog):
         title: str | None = None,
         source: str | None = None,
         tags: list[str] | None = None,
+        _before_publish: Callable[[sqlite3.Connection, sqlite3.Row | None, str], None]
+        | None = None,
     ) -> dict:
         if not who.write:
             raise PermissionError("Read-only grant")
         scope(who, collection)
         path = Path(path)
         kind = media.modality_for(path)
-        extractor = self._extractor
-        if self._rgb_images and kind == "image":
-            extractor += _RGB_SUFFIX
+        extractor = self._extractor_for(kind)
         title = (title or path.name).strip()
         source = (source or path.name).strip()
         if any(not v or len(v) > 512 or "\x00" in v for v in (title, source)):
@@ -216,6 +227,18 @@ class KnowledgeBase(Catalog):
                     if old:
                         version = old["version"] + 1
                         db.execute("UPDATE documents SET retired_at=? WHERE id=?", (now, old["id"]))
+                    else:
+                        # A source may have been withdrawn, leaving only historical revisions.
+                        prior = db.execute(
+                            """SELECT version,retired_at FROM documents
+                            WHERE tenant=? AND collection=? AND source=?
+                            ORDER BY version DESC LIMIT 1""",
+                            key,
+                        ).fetchone()
+                        if prior:
+                            if now <= prior["retired_at"]:
+                                raise RuntimeError("Clock has not advanced since withdrawal")
+                            version = prior["version"] + 1
                     doc = uuid4().hex
                     db.execute(
                         """INSERT INTO documents
@@ -236,6 +259,9 @@ class KnowledgeBase(Catalog):
                             extractor,
                         ),
                     )
+                    if _before_publish is not None:
+                        # A folder import must claim the revision in this transaction or roll back.
+                        _before_publish(db, old, doc)
                     db.execute(
                         """INSERT INTO chunks(id,doc,pos,modality,text,start,end,page,meta)
                          SELECT id,?,pos,modality,text,start,end,page,meta FROM batch ORDER BY pos""",

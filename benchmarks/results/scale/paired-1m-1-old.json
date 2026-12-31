@@ -1,0 +1,116 @@
+{
+  "ann_bytes": 0,
+  "cache_mb": 64,
+  "engine": "exact",
+  "fixture": {
+    "build_seconds": 11.880413,
+    "build_version": "0.12.0",
+    "control_rows": 6,
+    "corpus_sha256": "9dca6363a64405f7de2dce9842d68d3641bcaab45facf92268789600c0c8ac92",
+    "dimensions": 64,
+    "index_bytes": 564445184,
+    "index_sha256": "c04ce1e661647669e6f68aa47c04dc03c8e5eabca3b9b11cc8d11f5286692123",
+    "protocol": "omnimind-scale-v1",
+    "public_documents": 10000,
+    "public_rows": 1000000,
+    "seed": 20261231,
+    "segments_per_document": 100,
+    "synthetic": true
+  },
+  "limit": 5,
+  "lookup_sha256": "453e3a413bae7242628ccc7b9979537900e1fdbd9268a86e6cfa5b5bcdbd11c2",
+  "modes": {
+    "dense": {
+      "ann_before_first": false,
+      "first": {
+        "calls": 1,
+        "calls_per_second": 0.4,
+        "cpu_seconds": 2.25,
+        "max_ms": 2501.9185,
+        "negative_empty": 0,
+        "negatives": 0,
+        "p50_ms": 2501.9185,
+        "p95_ms": 2501.9185,
+        "peak_rss_bytes_to_date": 158502912,
+        "positives": 1,
+        "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+        "read_bytes": 314245220,
+        "top1_hits": 1,
+        "wall_seconds": 2.502259,
+        "workers": 1,
+        "written_bytes": 7352320
+      },
+      "open_seconds": 0.317446,
+      "warm": [
+        {
+          "calls": 24,
+          "calls_per_second": 0.319,
+          "cpu_seconds": 50.078125,
+          "max_ms": 14214.3768,
+          "negative_empty": 0,
+          "negatives": 6,
+          "p50_ms": 2129.4008,
+          "p95_ms": 8028.1841,
+          "peak_rss_bytes_to_date": 159399936,
+          "positives": 18,
+          "rankings_sha256": "23b2987e5cf6142d57b36009e71d32f052457b638ae13ec46602eb9d851f8c3c",
+          "read_bytes": 5819177312,
+          "top1_hits": 18,
+          "wall_seconds": 75.165087,
+          "workers": 1,
+          "written_bytes": 121700352
+        }
+      ]
+    },
+    "hybrid": {
+      "ann_before_first": false,
+      "first": {
+        "calls": 1,
+        "calls_per_second": 0.325,
+        "cpu_seconds": 2.453125,
+        "max_ms": 3074.205,
+        "negative_empty": 0,
+        "negatives": 0,
+        "p50_ms": 3074.205,
+        "p95_ms": 3074.205,
+        "peak_rss_bytes_to_date": 178913280,
+        "positives": 1,
+        "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+        "read_bytes": 314400868,
+        "top1_hits": 1,
+        "wall_seconds": 3.074422,
+        "workers": 1,
+        "written_bytes": 7352320
+      },
+      "open_seconds": 0.025116,
+      "warm": [
+        {
+          "calls": 24,
+          "calls_per_second": 0.505,
+          "cpu_seconds": 40.984375,
+          "max_ms": 2197.054,
+          "negative_empty": 0,
+          "negatives": 6,
+          "p50_ms": 1965.2703,
+          "p95_ms": 2185.0457,
+          "peak_rss_bytes_to_date": 178913280,
+          "positives": 18,
+          "rankings_sha256": "23b2987e5cf6142d57b36009e71d32f052457b638ae13ec46602eb9d851f8c3c",
+          "read_bytes": 5822970208,
+          "top1_hits": 18,
+          "wall_seconds": 47.498106,
+          "workers": 1,
+          "written_bytes": 121700352
+        }
+      ]
+    }
+  },
+  "numpy": "2.5.5",
+  "platform": "Windows",
+  "python": "3.12.10",
+  "retrieval_sha256": "5b7e5ab9431e6b381ad14821db34045623db8f8f81a2b9a98efd596e5fa92fe6",
+  "spill_mb": 0,
+  "sqlite": "3.49.1",
+  "targets_sha256": "7cf7810bed2f92a4652217f705e2c6312479a8f5ecf0977df376bee5418d931e",
+  "version": "0.12.0"
+}
