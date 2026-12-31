@@ -25,6 +25,7 @@ def run_js(*functions: str, assertions: str) -> None:
 
 def test_lookup_and_review_scope():
     run_js(
+        "scopedFilters",
         "lookupQuery",
         "reviewRequest",
         assertions="""
@@ -73,6 +74,15 @@ def test_review_requires_selected_sources_and_explicit_media_mode():
           {status, citations, missing_ids, answer: '原图 [1] [2]'}, 'E17');
         assert(valid('consistent', [a, b]));
         assert(valid('conflict', [a, {...b, value: '暂停'}]));
+        assert(!valid('conflict', [a,b]));
+        assert(!valid('consistent', [a, {...b, value: '暂停'}]));
+        check.expected=' 复位 ';
+        assert(valid('matched', [a,b]));
+        assert(!valid('mismatch', [a,b]));
+        check.expected='暂停';
+        assert(valid('mismatch', [a,b]));
+        assert(!valid('matched', [a,b]));
+        check.expected='';
         assert(valid('insufficient', [a], ['B']));
         assert(valid('insufficient', [], ['A', 'B']));
         for (const edit of [{code: 'E18'}, {code: undefined}, {code_start: -1}, {code_end: 5}]) {
@@ -97,6 +107,8 @@ def test_review_requires_selected_sources_and_explicit_media_mode():
         assert.deepEqual(args[2], [{start:0, end:9, quote:'e17 处理：复位'}]);
         openLookupSource({...a, code_start:10, code_end:13});
         assert.deepEqual(args[2].map(r => r.start), [4, 10]);
+        openLookupSource({...a, match_source:'derived', quote:'e17 处理：复位', quote_start:0});
+        assert.deepEqual(args[2], [{start:0, end:3, quote:'e17'}]);
         openLookupSource({evidence_id: 'B', quote: ''});
         assert.deepEqual(args[2], []);
         """,

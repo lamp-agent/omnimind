@@ -33,6 +33,7 @@ function localizeControls() {
   languageName.textContent = t('EN', '中文');
   $('filter').placeholder = t('筛选文件名、标签…', 'Filter by file name or tag…');
   $('lookupTags').placeholder = t('例如 Model-X, v2', 'e.g. Model-X, v2');
+  $('ticketField').placeholder = t('默认查处理办法', 'e.g. Remedy');
   $('firstEvent').placeholder = t('例如，红色画面', 'e.g. red scene');
   $('thenEvent').placeholder = t('例如，蓝色画面', 'e.g. blue scene');
   $('groupControl').title = t(
@@ -123,6 +124,7 @@ const state = {
   media: null,
   related: null,
   fileType: '',
+  fileTags: [],
   uploading: false,
 };
 const chat = { turns: [], sources: [], task: null, stale: false };
@@ -147,6 +149,33 @@ let lastResults = null;
 let detailsJob;
 let refreshJob;
 let noticeTimeout;
+const sourceTools = createSourceTools({
+  t,
+  el,
+  div,
+  btn,
+  small,
+  api,
+  enc,
+  loadPreview,
+  localDate,
+  size,
+  count,
+  details,
+});
+const scopedSearch = createScopedSearch({
+  $,
+  t,
+  el,
+  div,
+  btn,
+  small,
+  details,
+  lookupSource,
+  reviewMatchesSelection,
+  notify,
+  count,
+});
 function notify(message) {
   clearTimeout(noticeTimeout);
   $('notice').textContent = message;
@@ -175,7 +204,7 @@ async function api(path, options = {}, raw = false) {
           ),
         );
       }
-      if (lastResults?.withAttachments || lastResults?.pages || lastResults?.lookup) {
+      if (lastResults?.withAttachments || lastResults?.pages || scopedResults()) {
         clearReview();
         $('drawer').close();
         resetSearch();
@@ -271,8 +300,7 @@ function navigation() {
           state.scope = c.name;
           clearChat();
           if (state.action === 'perceive' && state.related) setMedia(null);
-          state.fileType = '';
-          $('filter').value = '';
+          clearFileFilters();
           navigation();
           window.scrollTo(0, 0);
           if (state.view === 'library') renderFiles();
@@ -307,7 +335,10 @@ async function refresh() {
     const lostScope = state.scope && !collections.some((c) => c.name === state.scope);
     Object.assign(state, { status, collections, files });
     if (lostScope) state.scope = '';
-    if (changed || lostScope) clearChat();
+    if (changed || lostScope) {
+      clearChat();
+      clearFileFilters();
+    }
     navigation();
     if (state.view === 'explore') home();
     else if (state.view === 'chat') renderChat();
@@ -315,6 +346,7 @@ async function refresh() {
   } catch (err) {
     if (job.signal.aborted) return;
     Object.assign(state, { status: null, collections: [], files: [], scope: '' });
+    clearFileFilters();
     clearChat();
     navigation();
     resetSearch();
@@ -402,7 +434,12 @@ function connect() {
       e.preventDefault();
       state.token = token.value.trim();
       $('modal').close();
-      state.scope = state.fileType = $('filter').value = $('query').value = $('lookupTags').value = '';
+      state.scope = $('query').value = $('lookupTags').value = '';
+      $('ticketCode').value = $('ticketField').value = $('ticketExpected').value = '';
+      $('ticketOptions').open = false;
+      $('quoteChannel').value = 'any';
+      $('quoteWords').checked = false;
+      clearFileFilters();
       $('firstEvent').value = $('thenEvent').value = '';
       $('eventGap').value = '60';
       $('momentScore').value = '';
@@ -567,8 +604,63 @@ function fileRow(doc, full) {
       : null,
   );
 }
+function clearFileFilters() {
+  state.fileTags = [];
+  state.fileType = $('filter').value = '';
+  $('fileTag').replaceChildren();
+  $('appliedTags').replaceChildren();
+  $('fileMatches').textContent = '';
+  $('fileFilters').hidden = $('fileTag').hidden = true;
+}
+function renderTags(docs) {
+  const known = new Set(docs.flatMap((file) => file.tags || []));
+  state.fileTags = state.fileTags.filter((tag) => known.has(tag));
+  const selector = $('fileTag');
+  selector.hidden = !known.size;
+  selector.replaceChildren(
+    el(
+      'option',
+      { value: '' },
+      state.fileTags.length ? t('添加标签', 'Add tag') : t('全部标签', 'All tags'),
+    ),
+  );
+  const order = new Intl.Collator(locale, { numeric: true });
+  const options = document.createDocumentFragment();
+  for (const tag of [...known].sort(order.compare))
+    options.append(el('option', { value: tag, disabled: state.fileTags.includes(tag) }, tag));
+  selector.append(options);
+  $('appliedTags').replaceChildren(
+    ...state.fileTags.map((tag) =>
+      btn(
+        tag,
+        t('移除筛选标签 ', 'Remove tag ') + tag,
+        'close',
+        () => {
+          state.fileTags = state.fileTags.filter((t) => t !== tag);
+          renderTags(docs);
+          listFiles();
+          selector.focus();
+        },
+        'filter-chip',
+      ),
+    ),
+  );
+}
+$('fileTag').onchange = (event) => {
+  const tag = event.target.value;
+  if (!tag || state.fileTags.includes(tag)) return;
+  state.fileTags.push(tag);
+  renderTags(inScope());
+  listFiles();
+};
+$('clearFilters').onclick = () => {
+  clearFileFilters();
+  renderFiles();
+  $('filter').focus();
+};
 function renderFiles() {
   const docs = inScope();
+  renderTags(docs);
   $('stats').textContent =
     fileCount(docs.length) +
     ' · ' +
@@ -592,15 +684,22 @@ function renderFiles() {
   );
   listFiles();
 }
-function listFiles(limit = 50) {
-  const filter = $('filter').value.toLowerCase().trim();
-  const docs = inScope()
+function selectedFiles(files, type, tags, filter) {
+  return files
     .filter(
       (f) =>
-        (!state.fileType || state.fileType === f.modality) &&
-        [f.title, ...(f.tags || [])].some((s) => s.toLowerCase().includes(filter)),
+        (!type || type === f.modality) &&
+        tags.every((tag) => f.tags?.includes(tag)) &&
+        (!filter ||
+          [f.title, f.source, ...(f.tags || [])].some((s) => s?.toLowerCase().includes(filter))),
     )
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+function listFiles(limit = 50) {
+  const filter = $('filter').value.toLowerCase().trim();
+  const docs = selectedFiles(inScope(), state.fileType, state.fileTags, filter);
+  $('fileFilters').hidden = !(filter || state.fileType || state.fileTags.length);
+  $('fileMatches').textContent = t('符合条件的文件 ', 'Matching files ') + count(docs.length);
   const list = $('documents');
   if (!docs.length) {
     const empty = div(
@@ -885,7 +984,7 @@ function upload(initial = [], create = false) {
         state.scope = target;
         clearChat();
       }
-      state.fileType = $('filter').value = '';
+      clearFileFilters();
       await refresh();
       if (!failed.length) $('modal').close();
       if (!failed.length) {
@@ -934,6 +1033,10 @@ const isMoments = () => state.action === 'find' && $('mode').value === 'moments'
 const isAttachments = () => state.action === 'find' && $('mode').value === 'attachments';
 const isPages = () => state.action === 'find' && $('mode').value === 'pages';
 const isLookup = () => state.action === 'find' && $('mode').value === 'lookup';
+const isQuotes = () => state.action === 'find' && $('mode').value === 'quotes';
+const isTicket = () => state.action === 'find' && $('mode').value === 'ticket';
+const scopedMode = () => isLookup() || isQuotes() || isTicket();
+const scopedResults = () => lastResults?.lookup || lastResults?.quotes || lastResults?.ticket;
 
 function updatePageNotice() {
   const scores = lastResults?.pages ? lastResults.result[0]?.scores : null;
@@ -967,6 +1070,16 @@ function updatePageNotice() {
         );
 }
 
+function updateTicketSummary() {
+  const values = [
+    ['ticketCode', t('编号', 'Code')],
+    ['ticketField', t('字段', 'Field')],
+    ['ticketExpected', t('预期值', 'Expected')],
+  ]
+    .map(([id, label]) => ($(id).value.trim() ? label + ' ' + $(id).value.trim() : ''))
+    .filter(Boolean);
+  $('ticketOverrides').textContent = values.length ? ' · ' + values.join(' · ') : '';
+}
 function focusQuery() {
   $(isSequence() ? 'firstEvent' : 'query').focus();
 }
@@ -995,7 +1108,16 @@ function setMedia(file, related = null) {
   }
   $('media').value = '';
   $('modeControl').hidden = state.action !== 'find';
-  for (const mode of ['lexical', 'lookup', 'pages', 'attachments', 'sequence', 'moments'])
+  for (const mode of [
+    'lexical',
+    'lookup',
+    'quotes',
+    'ticket',
+    'pages',
+    'attachments',
+    'sequence',
+    'moments',
+  ])
     $(mode).disabled = attached;
   if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
   const sequence = isSequence();
@@ -1003,9 +1125,16 @@ function setMedia(file, related = null) {
   const withAttachments = isAttachments();
   const pages = isPages();
   const lookup = isLookup();
-  const textOnly = sequence || moments || withAttachments || pages || lookup;
+  const textOnly = sequence || moments || withAttachments || pages || scopedMode();
   $('groupControl').hidden = textOnly || state.action !== 'find';
-  $('lookupControl').hidden = $('lookupTags').disabled = !lookup;
+  $('lookupControl').hidden = $('lookupTags').disabled = !scopedMode();
+  $('quoteOptions').hidden = $('quoteChannel').disabled = $('quoteWords').disabled = !isQuotes();
+  $('ticketControls').hidden = $('ticketFields').disabled = !isTicket();
+  updateTicketSummary();
+  $('modeShortcuts').hidden = attached || state.action !== 'find';
+  for (const button of $('modeShortcuts').children) {
+    button.setAttribute('aria-pressed', button.dataset.mode === $('mode').value ? 'true' : 'false');
+  }
   $('events').disabled = $('events').hidden = !sequence;
   $('query').hidden = sequence;
   $('search').noValidate = sequence || moments;
@@ -1015,8 +1144,20 @@ function setMedia(file, related = null) {
   $('pageNotice').hidden = !pages;
   $('momentScore').disabled = $('momentNotice').hidden = !moments;
   if (lookup) {
-    $('query').removeAttribute('aria-describedby');
+    $('query').setAttribute('aria-describedby', 'lookupHint');
     $('query').placeholder = t('输入故障码或 SKU，例如 E17…', 'Enter an error code or SKU, e.g. E17…');
+  } else if (isQuotes()) {
+    $('query').setAttribute('aria-describedby', 'quoteHint');
+    $('query').placeholder = t(
+      '输入记得的原话，例如「下周三开始试运行」…',
+      'Enter the exact words, e.g. “trial starts Wednesday”…',
+    );
+  } else if (isTicket()) {
+    $('query').setAttribute('aria-describedby', 'ticketHint');
+    $('query').placeholder = t(
+      '例如，Model-X v2 出现 E17，该怎么处理？',
+      'How do I fix E17 on Model-X v2?',
+    );
   } else if (pages) {
     updatePageNotice();
     $('query').setAttribute('aria-describedby', 'pageNotice');
@@ -1075,19 +1216,31 @@ $('mode').onchange = () => {
   const wasMoments = !$('momentNotice').hidden;
   const hadAttachments = !$('attachmentNotice').hidden;
   const wasPages = !$('pageNotice').hidden;
-  const wasLookup = !$('lookupControl').hidden;
+  const hadScope = !$('lookupControl').hidden;
+  const wasTicket = !$('ticketControls').hidden;
+  const wasQuotes = !$('quoteOptions').hidden;
   setMedia(state.media, state.related);
   if (
     isSequence() !== wasSequence ||
     isMoments() !== wasMoments ||
     isAttachments() !== hadAttachments ||
     isPages() !== wasPages ||
-    isLookup() !== wasLookup
+    scopedMode() !== hadScope ||
+    wasTicket !== isTicket() ||
+    wasQuotes !== isQuotes()
   ) {
     if (!restricted()) home();
     focusQuery();
   }
 };
+for (const button of $('modeShortcuts').children) {
+  button.onclick = () => {
+    if (state.action !== 'find' || state.media || state.related) return;
+    const mode = button.dataset.mode;
+    $('mode').value = $('mode').value === mode ? 'hybrid' : mode;
+    $('mode').onchange();
+  };
+}
 $('groupByDocument').onchange = () => {
   if ($('searchView').classList.contains('active')) submit(lastResults?.filter);
 };
@@ -1102,8 +1255,8 @@ $('swapEvents').onclick = () => {
 $('attach').onclick = () => $('media').click();
 $('media').onchange = () => setMedia($('media').files[0] || null);
 droppable($('search'), (files) => {
-  if (isLookup()) {
-    notify(t('查编号仅接受文字。', 'Enter a code to search.'));
+  if (scopedMode()) {
+    notify(t('此检索方式仅接受文字。', 'Use text for this search method.'));
     focusQuery();
     return;
   }
@@ -1126,9 +1279,18 @@ droppable($('search'), (files) => {
   setMedia(files[0]);
   $('query').focus();
 });
-for (const input of [$('query'), $('lookupTags')]) {
+for (const input of [
+  $('query'),
+  $('lookupTags'),
+  $('quoteChannel'),
+  $('quoteWords'),
+  $('ticketCode'),
+  $('ticketField'),
+  $('ticketExpected'),
+]) {
   input.addEventListener('input', () => {
-    if (isLookup() && $('searchView').classList.contains('active')) home();
+    if (isTicket()) updateTicketSummary();
+    if (scopedMode() && $('searchView').classList.contains('active')) home();
   });
 }
 $('query').onkeydown = (e) => {
@@ -1168,6 +1330,10 @@ function lookupQuery(code) {
     $('query').focus();
     return null;
   }
+  const filters = scopedFilters();
+  return filters ? { code, ...filters, limit: 10 } : null;
+}
+function scopedFilters() {
   const raw = $('lookupTags').value.trim();
   const tags = raw ? raw.split(/[,，、]/).map((s) => s.trim()) : [];
   if (
@@ -1184,7 +1350,7 @@ function lookupQuery(code) {
     $('lookupTags').focus();
     return null;
   }
-  return { code, ...collArg(), ...(tags.length ? { required_tags: tags } : {}), limit: 10 };
+  return { ...collArg(), ...(tags.length ? { required_tags: tags } : {}) };
 }
 async function submit(filter = '') {
   const query = $('query').value.trim();
@@ -1203,7 +1369,9 @@ async function submit(filter = '') {
   }
   const sequence = isSequence() ? sequenceQuery() : null;
   const lookup = isLookup() ? lookupQuery(query) : null;
-  if (isLookup() && !lookup) {
+  const quotes = isQuotes() ? scopedSearch.quoteRequest(query, scopedFilters()) : null;
+  const ticket = isTicket() ? scopedSearch.ticketRequest(query, scopedFilters()) : null;
+  if (scopedMode() && !lookup && !quotes && !ticket) {
     home();
     return;
   }
@@ -1255,7 +1423,7 @@ async function submit(filter = '') {
     !moments &&
     !withAttachments &&
     !pages &&
-    !lookup &&
+    !scopedMode() &&
     $('groupByDocument').checked;
   if (grouped) args.group_by = 'document';
   if (threshold !== null) args.min_query_score = threshold;
@@ -1276,6 +1444,8 @@ async function submit(filter = '') {
     let result;
     const req = { method: 'POST', signal: task.signal };
     if (lookup) result = await api('/api/lookup', { ...req, json: lookup });
+    else if (quotes) result = await api('/api/search/quotes', { ...req, json: quotes });
+    else if (ticket) result = await api('/api/ticket', { ...req, json: ticket });
     else if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
     else if (moments) result = await api('/api/search/moments', { ...req, json: args });
     else if (pages) result = await api('/api/search/pages', { ...req, json: { query, ...collArg() } });
@@ -1310,6 +1480,8 @@ async function submit(filter = '') {
       result,
       ask,
       lookup,
+      quotes,
+      ticket,
       check: lookup ? { selected: new Set(), field: '', expected: '', question: '' } : null,
       filter,
       reviewing,
@@ -2271,6 +2443,12 @@ function reviewRequest({ code, collection, required_tags }, check) {
 }
 
 function reviewMatchesSelection(check, { status, citations, missing_ids, answer }, code) {
+  if (
+    !Array.isArray(citations) ||
+    !Array.isArray(missing_ids) ||
+    citations.some((hit) => !hit || !hit.evidence_id)
+  )
+    return false;
   const ids = new Set([...citations.map((hit) => hit.evidence_id), ...missing_ids]);
   if (ids.size !== check.selected.size || [...ids].some((id) => !check.selected.has(id))) return false;
   // A complete field needs a source span for the same identifier, even on a partial result.
@@ -2278,6 +2456,7 @@ function reviewMatchesSelection(check, { status, citations, missing_ids, answer 
     !check.media &&
     citations.some(
       (hit) =>
+        typeof code !== 'string' ||
         typeof hit.code !== 'string' ||
         hit.code.toLowerCase() !== code.toLowerCase() ||
         !Number.isSafeInteger(hit.code_start) ||
@@ -2292,39 +2471,50 @@ function reviewMatchesSelection(check, { status, citations, missing_ids, answer 
       status === 'observed' && !missing_ids.length && typeof answer === 'string' && !!answer.trim()
     );
   }
-  return (
-    status === 'conflict' ||
-    (!missing_ids.length && ['consistent', 'matched', 'mismatch'].includes(status))
-  );
+  const values = new Set(citations.map((row) => row.value));
+  if ([...values].some((value) => typeof value !== 'string' || !value.trim())) return false;
+  if (status === 'conflict') return values.size > 1;
+  if (missing_ids.length || values.size !== 1) return false;
+  const expected = check.expected?.trim();
+  if (!expected) return status === 'consistent';
+  return status === (values.has(expected) ? 'matched' : 'mismatch');
 }
 
 function staleLookup() {
   $('drawer').close();
   home();
-  notify(t('所选证据已失效，请重新查编号。', 'Selection unavailable. Search for the code again.'));
+  notify(t('所选证据已失效，请重新检索。', 'Selection unavailable. Search again.'));
 }
 
 function openLookupSource(hit) {
-  const ranges = hit.quote ? [{ start: hit.quote_start, end: hit.quote_end, quote: hit.quote }] : [];
+  const context = hit.match_source && hit.code;
+  const ranges =
+    hit.quote && !context ? [{ start: hit.quote_start, end: hit.quote_end, quote: hit.quote }] : [];
+  const header = hit.table && sourceTools.tableHeader(hit);
+  if (header) ranges.push(header);
   // A lookup table may already include the code in the cited line. Never render it twice.
-  if (hit.code && (hit.code_end <= hit.quote_start || hit.code_start >= hit.quote_end)) {
+  if (hit.code && (context || hit.code_end <= hit.quote_start || hit.code_start >= hit.quote_end)) {
     ranges.push({ start: hit.code_start, end: hit.code_end, quote: hit.code });
-    ranges.sort((a, b) => a.start - b.start);
   }
+  if (hit.scope || hit.table?.scope) sourceTools.addScopeRanges(hit, ranges);
+  ranges.sort((a, b) => a.start - b.start);
   details({ ...hit, id: hit.evidence_id }, true, ranges);
 }
 
 function lookupSource(hit, caption) {
+  const codeOnly = hit.match_source && hit.code;
   const position =
     where(hit) ||
     (hit.quote
       ? t('片段内第 ', 'Segment characters ') +
-        (hit.quote_start + 1) +
+        ((codeOnly ? hit.code_start : hit.quote_start) + 1) +
         '–' +
-        hit.quote_end +
+        (codeOnly ? hit.code_end : hit.quote_end) +
         t(' 字', '')
       : names[typeOf(hit)]);
   const origin = [hit.collection, t('文档修订 ', 'Revision ') + hit.version, position].join(' · ');
+  const header = hit.table && sourceTools.tableHeader(hit);
+  const added = hit.created_at ? new Date(hit.created_at) : null;
   const reviewed = (hit.reviewed || [])
     .map((item) =>
       item.kind === 'frame'
@@ -2339,12 +2529,27 @@ function lookupSource(hit, caption) {
       'lookup-copy',
       el('b', {}, hit.title),
       small(origin),
+      added && Number.isFinite(+added)
+        ? small(
+            t('修订入库时间 ', 'Revision added ') +
+              added.toLocaleString(locale) +
+              t(' · 生效时间请查原件', ' · Check the source for its effective date'),
+          )
+        : null,
+      header
+        ? small(
+            t(
+              '编号和字段值在同一行 · 表头「' + header.quote + '」',
+              'Code and value on the same row · Header “' + header.quote + '”',
+            ),
+          )
+        : null,
       hit.match_source === 'derived'
         ? small(t('编号来自识别或描述文字，请核对原件。', 'Code in derived text. Check the original.'))
         : null,
       reviewed.length ? small(reviewed.join(' · ')) : null,
       caption ? el('strong', {}, caption) : null,
-      hit.quote ? el('p', {}, hit.quote) : null,
+      hit.quote && !(header && caption) ? el('p', {}, hit.quote) : null,
     ),
     t('查看原文 ', 'Open source ') + hit.title + ' · ' + origin,
     'right',
@@ -2563,6 +2768,8 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
 }
 
 function renderResults(results, task) {
+  if (results.quotes) return scopedSearch.quoteResults(results.quotes, results.result);
+  if (results.ticket) return scopedSearch.ticketResults(results.ticket, results.result);
   if (results.lookup) return renderLookup(results, task);
   const {
     result,
@@ -3181,13 +3388,14 @@ function renderLink(links, doc, item) {
   links.append(row);
 }
 
-function relatedList(doc, evidence, box, task, links) {
+function relatedList(doc, evidence, box, task, links, historyPanel) {
   const base = evidence
     ? '/api/evidence/' + enc(doc.id) + '/related?limit=100'
     : '/api/documents/' + enc(doc.id) + '/versions';
   api(base, { signal: task.signal })
     .then((rows) => {
       if (task.signal.aborted) return;
+      if (!evidence) sourceTools.versionComparison(historyPanel, doc, rows, task);
       const others = [];
       for (const item of rows) {
         if (item.id === doc.id) continue;
@@ -3219,14 +3427,18 @@ function relatedList(doc, evidence, box, task, links) {
       }
     })
     .catch(() => {
-      if (task.signal.aborted || !evidence) return;
+      if (task.signal.aborted) return;
       const retry = t('重试', 'Try again');
       box.replaceChildren(
-        small(t('未能读取关联片段。', 'Could not load linked segments.')),
+        small(
+          evidence
+            ? t('未能读取关联片段。', 'Could not load linked segments.')
+            : t('无法读取历史修订。', 'Could not load revisions.'),
+        ),
         btn(retry, retry, 'retry', () => {
           links.replaceChildren();
           box.replaceChildren();
-          relatedList(doc, evidence, box, task, links);
+          relatedList(doc, evidence, box, task, links, historyPanel);
         }),
       );
     });
@@ -3280,7 +3492,7 @@ function browseSegments(doc, body, task) {
   }
   load();
 }
-function showQuotes(body, text, ranges) {
+function showQuotes(body, text, ranges, select) {
   const title = t('引用原文', 'Quoted text');
   const heading = div('quote-nav', el('h3', {}, title));
   const passage = markedPassage(text, ranges);
@@ -3297,6 +3509,7 @@ function showQuotes(body, text, ranges) {
     index = (index + step + marks.length) % marks.length;
     const current = marks[index];
     current.setAttribute('aria-current', 'true');
+    select?.(index);
     position.textContent = index + 1 + ' / ' + marks.length;
     const room = Math.max(0, panel.clientHeight - current.offsetHeight);
     panel.scrollTop = current.offsetTop - Math.min(panel.clientHeight / 3, room / 2);
@@ -3327,51 +3540,54 @@ async function details(record, evidence = true, ranges = [], play = false) {
   if (!drawer.open) drawer.showModal();
   else title.querySelector('button').focus();
   drawer.scrollTop = 0;
-  let doc = record;
-  if (evidence) {
-    body.append(div('spin', icon('spin')));
-    try {
-      doc = await api('/api/evidence/' + enc(record.id), { signal: task.signal });
-      if (task.signal.aborted) return;
-      if (record.evidence_id && lastResults?.lookup && !doc.is_current) return staleLookup();
-    } catch (err) {
-      if (task.signal.aborted) return;
-      if (record.evidence_id && lastResults?.lookup && err.status === 404) return staleLookup();
-      if (state.view === 'chat' && err.status === 404) {
-        const locked = chat.sources.some((hit) => hit.document_id === record.document_id);
-        if (locked) invalidateChatScope();
-        body.replaceChildren(
-          small(
-            locked
-              ? $('chatWarning').textContent
-              : t('该引用已失效。', 'This citation is no longer available.'),
-          ),
-        );
-      } else body.replaceChildren(small(errorText(err)));
-      return;
-    }
+  // Refresh both file and evidence metadata. A previously current revision may have retired.
+  let doc;
+  body.append(div('spin', icon('spin')));
+  try {
+    const base = evidence ? '/api/evidence/' : '/api/documents/';
+    doc = await api(base + enc(record.id), { signal: task.signal });
+    if (task.signal.aborted) return;
+    if (record.evidence_id && scopedResults() && !doc.is_current) return staleLookup();
+  } catch (err) {
+    if (task.signal.aborted) return;
+    if (record.evidence_id && scopedResults() && err.status === 404) return staleLookup();
+    if (evidence && state.view === 'chat' && err.status === 404) {
+      const locked = chat.sources.some((hit) => hit.document_id === record.document_id);
+      if (locked) invalidateChatScope();
+      body.replaceChildren(
+        small(
+          locked
+            ? $('chatWarning').textContent
+            : t('该引用已失效。', 'This citation is no longer available.'),
+        ),
+      );
+    } else body.replaceChildren(small(errorText(err)));
+    return;
   }
+  const timed = evidence && !!record.precision;
+  if (timed && !scopedSearch.matchingWindow(record, doc)) return staleLookup();
+  const location = timed ? scopedSearch.timeRange(record) : where(doc);
   body.replaceChildren(div('drawer-title', badge(doc), el('h2', {}, doc.title)));
   body.append(
     div(
       'trail',
       small(doc.collection),
       small((record.evidence_id ? t('文档修订 ', 'Revision ') : 'v') + doc.version),
-      where(doc) ? el('b', { class: 'where' }, where(doc)) : null,
+      doc.retired_at ? el('b', { class: 'historical' }, t('历史版本', 'Historical revision')) : null,
+      location ? el('b', { class: 'where' }, location) : null,
     ),
   );
-  const highlighted =
-    ranges.length &&
-    doc.id === record.id &&
-    typeof doc.text === 'string' &&
-    (doc.text === record.text ||
-      (record.document_id === doc.document_id &&
-        record.collection === doc.collection &&
-        ranges.every(
-          ({ start, end, quote }) =>
-            typeof quote === 'string' && Array.from(doc.text).slice(start, end).join('') === quote,
-        )));
-  if (highlighted) showQuotes(body, doc.text, ranges);
+  if (timed) {
+    ranges = scopedSearch.subtitleRanges(record, doc);
+    body.append(small(scopedSearch.quoteLabel(record)));
+    if (!ranges.length) body.append(el('p', { class: 'timed-quote' }, record.quote));
+  }
+  const verified = sourceTools.sourceRanges(record, doc, ranges);
+  const highlighted = verified.length > 0;
+  const visual = evidence && ['image', 'pdf'].includes(doc.modality);
+  const preview =
+    visual && highlighted ? sourceTools.regionPreview(doc, verified, task, record) : null;
+  if (highlighted) showQuotes(body, doc.text, verified, preview?.select);
   else if (ranges.length)
     body.append(
       small(
@@ -3381,7 +3597,8 @@ async function details(record, evidence = true, ranges = [], play = false) {
         ),
       ),
     );
-  if (evidence && ['image', 'pdf'].includes(doc.modality)) {
+  if (preview) body.append(preview.panel);
+  else if (visual) {
     const img = el('img', { class: 'preview', alt: doc.title });
     body.append(img);
     loadPreview(img, doc.id, task);
@@ -3397,15 +3614,18 @@ async function details(record, evidence = true, ranges = [], play = false) {
     });
     const message = small('');
     body.append(media, message);
-    playback(doc, media, task, message, play);
-    if (doc.start != null)
+    // The evidence record may span a much wider window than the matched words.
+    const from = timed ? record.start : doc.start;
+    playback(timed ? { ...doc, start: from } : doc, media, task, message, play);
+    if (from != null) {
+      const label = timed ? scopedSearch.timeString(from) : clock(from);
       body.append(
         btn(
-          t('从 ' + clock(doc.start) + ' 播放', 'Play from ' + clock(doc.start)),
+          t('从 ' + label + ' 播放', 'Play from ' + label),
           t('跳到命中位置', 'Jump to match'),
           'time',
           () => {
-            media.currentTime = doc.start;
+            media.currentTime = from;
             media.play().catch(() => {
               message.textContent = t(
                 '请使用浏览器播放器查看。',
@@ -3416,6 +3636,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
           'button outline',
         ),
       );
+    }
   }
   if (doc.text && !highlighted)
     body.append(el('h3', {}, t('片段内容', 'Excerpt')), el('p', { class: 'excerpt' }, doc.text));
@@ -3447,7 +3668,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
     if (value && typeof value === 'string' && value !== doc.text)
       more.append(el('h3', {}, name), el('p', { class: 'excerpt' }, value));
   }
-  const file = state.files.find((f) => f.id === (doc.document_id || doc.id));
+  const file = evidence ? state.files.find((f) => f.id === doc.document_id) : doc;
   const tags = doc.tags || file?.tags || [];
   body.append(
     more,
@@ -3474,7 +3695,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
     t('复制引用', 'Copy citation'),
     'copy',
     async () => {
-      const ref = [doc.title, where(doc), doc.collection, 'v' + doc.version, doc.id]
+      const ref = [doc.title, location, doc.collection, 'v' + doc.version, doc.id]
         .filter(Boolean)
         .join(' · ');
       try {
@@ -3529,10 +3750,14 @@ async function details(record, evidence = true, ranges = [], play = false) {
       evidence ? similar : null,
     ),
   );
-  if (!evidence) browseSegments(doc, body, task);
+  const historyPanel = div('revision-area');
+  if (!evidence) {
+    body.append(historyPanel);
+    browseSegments(doc, body, task);
+  }
   const box = div('related-box');
   body.append(box);
-  relatedList(doc, evidence, box, task, links);
+  relatedList(doc, evidence, box, task, links, historyPanel);
 }
 $('language').onclick = () => {
   locale = t('en', 'zh-CN');

@@ -1,0 +1,419 @@
+/* Source panels use the exact preview dimensions for normalized evidence coordinates. */
+.source-preview {
+  margin: 12px 0 16px;
+}
+.source-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 5px 0 8px;
+}
+.source-preview .muted {
+  color: var(--soft);
+}
+.source-preview .button {
+  flex: none;
+  font-size: 13px;
+  color: var(--teal);
+}
+.source-scroll {
+  position: relative;
+  max-height: clamp(165px, 49dvh, 460px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--wash);
+}
+.source-scroll:focus-visible {
+  outline: 2px solid var(--teal);
+}
+.source-sheet {
+  position: relative;
+  width: 100%;
+}
+.source-sheet.expanded {
+  width: 200%;
+}
+.source-sheet .preview {
+  display: block;
+  margin: 0;
+  border-radius: 0;
+  width: 100%;
+  max-height: none;
+  height: auto;
+}
+.source-sheet .source-masks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  fill: #ffbd1944;
+  stroke: #b37000;
+  stroke-width: 1.3px;
+}
+.source-masks polygon {
+  vector-effect: non-scaling-stroke;
+}
+.source-masks polygon.related-cell {
+  fill: #0c98762b;
+  stroke: #08775f;
+  stroke-width: 1px;
+}
+.trail .historical {
+  color: #8b5214;
+}
+
+/* Historical comparisons stay inside the original document drawer. */
+.versions {
+  margin-top: 18px;
+  padding: 11px 13px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.versions summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-weight: 600;
+}
+.revision-choose,
+.revision-step,
+.revision-step label,
+.version-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.revision-choose {
+  margin-block: 10px;
+  font-size: 13px;
+}
+.revision-choose select {
+  flex: 1;
+  max-width: 100%;
+}
+.revision-meta {
+  display: grid;
+  gap: 3px;
+}
+.revision-meta .muted,
+.versions p.muted {
+  font-size: 12px;
+  color: var(--soft);
+}
+.revision-step {
+  margin: 10px 0;
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 13px;
+}
+.revision-step input {
+  width: 72px;
+  padding: 6px;
+}
+.revision-step .previous {
+  margin-left: auto;
+}
+.revision-step .previous svg {
+  transform: rotate(180deg);
+}
+.revision-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.revision-excerpt {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  font-size: 13px;
+  border-radius: 8px;
+  background: white;
+}
+.revision-excerpt p {
+  max-height: 32dvh;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.revision-excerpt mark {
+  background: #ffebd9;
+  color: var(--ink);
+}
+.revision-excerpt + .revision-excerpt mark {
+  background: #d5f5e9;
+}
+.version-open {
+  align-self: start;
+  text-align: left;
+  justify-content: space-between;
+  gap: 3px;
+  color: var(--teal);
+}
+.version-open svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.version-open:last-child {
+  margin-top: auto;
+}
+@media (max-width: 480px) {
+  .revision-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .revision-step .button {
+    padding-inline: 4px;
+  }
+}
+
+/* Text narrows titles and tags. Each tag chip is an additional exact filter. */
+.list-toolbar .filter-text {
+  flex: 1 1 auto;
+  width: auto;
+}
+.list-toolbar #fileTag,
+.list-toolbar #types select {
+  max-width: 100%;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.list-toolbar #fileTag {
+  max-width: min(32%, 220px);
+}
+#types {
+  min-width: 110px;
+}
+#fileFilters,
+#appliedTags,
+.filter-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#fileFilters,
+#appliedTags {
+  flex-wrap: wrap;
+}
+#fileFilters {
+  font-size: 13px;
+  margin: -8px 0 10px;
+}
+#appliedTags:empty {
+  display: none;
+}
+.filter-chip {
+  flex-direction: row-reverse;
+  max-width: 100%;
+  padding: 5px 9px;
+  color: var(--teal);
+  background: var(--mint);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.filter-chip svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+#fileMatches {
+  color: var(--soft);
+  margin-left: auto;
+}
+#clearFilters {
+  color: var(--teal);
+  font-size: 13px;
+}
+@media (max-width: 650px) {
+  .list-toolbar {
+    flex-wrap: wrap;
+  }
+  .list-toolbar .filter-text {
+    flex: 1 0 100%;
+  }
+  .list-toolbar #fileTag,
+  .list-toolbar #types {
+    flex: 1 1 0;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Quiet shortcuts share the same mode selector and form state. */
+#modeShortcuts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-top: 14px;
+}
+.active #modeShortcuts {
+  display: none;
+}
+#modeShortcuts button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--soft);
+  font-size: 13px;
+}
+#modeShortcuts svg {
+  width: 16px;
+  height: 16px;
+}
+#modeShortcuts button:hover,
+#modeShortcuts button[aria-pressed='true'] {
+  color: var(--teal);
+  background: var(--mint);
+}
+#ticketControls,
+#quoteOptions {
+  margin: 5px 5px 13px;
+  color: var(--soft);
+  font-size: 13px;
+}
+#quoteOptions,
+#quoteOptions label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+#quoteOptions label {
+  max-width: 100%;
+}
+#quoteChannel {
+  max-width: 100%;
+}
+#quoteWords {
+  margin: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--teal);
+}
+#quoteWords:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+#quoteHint {
+  flex-basis: 100%;
+}
+#ticketOptions summary {
+  cursor: pointer;
+  padding: 6px 0;
+  color: var(--teal);
+}
+#ticketOverrides {
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+#ticketOptions[open] #ticketOverrides {
+  display: none;
+}
+#ticketFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  border: 0;
+  min-width: 0;
+  padding: 3px 0;
+  margin: 0;
+}
+#ticketFields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+#ticketFields input {
+  width: 100%;
+  color: var(--ink);
+}
+#ticketHint,
+#quoteHint,
+#lookupHint {
+  color: var(--soft);
+}
+#ticketControls .muted {
+  display: block;
+}
+.ticket-result {
+  overflow-wrap: anywhere;
+  gap: 6px;
+}
+.ticket-result > h2 {
+  font-size: 16px;
+}
+.ticket-answer {
+  margin-block: 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.ticket-guide {
+  color: var(--soft);
+}
+.ticket-result .version-open {
+  margin-block: 5px;
+}
+.timed-source {
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+}
+.timed-source:hover {
+  background: var(--wash);
+}
+.timed-quote {
+  white-space: pre-wrap;
+  color: var(--teal);
+  font-weight: 600;
+  margin-top: 6px;
+}
+@container (max-width:520px) {
+  #ticketFields {
+    grid-template-columns: 1fr 1fr;
+  }
+  #ticketFields label:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width:340px) {
+  #ticketFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toolbar:has(#modeControl:not([hidden])) .switch {
+    width: 100%;
+    margin-bottom: 4px;
+  }
+  .select select {
+    max-width: 130px;
+  }
+}
+@media (max-width: 480px) {
+  #modeShortcuts {
+    gap: 3px;
+  }
+  #modeShortcuts button {
+    padding: 6px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  #modeShortcuts svg {
+    display: none;
+  }
+}

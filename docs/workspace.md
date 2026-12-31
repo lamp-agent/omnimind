@@ -1,0 +1,59 @@
+# 工作台 · Workspace
+
+[English](#workspace) · [本机启动](local.md) · [共享知识库](shared-library.md) · [接口](server.md)
+
+在本机运行 `omnimind serve` 后，打开[工作台](http://127.0.0.1:8765/)。使用其他端口时按启动窗口显示的地址打开。选择左侧的知识库，再在检索框下选择快捷方式，或用检索策略菜单切换模式。
+
+## 怎样查证一条工单
+
+1. 给手册添加型号和固件标签，例如 `Model-X` 和 `v2`。在同一条目里用独立行记录 `故障码: E17` 和 `处理办法: 打开帮助页`。
+2. 选择「工单核对」，输入“Model-X v2 出现 E17，该怎么处理？”。也可以在标签框填 `Model-X, v2`，在下方指定编号、字段名和预期值。字段名应与原件一致，默认查「处理办法」。
+3. 结果会标明匹配的编号、适用标签和来源。出现冲突时分别打开引文核对。型号不清、缺少对应字段或结果不完整时，先根据提示补充条件。
+4. 需要自行选择来源时，改用「查编号」。输入完整编号，按标签筛选后，勾选 1 至 6 个片段核对字段。结论仅覆盖所选片段。[编号和字段对应规则](evidence-review.md) · [示例工单](tickets.md)
+
+工单引文里的「修订入库时间」表示该版本加入知识库的时间，生效日期请查原件。遇到 PDF 表格，橙框标出当前引文，绿框同时标出关联的表头或单元格，便于核对编号与字段值是否同行。如果原文明确列出了对应的型号或固件，打开引文也能看到这些位置。
+
+「查编号」「工单核对」和「逐字定位」使用已有索引。单独选择「查看原始音画或页面」并提交问题时，会把问题和所选样本发送给配置的[媒体复核模型](perception.md)。
+
+## 在原件上找位置
+
+- **PDF 和图片**　打开带引文的片段，可用上方箭头切换高亮。工作台会在预览中标出当前引文。点击「放大」看清表格或小字。OCR 位置按整行标记。遇到位置不明确的引文，直接对照上方原文和原件。[位置标记说明](regions.md)
+- **音视频和字幕**　选择「逐字定位」，输入记得的 2 至 160 字原话。可以只搜转写，或只搜字幕。点击音视频结果从命中起点播放。独立字幕文件可直接查看原文。结果会注明词、整句或字幕条目的时间范围。跨片段记录只显示当前片段覆盖的部分。[时间精度与覆盖范围](moment-quotes.md)
+
+默认查找保留标点。搜索小写英文短语时，可以勾选「允许词间逗号停顿」。例如输入 `check the inlet` 也能找到 `check, the inlet`。结果会保留原话并标注逗号停顿。此选项只查单行，语音中的额外匹配需要逐词时间。查多行字幕时请关闭此选项。
+
+## 按版本核实
+
+进入「文件管理」，可以同时筛选类型、多个标签和关键词。文件必须包含全部选中的标签。精确标签区分大小写，关键词可匹配标题、来源和标签中的一部分。
+
+打开保留了多个版本的文件，展开「对照修订记录」。选择另一份修订，查看文件、标签和片段数变化。输入序号或用箭头切换片段。高亮从第一处到最后一处文字差异，内部可能包含相同文字。重新分段会改变同一序号的内容，核对时可打开各自的原件。手册修订号和产品固件版本分别显示。
+
+## Workspace
+
+Start `omnimind serve` and open the [local workspace](http://127.0.0.1:8765/), or use the address printed at startup. Choose a collection, then select a shortcut below the search box or use the search method menu.
+
+### Check a ticket
+
+Tag both manuals with `Model-X` and `v2`. Keep `Code: E17` and `Remedy: Open Help` on separate lines in the same entry.
+
+- Choose **Check ticket** and ask “How do I fix E17 on Model-X v2?” Open the extra options and enter `Remedy` as the field. The default field is `处理办法`. An expected value is optional.
+- If entries disagree, open the citations to compare them. If the model, firmware or field is unclear, supply the missing information. If there are too many matches, narrow the search by tag or collection.
+- To pick your own sources, choose **Code lookup**. Enter the complete identifier and any required tags. Select one to six passages, then check a field. The result covers just that selection. [Code and field rules](evidence-review.md)
+
+**Revision added** shows when that revision entered the library. Check the original for its effective date. In PDF tables, follow the highlights from the header to the code and value in the same row. The viewer also marks the exact model and firmware passages when available.
+
+These searches use indexed text. Selecting **Review original media or pages** and submitting a question sends it and the selected samples to the [configured media reviewer](perception.md).
+
+### Trace a citation
+
+For a PDF or image, open a cited passage. The arrows beside the quote move between highlights. The preview follows the selected highlight. For a table with verified positions, an orange outline follows the active cell and green outlines show related cells. Use **Zoom** to inspect small print. OCR highlights an entire line. If a location is ambiguous or missing, compare the quoted text with the source. [Preview locations](regions.md)
+
+For timed text, select **Find quote** and enter a phrase of 2–160 characters. Choose transcripts, subtitles or both. Open a result to play from the matched time or read a standalone subtitle. Timings may cover a word span, a full utterance or a subtitle cue. A clipped match covers only the selected segment. [Timing details](moment-quotes.md)
+
+The default search preserves punctuation. For lowercase English phrases, select **Allow commas between words** to find `check, the inlet` when searching for `check the inlet`. Results keep the original words and flag the comma. This option stays on one line and needs word timings for extra speech matches. Leave it off for multiline subtitles.
+
+### Compare revisions
+
+In **Files**, combine type, exact tags and free text. Tags must all match and are case-sensitive. Free text searches across titles, source names and tags.
+
+Open a document with previous versions and expand **Compare revisions**. Select a revision and step through segments by position. The panel shows changes to metadata and text. Highlighting spans the first through last difference, which can include unchanged text. Segments may shift after edits. Check the original files when their boundaries differ. A document revision is separate from a firmware tag.

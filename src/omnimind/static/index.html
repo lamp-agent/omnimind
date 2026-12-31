@@ -8,6 +8,9 @@
     <title data-en="OmniMind · Multimodal knowledge base">OmniMind · 全模态知识库</title>
     <link rel="icon" href="/static/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/workspace.css" />
+    <script defer src="/static/source-tools.js"></script>
+    <script defer src="/static/scoped-search.js"></script>
     <script defer src="/static/app.js"></script>
   </head>
   <body>
@@ -237,6 +240,32 @@
               maxlength="4096"
               placeholder="输入关键词，或拖入一张图片、一段音频或视频…"
             ></textarea>
+            <div id="quoteOptions" hidden>
+              <label>
+                <span data-en="Search in">查找范围</span>
+                <select id="quoteChannel" disabled>
+                  <option value="any" data-en="Transcripts and subtitles">转写和字幕</option>
+                  <option value="speech" data-en="Transcripts only">仅语音转写</option>
+                  <option value="subtitle" data-en="Subtitles only">仅字幕</option>
+                </select>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  id="quoteWords"
+                  disabled
+                  autocomplete="off"
+                  aria-describedby="quoteHint"
+                />
+                <span data-en="Allow commas between words">允许词间逗号停顿</span>
+              </label>
+              <span
+                id="quoteHint"
+                class="muted"
+                data-en="The comma option applies to lowercase English words, e.g. “check, the inlet”. Play the recording to verify the words."
+                >逗号选项适用于小写英文单词，如“check, the inlet”。实际说法请回听原件。</span
+              >
+            </div>
             <label id="lookupControl" hidden>
               <span data-en="Tags (optional)">标签（可选）</span>
               <input id="lookupTags" disabled autocomplete="off" aria-describedby="lookupHint" />
@@ -247,6 +276,35 @@
                 >多个标签用逗号分隔，文件须同时精确匹配所有标签。</span
               >
             </label>
+            <div id="ticketControls" hidden>
+              <p
+                id="ticketHint"
+                class="muted"
+                data-en="Include the model, firmware and code. The default field is 处理办法. For another field, enter its exact name below."
+              >
+                请写明型号、固件和编号。默认核对“处理办法”，也可在下面指定原文字段。
+              </p>
+              <details id="ticketOptions">
+                <summary>
+                  <span data-en="Specify a code, field or expected value">指定编号、字段或预期值</span>
+                  <span id="ticketOverrides"></span>
+                </summary>
+                <fieldset id="ticketFields" disabled>
+                  <label>
+                    <span data-en="Code">编号</span>
+                    <input id="ticketCode" autocomplete="off" maxlength="64" placeholder="E17" />
+                  </label>
+                  <label>
+                    <span data-en="Field">字段名</span>
+                    <input id="ticketField" autocomplete="off" maxlength="64" placeholder="处理办法" />
+                  </label>
+                  <label>
+                    <span data-en="Expected value">预期值</span>
+                    <input id="ticketExpected" autocomplete="off" maxlength="160" />
+                  </label>
+                </fieldset>
+              </details>
+            </div>
             <fieldset id="events" hidden disabled>
               <legend data-en="Find two segments in order in the same audio or video file.">
                 在同一音频或视频中，按先后顺序查找两个片段。
@@ -309,6 +367,8 @@
                   <option value="hybrid" data-en="Hybrid">混合检索</option>
                   <option id="lexical" value="lexical" data-en="Keyword">关键词检索</option>
                   <option id="lookup" value="lookup" data-en="Code lookup">查编号</option>
+                  <option id="ticket" value="ticket" data-en="Check ticket">工单核对</option>
+                  <option id="quotes" value="quotes" data-en="Find quote">逐字定位</option>
                   <option value="dense" data-en="Vector">向量检索</option>
                   <option id="pages" value="pages" data-en="PDF pages">PDF 页面</option>
                   <option id="attachments" value="attachments" data-en="Docs &amp; media">
@@ -377,6 +437,23 @@
               >
             </p>
           </form>
+          <div
+            id="modeShortcuts"
+            role="group"
+            aria-label="快捷检索"
+            data-en-label="Quick searches"
+            hidden
+          >
+            <button type="button" data-mode="lookup" data-icon="card">
+              <span data-en="Code lookup">查编号</span>
+            </button>
+            <button type="button" data-mode="quotes" data-icon="time">
+              <span data-en="Find quote">逐字定位</span>
+            </button>
+            <button type="button" data-mode="ticket" data-icon="check">
+              <span data-en="Check ticket">工单核对</span>
+            </button>
+          </div>
           <div id="output" aria-live="polite"></div>
         </div>
         <section id="chatView" aria-labelledby="chatTitle" hidden>
@@ -474,7 +551,15 @@
                 data-en-label="Filter files"
               />
             </div>
+            <select id="fileTag" hidden aria-label="按标签筛选" data-en-label="Filter by tag"></select>
             <div id="types"></div>
+          </div>
+          <div id="fileFilters" hidden>
+            <div id="appliedTags"></div>
+            <span id="fileMatches" role="status"></span>
+            <button id="clearFilters" type="button" class="button quiet">
+              <span data-en="Clear filters">清除筛选</span>
+            </button>
           </div>
           <div id="documents"></div>
         </section>
