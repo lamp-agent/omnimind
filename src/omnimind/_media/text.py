@@ -11,6 +11,7 @@ from ..types import Segment
 from .common import Limits, MediaError
 
 _BOUNDARY = re.compile(r"\n\n+|\n|[。！？；…]|[.!?;]\s+|\s")
+_VTT_TIMESTAMP = re.compile(r"<(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}>")
 _CUE = re.compile(
     r"^(?P<start>(?:\d+:)?\d{2}:\d{2}[.,]\d{3})\s+-->\s+"
     r"(?P<end>(?:\d+:)?\d{2}:\d{2}[.,]\d{3})(?:[ \t].*)?$",
@@ -52,7 +53,10 @@ class VisibleHTML(HTMLParser):
             self.parts.append(data)
 
 
-def _plain_html(raw: str) -> str:
+def _plain_html(raw: str, *, webvtt: bool = False) -> str:
+    if webvtt:
+        # Remove cue timing markup before decoding entities so escaped text stays literal.
+        raw = _VTT_TIMESTAMP.sub("", raw)
     parser = VisibleHTML()
     parser.feed(raw)
     parser.close()
@@ -137,7 +141,7 @@ def read_text(path: Path, limits: Limits) -> Iterator[Segment]:
             begin, end = (_seconds(match[key]) for key in ("start", "end"))
             if not 0 <= begin < end <= limits.seconds:
                 raise MediaError("Invalid subtitle timing")
-            body = _plain_html(block[match.end() :])
+            body = _plain_html(block[match.end() :], webvtt=suffix == ".vtt")
             for part in chunks(body, meta={"kind": "subtitle"}):
                 part.start, part.end = begin, end
                 yield part

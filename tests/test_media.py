@@ -55,6 +55,17 @@ def test_gb18030_html_and_subtitles(tmp_path):
         assert (cue.text, cue.start, cue.end) == ("日出", 2.3, 6.04)
 
 
+def test_webvtt_timestamps_preserve_words_and_cue_times(tmp_path):
+    path = tmp_path / "captions.vtt"
+    path.write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n"
+        "<c>snow</c><00:00:01.250><c>fall</c> 日<00:02.100>出 &lt;00:02.500&gt;\n",
+        encoding="utf8",
+    )
+    (cue,) = extract(path)
+    assert (cue.text, cue.start, cue.end) == ("snowfall 日出 <00:02.500>", 1.0, 3.5)
+
+
 def test_image_orientation_and_transparency(tmp_path):
     path = tmp_path / "alpha.png"
     img = Image.new("RGBA", (2000, 1000), (255, 0, 0, 0))
@@ -279,14 +290,23 @@ def test_budget_enforcement(tmp_path):
         list(extract(path, limits=Limits(segments=2)))
 
 
-def test_embedded_cue_survives_visual_cut(tmp_path):
+@pytest.mark.parametrize(
+    ("fmt", "payload"),
+    [
+        ("srt", b"1\n00:00:01,000 --> 00:00:02,200\nA <i>crossing</i> cue\n\n"),
+        (
+            "webvtt",
+            b"WEBVTT\n\n00:00:01.000 --> 00:00:02.200\nA <i>cross<00:00:01.250>ing</i> cue\n\n",
+        ),
+    ],
+)
+def test_embedded_cue_survives_visual_cut(tmp_path, fmt, payload):
     original = tmp_path / "original.mkv"
     path = tmp_path / "annotated.mkv"
     _movie(original, sound=False)
-    payload = b"1\n00:00:01,000 --> 00:00:02,200\nA <i>crossing</i> cue\n\n"
     with (
         av.open(str(path), mode="w") as out,
-        av.open(BytesIO(payload), mode="r", format="srt") as cues,
+        av.open(BytesIO(payload), mode="r", format=fmt) as cues,
         av.open(str(original)) as source,
     ):
         video = out.add_stream_from_template(source.streams.video[0])
