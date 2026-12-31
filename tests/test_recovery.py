@@ -434,3 +434,27 @@ def test_linked_objects_never_followed(kb):
     with pytest.raises(ValueError):
         restore(snap, output)
     assert not output.exists()
+
+
+@pytest.mark.parametrize("mode", ["backup", "restore"])
+def test_late_empty_directory_keeps_its_identity(kb, monkeypatch, mode):
+    snap, output = _roots(kb)
+    _ingest(kb)
+    if mode == "restore":
+        backup(kb.root, snap)
+    operation, source = (restore, snap) if mode == "restore" else (backup, kb.root)
+    publish = recovery._publish
+    newcomer = []
+
+    def race(stage, target):
+        # The destination appears after the last existence check.
+        target.mkdir()
+        newcomer.append(target.stat())
+        publish(stage, target)
+
+    monkeypatch.setattr(recovery, "_publish", race)
+    with pytest.raises(FileExistsError):
+        operation(source, output)
+    assert os.path.samestat(newcomer[0], output.stat())
+    assert list(output.iterdir()) == []
+    assert not list(output.parent.glob(".recovery-*"))

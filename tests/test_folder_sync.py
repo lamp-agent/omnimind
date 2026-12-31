@@ -336,6 +336,89 @@ def test_atomic_retirement_rechecks_missing_paths(kb, folder, monkeypatch):
     assert epoch(kb) == 3
 
 
+def test_early_missing_file_reappears_during_later_checks(kb, folder, monkeypatch):
+    for name in ("a.txt", "b.txt", "present.txt"):
+        put(folder, name)
+    run(kb, folder)
+    for name in ("a.txt", "b.txt"):
+        (folder / name).unlink()
+    check = files.Snapshot.check_missing
+    read = files.Snapshot.read
+    checked, reads = [], []
+
+    def reappears(tree, key):
+        check(tree, key)
+        if checked:
+            put(folder, checked[0])
+        checked.append(key)
+
+    def count_reads(tree, key, output=None):
+        reads.append(key)
+        return read(tree, key, output)
+
+    monkeypatch.setattr(files.Snapshot, "check_missing", reappears)
+    monkeypatch.setattr(files.Snapshot, "read", count_reads)
+    report = run(kb, folder, retire_missing=True)
+    assert len(checked) == 2 and reads == ["present.txt"]
+    assert not report["ok"] and report["counts"]["retired"] == 0
+    assert report["counts"]["missing"] == 2 and epoch(kb) == 3
+    assert any(item.get("reason") == "retirement_cancelled" for item in report["items"])
+    assert len(kb.documents(READER)) == 3
+
+
+@pytest.mark.parametrize("change", ["republish", "delete"])
+def test_unchanged_head_superseded_cancels_other_retirements(
+    kb, folder, tmp_path, monkeypatch, change
+):
+    put(folder, "present.txt")
+    gone = put(folder, "gone.txt")
+    run(kb, folder)
+    docs = {row["title"]: row for row in kb.documents(READER)}
+    head = docs["present.txt"]
+    gone.unlink()
+    manual = put(tmp_path, "manual.txt", "revised elsewhere")
+    read = files.Snapshot.read
+
+    def change_head(tree, key, output=None):
+        value = read(tree, key, output)
+        assert key == "present.txt" and output is None
+        with closing(KnowledgeBase(kb.root)) as other:
+            if change == "republish":
+                other.ingest(OWNER, manual, "manuals", source=head["source"])
+            else:
+                other.delete(OWNER, head["id"])
+        return value
+
+    monkeypatch.setattr(files.Snapshot, "read", change_head)
+    report = run(kb, folder, retire_missing=True)
+    assert not report["ok"] and report["counts"]["retired"] == 0
+    assert report["counts"]["unchanged"] == 0 and report["counts"]["missing"] == 1
+    assert report["items"][0] == {
+        "path": "present.txt",
+        "action": "errors",
+        "reason": "source_conflict",
+    }
+    current = kb.documents(READER)
+    assert docs["gone.txt"] in current and epoch(kb) == 3
+    assert len(current) == (2 if change == "republish" else 1)
+    assert head not in current
+
+
+def test_present_check_handles_large_batches_and_non_ascii_sources(kb, folder):
+    put(folder, "指引.txt")
+    run(kb, folder)
+    [doc] = kb.documents(READER)
+    view = folder_sync.CatalogView.for_folder(kb, OWNER, "manuals", folder)
+    identity = files.scan(folder).identity
+    # Thousands of hypothetical changes only need one real file and one SQLite statement.
+    stale = {f"notes/{i}.txt": doc["id"] for i in range(1200)}
+    with kb.connection(write=True) as db:
+        view._check_present(db, {"指引.txt": doc["id"]}, identity)
+        with pytest.raises(folder_sync.Conflict) as failure:
+            view._check_present(db, {**stale, "指引.txt": doc["id"]}, identity)
+        assert failure.value.keys == set(stale)
+
+
 def test_hard_links_do_not_hide_managed_documents(kb, folder, tmp_path):
     current = put(folder)
     run(kb, folder)

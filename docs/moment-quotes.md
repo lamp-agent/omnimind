@@ -101,6 +101,23 @@ The `words` report separately counts correct first results that needed the comma
 
 All three methods found the video first on every positive. No subtitle probe required the extra comma rule. The difference here comes from using explicit cue timing and requiring the entire line to match. These generated clips test subtitle handling, including cuts. They do not measure recognition of real speech.
 
+### English speech results
+
+The same 73 recordings were indexed twice on CPU, once with [Whisper Tiny](../benchmarks/results/moment/quotes-speech-tiny.json) and once with [Whisper Small](../benchmarks/results/moment/quotes-speech-small.json). Both sets use the same 73 positive probes and 73 near misses.
+
+| Model | Method | Source first | Source in first five | Empty on negatives | Word timing on correct first hits | Median first correct span |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny | Lexical | 66 | 70 | 1 | — | 4.4825 s |
+| Tiny | Literal | 31 | 31 | 73 | 30/31 | 1.18 s |
+| Tiny | Words | 34 | 34 | 73 | 33/34 | 1.18 s |
+| Small | Lexical | 67 | 70 | 1 | — | 4.37 s |
+| Small | Literal | 34 | 34 | 73 | 34/34 | 1.16 s |
+| Small | Words | 37 | 37 | 73 | 37/37 | 1.20 s |
+
+For both models, three first-place hits used the comma rule. No extra recording appeared among the quote hits in this panel. A strict lookup can miss genuine speech. Use keyword search to find candidate recordings when wording or transcription is uncertain. Listen to the source before citing it.
+
+Use the [Tiny revision](enrich.md) or [Small revision](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120). The Small `model.bin` has SHA-256 `3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671`. Import older audio or video sources again with ASR enabled to add the new time alignment. Previously published evidence keeps its revision.
+
 ## 音视频原话定位
 
 只记得培训视频里说过“检查进水口”，可以用 `omnimind quotes "检查进水口" -c training` 查字幕和带时间的转写。设为 `--channel speech` 只查语音转写，需在入库时启用语音识别。用 `--channel subtitle` 只查字幕。若只记得事件顺序，例如先打开阀门，再亮绿灯，可以用 [moments](moment.md) 找候选片段。
@@ -114,3 +131,5 @@ All three methods found the video first on every positive. No subtitle probe req
 `insufficient` 只说明没有找到相符的定时文本。转写错误、漏字、标点不同或跨句都可能使原话无法匹配。若 `truncated` 为真，可以缩小范围或用 `--evidence-id` 指定片段。若需要同时核对声音和画面，给 `review` 同时指定 `--require-channel audio` 和 `--require-channel frame`。每个所选片段都要能提供两类样本，返回的引用也要覆盖两者。模型看到的是抽样内容，判断声画是否同步仍需在原件上复看。
 
 在 4 个含内嵌字幕和镜头切换的合成视频上，三种方式均找对了 12 道正例的来源。两种原话定位都复原了全部 12 个字幕区间，对 12 个近似的无匹配短语都返回空结果。这组题没有用到逗号放宽规则。另一个实验使用 73 段有人工参考文本的英文语音，每条原句配一个替换末词的反例。语音参考仅能评估来源，没有独立的逐词时间标注。
+
+在上述英文录音上，Small 的关键词检索有 67 次首位命中，但 73 个反例只有 1 次返回空结果。逐字查找时首位命中 34 次，允许词间逗号后为 37 次，两者均对 73 个反例留空。建议先用关键词找候选，再用逐字查找和原件回放确认引用。旧音视频可在启用语音识别后重新入库，以获得新的时间对齐信息。

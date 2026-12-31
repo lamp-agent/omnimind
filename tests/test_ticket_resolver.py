@@ -226,3 +226,17 @@ def test_department_tag_alone_cannot_override_typed_model(library):
     publish("tagged", _MANUAL, ["Model:Perch", "v6.3.4", "service"])
     assert not ask("service v6.3.4 QZ-54 怎么处理？")["answer"]
     assert ask(required_tags=["Model:Perch", "v6.3.4", "service"])["answer"] == "更换滤芯"
+
+
+def test_named_firmware_and_model_cannot_be_overridden_by_prior_selection(library):
+    publish, ask = library
+    publish("guide", _MANUAL, ["Model:Perch", "v3"])
+    filters = ["Model:Perch", "v3"]
+    for wording in ("固件3", "版本 3", "Firmware: 3", "FW=3", "Version 3"):
+        assert ask(f"Perch {wording} QZ-54 怎么处理？")["answer"] == "更换滤芯"
+    for wording in ("固件4", "版本 4", "Firmware: 4", "FW=4", "Version 4"):
+        result = ask(f"Perch {wording} QZ-54 怎么处理？", required_tags=filters)
+        assert result["status"] == "insufficient" and not result["answer"]
+    for wording in ("型号: Kestrel", "Model: Unknown", "机型：Other"):
+        result = ask(f"{wording} v3 报 QZ-54 怎么处理？", required_tags=filters)
+        assert result["status"] == "insufficient" and not result["answer"]

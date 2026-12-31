@@ -21,7 +21,7 @@ A snapshot contains the actual source material, including sensitive information 
 
 ## Rehearse recovery
 
-Restore to a **new** directory. Both commands refuse an existing destination, even an empty directory. Use local files with no symbolic links, junctions or hard links. The commands first build a private staging copy. Verification includes the catalog digest on restore, original file digests, SQLite integrity and foreign keys, and [full evidence checks](deployment.md#verify-a-restored-library) for each tenant. A complete directory appears under the requested name only after the checks pass.
+Restore to a **new** directory. Both commands refuse an existing destination, even an empty directory. Publishing uses an exclusive directory rename on [Windows](https://docs.python.org/3/library/os.html#os.rename), [Linux](https://man7.org/linux/man-pages/man2/rename.2.html) or [macOS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/stdio.h). Use a local filesystem and runtime that support the operation. Use local files with no symbolic links, junctions or hard links. The commands first build a private staging copy. Verification includes the catalog digest on restore, original file digests, SQLite integrity and foreign keys, and [full evidence checks](deployment.md#verify-a-restored-library) for each tenant. A complete directory appears under the requested name only after the checks pass.
 
 ~~~sh
 omnimind restore /srv/omnimind/snapshot-01 /srv/omnimind/recovered-01
@@ -39,7 +39,7 @@ Before switching traffic, select the original encoder, check representative answ
 
 在能访问数据卷的本机运维终端执行。备份包含**所有租户**的原件、历史版本、向量、预览、媒体关联和同步归属。请仅让有权管理所有租户的人访问备份。服务端继续使用原授权配置，另开独立的本机终端执行以下操作。设置了 `OMNIMIND_ACCESS_FILE`、`OMNIMIND_TOKEN` 或 `OMNIMIND_MCP_TOKEN` 的终端不能运行这两个命令。
 
-以下示例假设 `D:\OmniMind` 已存在，`live` 为现有资料库。请替换为实际路径。备份与恢复的目标目录都必须尚未创建，放在同步范围和原库以外。目录和文件请使用本机普通路径，避开链接和目录联接。
+以下示例假设 `D:\OmniMind` 已存在，`live` 为现有资料库。请替换为实际路径。备份与恢复的目标目录都必须尚未创建，放在同步范围和原库以外。目录和文件请使用本机普通路径，避开链接和目录联接。发布前后都不会替换已有目录。请使用支持原子无覆盖重命名的本地文件系统及运行环境。
 
 ~~~powershell
 $env:OMNIMIND_HOME = 'D:\OmniMind\live'

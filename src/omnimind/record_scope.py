@@ -87,8 +87,14 @@ class RecordScope:
         requested_versions, requested_labels, requested_models = self._tags(required_tags or ())
         self._targets = requested_versions or self._versions
         self._wanted = requested_models or requested_labels or self._models or self._labels
+        # A category such as "support" alone does not name a product. A ticket
+        # can also select an untyped product label alongside its firmware.
+        self._product_filter = (
+            requested_models or self._models or (requested_labels if requested_versions else set())
+        )
         self._declared = set()
         self._observed_models = set()
+        self._observed_versions = set()
         self._citations = {}
 
     @staticmethod
@@ -166,7 +172,17 @@ class RecordScope:
     def accepts(self, *, model: str | None = None, version: str | None = None) -> bool:
         return self.select(model=model, version=version) == "match"
 
-    def declaration(self, line: Span, code: str) -> Declaration | None:
+    def unbound_is_clear(self) -> bool:
+        """An unbound value cannot distinguish multiple explicitly named variants."""
+        for observed, target in (
+            (self._observed_models, self._product_filter),
+            (self._observed_versions, self._targets),
+        ):
+            if len(observed) > 1 or (target and not observed <= target):
+                return False
+        return True
+
+    def declaration(self, line: Span, code: str | None) -> Declaration | None:
         text = line.text.strip()
         text = re.sub(r"^(?:#{1,6}|[-*+])\s+", "", text)
         if text[:2] in ("**", "__") and text.endswith(text[:2]):
@@ -178,13 +194,20 @@ class RecordScope:
         if not kind:
             return None
         value = pair[2].strip(" \t")
-        if kind == "model" and value.casefold() == code.casefold():
-            # A model can be the identifier being checked, e.g. "Model: C-42".
+        if (
+            kind == "model"
+            and code is not None
+            and value.casefold() == code.casefold()
+            and (not self._product_filter or value.casefold() in self._product_filter)
+        ):
+            # A model may itself be the requested identifier, but never stand
+            # in for a fault code belonging to a different selected product.
             return None
         if kind == "model":
             self.observe_model(value)
         else:
             self._declared.add(kind)
+            self._observed_versions.add(_version(value) or value.casefold())
         return Declaration(kind, line, value)
 
     def bind(self, anchor: Span, declarations: list[Declaration]) -> _Decision:

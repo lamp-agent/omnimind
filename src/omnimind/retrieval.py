@@ -102,7 +102,7 @@ class Retriever:
         return self._cache.memory_bytes
 
     def close(self):
-        self._cache.clear()
+        self._cache.close()
 
     def _dense(self, db, where, params, queries, k, *, signed=False):
         measure = getattr(self.kb.encoder, "similarities", None)
@@ -118,8 +118,14 @@ class Retriever:
                 if not keys:
                     return {}
                 marks = ",".join("?" for _ in keys)
+                # The candidate set is small and seq is the integer primary key.
+                # Force SQLite to visit those rows first. A free join order can
+                # scan every chunk in the grant before testing IN membership.
+                # Reapply the complete original predicate in this same snapshot.
                 rows = db.execute(
-                    f"""SELECT c.seq,v.vec FROM {JOIN} JOIN vectors v ON v.seq=c.seq
+                    f"""SELECT c.seq,v.vec FROM chunks c
+                        CROSS JOIN documents d ON d.id=c.doc
+                        CROSS JOIN vectors v ON v.seq=c.seq
                         WHERE {where} AND c.seq IN ({marks}) ORDER BY c.seq""",
                     [*params, *keys],
                 ).fetchall()

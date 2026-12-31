@@ -228,8 +228,18 @@ function createSourceTools({
     let failed = false;
     function center() {
       if (task.signal.aborted || viewport.hidden) return;
-      const x = target ? target.x : 0.5;
-      const y = target ? target.y : 0;
+      let x = target ? target.x : 0.5;
+      let y = target ? target.y : 0;
+      if (target && cells.length) {
+        // Keep the other cited cells visible when they fit at this zoom.
+        const points = cells.flat();
+        const xs = points.map(([a]) => a);
+        const ys = points.map(([, b]) => b);
+        if ((Math.max(...xs) - Math.min(...xs)) * sheet.clientWidth <= viewport.clientWidth - 16)
+          x = (Math.max(...xs) + Math.min(...xs)) / 2;
+        if ((Math.max(...ys) - Math.min(...ys)) * sheet.clientHeight <= viewport.clientHeight - 16)
+          y = (Math.max(...ys) + Math.min(...ys)) / 2;
+      }
       viewport.scrollLeft = x * sheet.clientWidth - viewport.clientWidth / 2;
       viewport.scrollTop = y * sheet.clientHeight - viewport.clientHeight / 2;
     }

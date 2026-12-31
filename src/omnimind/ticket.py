@@ -27,6 +27,15 @@ if TYPE_CHECKING:
 
 _WORD = re.compile(CODE_PATTERN)
 _VERSION = re.compile(r"v\d+(?:[._-]\d+)*(?:-[a-z]+\d*)?", re.ASCII | re.I)
+_NAMED_FIRMWARE = re.compile(
+    r"(?:固件(?:版本)?|版本|(?<![a-z])(?:firmware(?:[ \t]+version)?|version|fw))"
+    r"[ \t:：=]*([0-9]+(?:[._-][0-9]+)*(?:-[a-z]+[0-9]*)?)(?![a-z0-9._-])",
+    re.ASCII | re.I,
+)
+_NAMED_MODEL = re.compile(
+    r"(?:型号|机型|(?<![a-z])model)[ \t:：=]+([a-z0-9]+(?:[._/-][a-z0-9]+)*)",
+    re.ASCII | re.I,
+)
 _ACTION = re.compile(
     r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|操作|应当做|"
     r"\b(?:fix|remedy|resolve|resolution|troubleshoot|what (?:should|can|do) (?:i|we))\b",
@@ -87,7 +96,10 @@ def _matching_tags(db, who, collection, words):
 
 
 def _parse(db, who, request):
-    raw = _WORD.findall(request.question)
+    # Make a labeled bare number participate in exactly the same checks as v3.
+    # An explicit caller filter cannot erase a conflicting version in the question.
+    question = _NAMED_FIRMWARE.sub(lambda item: " v" + item[1], request.question)
+    raw = _WORD.findall(question)
     words = {word.lower(): word for word in raw}
     known = _matching_tags(db, who, request.collection, words)
     required = request.required_tags or []
@@ -121,6 +133,9 @@ def _parse(db, who, request):
             codes[word] = original
     versions = [t for t in tags if RecordScope.tag_kind(t)[0] == "version" or _VERSION.fullmatch(t)]
     typed = [t for t in tags if RecordScope.tag_kind(t)[0] == "model"]
+    declared = {value.lower() for value in _NAMED_MODEL.findall(request.question)}
+    if declared and not declared.issubset({_tag_word(t) for t in tags if t not in versions}):
+        ambiguous = True
     models = [t for t in tags if t not in versions]
     # Extra explicit tags may narrow by department. Never treat another product
     # in the question as such a filter if the selection already names a model.

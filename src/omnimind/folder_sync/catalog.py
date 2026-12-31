@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..types import Principal
-from .files import Changed
+from .files import Changed, scan
 
 if TYPE_CHECKING:
     from ..core import KnowledgeBase
@@ -28,6 +28,10 @@ _SCHEMA = """CREATE TABLE IF NOT EXISTS folder_revisions (
 
 class Conflict(Exception):
     """Another publisher owns this source or changed it since our scan."""
+
+    def __init__(self, keys=()):
+        super().__init__("Source publication changed")
+        self.keys = keys
 
 
 @dataclass(frozen=True)
@@ -86,9 +90,37 @@ class CatalogView:
         db.execute(_SCHEMA)
         db.execute("INSERT INTO folder_revisions VALUES(?,?,?)", (doc, self.folder, identity))
 
-    def retire(self, tree, missing, check_grant):
+    def _check_present(self, db, present, identity):
+        # A concurrent upload or deletion may supersede even an unchanged source
+        # while we process another file. One JSON parameter avoids SQLite's
+        # variable limit and lets each probe use the document and owner keys.
+        stale = {
+            key
+            for (key,) in db.execute(
+                """SELECT item.key FROM json_each(?) AS item
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM documents d JOIN folder_revisions f ON f.doc=d.id
+                       WHERE d.id=item.value AND d.tenant=? AND d.collection=?
+                         AND d.source=(? || item.key) AND d.retired_at IS NULL
+                         AND f.folder=? AND f.identity=?
+                   )""",
+                (
+                    json.dumps(present, ensure_ascii=False),
+                    self.who.tenant,
+                    self.collection,
+                    self.prefix,
+                    self.folder,
+                    identity,
+                ),
+            )
+        }
+        if stale:
+            raise Conflict(stale)
+
+    def retire(self, tree, missing, check_grant, present):
         """All retirements use one transaction. They preserve evidence and original bytes."""
         with self.kb._writer, self.kb.connection(write=True) as db:
+            self._check_present(db, present, tree.identity)
             now = datetime.now(UTC).isoformat(timespec="microseconds")
             for key, row in missing.items():
                 tree.check_missing(key)
@@ -110,6 +142,9 @@ class CatalogView:
                 )
                 if changed.rowcount != 1:
                     raise Conflict
-            tree.check_directory(tree.root)
+            # An early missing path may have returned while we checked later
+            # paths. Recheck directory entries and metadata without opening files.
+            if scan(tree.root) != tree:
+                raise Changed
             check_grant()
             db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='epoch'")

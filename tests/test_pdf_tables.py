@@ -36,8 +36,7 @@ def kb(tmp_path, monkeypatch):
 
 
 def _publish(kb, case, filename="manual.pdf", tags=None, collection="manuals"):
-    if case["lang"] == "zh":
-        pdfmetrics.registerFont(cidfonts.UnicodeCIDFont("STSong-Light"))
+    case = benchmark.embedded_cjk(case)
     path = kb.root.parent / filename
     benchmark._draw(path, case)
     doc = kb.ingest(EDITOR, path, collection, tags=tags or TAGS)
@@ -84,21 +83,32 @@ def test_receipt_has_three_exact_slices_and_same_preview_quads(kb):
 
 @pytest.mark.parametrize("order", ["row", "column"])
 def test_chinese_native_table_with_compact_cjk_cells(kb, order):
-    hit = _publish(kb, benchmark._case("zh", order, (0, 1, 2)))
-    _require_cjk(kb, hit)
+    _publish(kb, benchmark._case("zh", order, (0, 1, 2)))
     answer = _ticket(kb, field=None)
     assert answer["answer"] == "复位" and answer["status"] == "consistent"
     assert answer["citations"][0]["table"]["header"]["quote"] == "处理办法"
     assert _ticket(kb, code="E170", field=None)["answer"] == "重启"
 
 
-def _require_cjk(kb, hit):
-    with Image.open(io.BytesIO(kb.preview(READER, hit["id"]))) as im:
-        if (
-            im.crop((0, 0, int(im.width * 0.7), int(im.height * 0.27))).convert("L").getextrema()[0]
-            == 255
-        ):
-            pytest.skip("The system PDF renderer has no CJK fallback font")
+def test_unembedded_font_never_confirms_a_blank_field(kb):
+    # PDFium can still extract Unicode codes when the host cannot render any CJK.
+    pdfmetrics.registerFont(cidfonts.UnicodeCIDFont("STSong-Light"))
+    path = kb.root.parent / "unembedded.pdf"
+    benchmark._draw(path, benchmark._case("zh", "row", (0, 1, 2)))
+    doc = kb.ingest(EDITOR, path, "manuals", tags=TAGS)
+    [hit] = kb.segments(EDITOR, doc["id"])
+    result = _ticket(kb, field=None)
+    with Image.open(io.BytesIO(kb.preview(READER, hit["id"]))) as image:
+        # Only the two CJK characters of the expected remedy, excluding the ASCII code.
+        box = (180, 74, 238, 106)
+        bounds = tuple(
+            int(x * image.size[i % 2] / benchmark.SIZE[i % 2]) for i, x in enumerate(box)
+        )
+        low, high = image.crop(bounds).convert("L").getextrema()
+    if low == high:
+        assert result["status"] == "insufficient" and not result["answer"]
+    elif result["answer"]:
+        assert result["answer"] == "复位" and result["status"] == "consistent"
 
 
 @pytest.mark.parametrize("control", benchmark._NEGATIVES)
@@ -291,8 +301,6 @@ def _scoped_page(kb, tags, headings, rows, *, lang="en", order="row"):
     if order == "column":
         cells.sort(key=lambda cell: cell[0])
     hit = _publish(kb, {**case, "cells": cells}, tags=tags)
-    if lang == "zh":
-        _require_cjk(kb, hit)
     return hit
 
 

@@ -179,10 +179,13 @@ def sync_folder(
     for path, reason in tree.errors:
         record(path, "errors", reason=reason)
 
+    present = {}
     for key in sorted(tree.files):
         relative, _ = tree.files[key]
         try:
             action, doc = _publish(catalog, tree, key, heads.get(key), labels, check_grant, dry_run)
+            if retire_missing and not dry_run:
+                present[key] = doc["id"]
             record(relative, action, doc=doc)
         except _GrantChanged:
             raise
@@ -210,10 +213,26 @@ def sync_folder(
                     for key in missing:
                         tree.check_missing(key)
                 else:
-                    catalog.retire(tree, missing, check_grant)
+                    catalog.retire(tree, missing, check_grant, present)
             except _GrantChanged:
                 raise
-            except (Changed, OSError, Conflict, sqlite3.Error):
+            except Conflict as exc:
+                if exc.keys:
+                    # Do not report the superseded IDs as current.
+                    stale = {tree.files[key][0] for key in exc.keys}
+                    for index, item in enumerate(items):
+                        if item["path"] in stale:
+                            counts[item["action"]] -= 1
+                            counts["errors"] += 1
+                            items[index] = {
+                                "path": item["path"],
+                                "action": "errors",
+                                "reason": "source_conflict",
+                            }
+                    report["ok"] = False
+                else:
+                    record(".", "errors", reason="retirement_cancelled")
+            except (Changed, OSError, sqlite3.Error):
                 record(".", "errors", reason="retirement_cancelled")
     for key in sorted(missing):
         action = "retired" if retire_missing and report["ok"] else "missing"

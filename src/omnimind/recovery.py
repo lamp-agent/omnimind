@@ -69,6 +69,38 @@ def _plain(path: Path, *, directory=False):
     return info
 
 
+def _publish(stage: Path, destination: Path) -> None:
+    """Move a finished directory into place only if its final name is still free."""
+    if os.name == "nt":
+        stage.rename(destination)
+        return
+
+    # POSIX rename() may replace a directory that appeared after the last check.
+    # Request no-replace semantics as part of the filesystem operation itself.
+    import ctypes
+    import sys
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(stage), os.fsencode(destination)
+    if b"\0" in source or b"\0" in target:
+        raise ValueError("Invalid recovery path")
+    path_arg = ctypes.c_char_p
+    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rename = libc.renameat2
+        rename.argtypes = [ctypes.c_int, path_arg, ctypes.c_int, path_arg, ctypes.c_uint]
+        current_dir, no_replace = -100, 1  # AT_FDCWD, RENAME_NOREPLACE
+        result = rename(current_dir, source, current_dir, target, no_replace)
+    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        rename = libc.renamex_np
+        rename.argtypes = [path_arg, path_arg, ctypes.c_uint]
+        result = rename(source, target, 4)  # RENAME_EXCL
+    else:
+        raise OSError("This platform lacks exclusive directory rename")
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
+
+
 @contextmanager
 def _staging(source: Path, destination: Path):
     """Publish only completed directories. Never merge with a partially restored library."""
@@ -91,7 +123,7 @@ def _staging(source: Path, destination: Path):
             raise RuntimeError("Could not copy or verify the catalog") from exc
         if os.path.lexists(destination):
             raise FileExistsError("Destination already exists")
-        stage.rename(destination)
+        _publish(stage, destination)
 
 
 def _copy(source: Path, destination: Path, size: int, digest: str) -> None:

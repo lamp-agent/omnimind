@@ -92,3 +92,9 @@ python -m benchmarks.pdf_tables --output work/pdf-tables.json
 评测在临时库里导入 64 个合成 PDF，使用已知证据 ID 核对字段。16 页正例覆盖中英文、按行或按列写入、四种列序，每页分别查 E17、E170、E17-2。48 个负例覆盖缺失或重复表头、相似编号、重复编号、空值、行错位、换行、旋转、第二张表、编号仅见于其他列和两个编号列。48 个正确结果均通过编号、表头、值的原文偏移和坐标检查。这组数据衡量的是已知页面上的规则表格核对能力。多型号和多版本的例子另见[适用范围用例](../tests/test_pdf_tables.py)，不计入上表。
 
 The [protocol](../benchmarks/pdf_tables.py) pins the fixture manifest before ingestion. It compares the original line reader, a reader that splits rectangular rows on whitespace, and the complete field check on each known passage. Sixteen generated pages cover two languages, two writing orders and four column arrangements. Each has three near-matching codes. A further 48 pages test 12 ambiguous or unsupported cases in each language and writing order. The citation check requires all three exact text slices and measures the left and bottom edges of their boxes against independently specified drawing anchors, allowing six PDF points per axis. `positive_review_ms` measures the local review call for positive queries only. Ingestion, page retrieval and HTTP transport are outside the timing. These figures describe the generated layouts and the recorded software versions.
+
+### Portable Chinese fixtures · 中文样例的字体
+
+For consistent rendering on machines without Chinese fonts, run `python -m benchmarks.pdf_tables --embedded-cjk --output work/pdf-embedded.json`. This variant embeds a [small licensed font subset](../benchmarks/fixtures/cjk/README.md) and records separate hashes for the font and the test panel. [Linux](../benchmarks/results/pdf-tables-linux.json) and [Windows](../benchmarks/results/pdf-tables-windows.json) each reproduced 48/48 fields with all three anchors and rejected all 48 negative cases. The application never substitutes this sample font into your files.
+
+同一批表格用 `--embedded-cjk` 嵌入样例字形后，在 Linux 和 Windows 上均答对并定位 48 道题，48 道负例均未误答。处理自己的 PDF 时，如果文字可以复制，预览却缺字，请优先让导出程序嵌入字体，或为运行环境安装合适的中文字体后重新入库。缺少可见字形时，系统可能返回证据不足。

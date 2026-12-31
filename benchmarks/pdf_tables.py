@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfbase import cidfonts, pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from omnimind import __version__
@@ -47,6 +48,22 @@ _NEGATIVES = (
     "code_in_notes",
     "two_keys",
 )
+
+
+EMBEDDED_FONT = "TableFixtureSC"
+EMBEDDED_SHA256 = "11dc3673668ae8fbb05c3b2e98802d1197bef6ce3a271fdcf891b7942e15c61b"
+
+
+def embedded_cjk(case):
+    """Keep the printed labels independent from the host's fallback fonts."""
+    if case["lang"] != "zh":
+        return case
+    font = Path(__file__).parent / "fixtures" / "cjk" / "TableFixtureSC.ttf"
+    if hashlib.sha256(font.read_bytes()).hexdigest() != EMBEDDED_SHA256:
+        raise ValueError("CJK fixture font checksum mismatch")
+    if EMBEDDED_FONT not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(EMBEDDED_FONT, str(font)))
+    return {**case, "font": EMBEDDED_FONT}
 
 
 def _case(lang, order, columns, control=None):
@@ -262,20 +279,26 @@ def _run(root, kb, data):
     }
 
 
-def evaluate():
+def evaluate(*, embed=False):
     data = _manifest()
     if _digest(data) != DIGEST:
         raise ValueError("PDF table fixture checksum mismatch")
-    pdfmetrics.registerFont(cidfonts.UnicodeCIDFont("STSong-Light"))
+    if embed:
+        data["protocol"] = "omnimind-pdf-tables-v1-embedded"
+        data["font_sha256"] = EMBEDDED_SHA256
+        data["cases"] = [embedded_cjk(c) for c in data["cases"]]
+    else:
+        pdfmetrics.registerFont(cidfonts.UnicodeCIDFont("STSong-Light"))
     config = {k: v for k, v in os.environ.items() if not k.startswith("OMNIMIND_")}
     config.update(OMNIMIND_AUDIO_MODE="off", OMNIMIND_ENCODER="local", OMNIMIND_OCR="0")
     with patch.dict(os.environ, config, clear=True), tempfile.TemporaryDirectory() as td:
         root = Path(td)
         with closing(KnowledgeBase(root / "catalog")) as kb:
             return {
-                "protocol": PROTOCOL,
+                "protocol": data["protocol"],
+                **({"font_sha256": EMBEDDED_SHA256, "base_sha256": DIGEST} if embed else {}),
                 "synthetic": True,
-                "manifest_sha256": DIGEST,
+                "manifest_sha256": _digest(data),
                 "omnimind": __version__,
                 "platform": platform.system(),
                 "python": platform.python_version(),
@@ -289,8 +312,9 @@ def evaluate():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--embedded-cjk", action="store_true", help="Embed the fixed Chinese font")
     args = parser.parse_args()
-    data = json.dumps(evaluate(), sort_keys=True, allow_nan=False, indent=2)
+    data = json.dumps(evaluate(embed=args.embedded_cjk), sort_keys=True, allow_nan=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(data + "\n", encoding="utf8", newline="\n")

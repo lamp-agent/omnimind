@@ -276,3 +276,34 @@ def benchmark(rows: int, dim: int, n: int):
 
 if __name__ == "__main__":
     benchmark(*(map(int, sys.argv[1:]) if len(sys.argv) > 1 else (25000, 128, 50)))
+
+
+def test_rerank_rechecks_scope_and_visits_only_candidate_rows(tmp_path, monkeypatch):
+    """A short HNSW list should cost well under one VM instruction per catalog row."""
+    monkeypatch.setenv("OMNIMIND_ANN", "usearch")
+    kb, vectors = _populate(tmp_path, rows=10000, dim=8)
+    # Include two unauthorized rows, a missing row and an out-of-modality row.
+    keys = [1, 2, *range(3, 121), 99999]
+    monkeypatch.setattr(ann, "candidates", lambda *args, **kwargs: keys)
+    where, params = scope(_PUBLIC)
+    ticks = []
+
+    def count_steps():
+        ticks.append(1)
+        return 0
+
+    try:
+        with kb.connection() as db:
+            db.set_progress_handler(count_steps, 100)
+            try:
+                hits = kb._retriever._dense(
+                    db, where + " AND c.modality=?", [*params, "text"], vectors[:1], 60, signed=True
+                )
+            finally:
+                db.set_progress_handler(None, 0)
+        assert set(hits) == set(range(3, 121, 2))
+        assert next(iter(hits)) == 3
+        # Even one step per unrelated row would exceed this limit.
+        assert len(ticks) < 100
+    finally:
+        kb.close()

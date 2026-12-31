@@ -1,0 +1,46 @@
+{
+  "base_sha256": "dbc2f4ad3b859002e2dfbd8490da67d7910d5108c76182b6a74ea493f64a3996",
+  "controls": 48,
+  "correct_with_source_offsets_and_geometry": 48,
+  "font_sha256": "11dc3673668ae8fbb05c3b2e98802d1197bef6ce3a271fdcf891b7942e15c61b",
+  "libraries": {
+    "pillow": "13.0.0",
+    "pypdf": "7.4.2",
+    "pypdfium2": "5.16.1",
+    "reportlab": "5.2.0"
+  },
+  "manifest_sha256": "9eff136b9ff9689313058f1768a067453b13c47bd9883e6988fb92797c391b3c",
+  "methods": {
+    "literal_lines": {
+      "correct": 0,
+      "false_answers": 0,
+      "incorrect": 0,
+      "missed": 48,
+      "rejected": 48
+    },
+    "review": {
+      "correct": 48,
+      "false_answers": 0,
+      "incorrect": 0,
+      "missed": 0,
+      "rejected": 48
+    },
+    "whitespace_rows": {
+      "correct": 6,
+      "false_answers": 0,
+      "incorrect": 0,
+      "missed": 42,
+      "rejected": 48
+    }
+  },
+  "omnimind": "0.18.1",
+  "platform": "Linux",
+  "positive_queries": 48,
+  "positive_review_ms": {
+    "p50": 33.8611,
+    "p95": 113.4794
+  },
+  "protocol": "omnimind-pdf-tables-v1-embedded",
+  "python": "3.12.3",
+  "synthetic": true
+}

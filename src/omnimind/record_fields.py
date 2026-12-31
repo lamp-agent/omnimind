@@ -59,8 +59,8 @@ class _Record:
     incomplete: bool = False
 
 
-def _identifier(cell: Span) -> tuple[Span | None, bool]:
-    """Return an identifier or flag an ambiguous identifier line. Never search free prose."""
+def _identifier(cell: Span, target: str | None = None) -> tuple[Span | None, bool]:
+    """Identify the owner or flag an ambiguous line, retaining the target if present."""
     text = cell.text.strip()
     origin = cell.start + len(cell.text) - len(cell.text.lstrip())
     heading = _HEADING.match(text)
@@ -81,6 +81,10 @@ def _identifier(cell: Span) -> tuple[Span | None, bool]:
     # In particular, a list such as "Code: E17, E18" has no single owner.
     first = _CODE.match(code)
     uncertain = bool(label or (first and any(c.isdigit() for c in first[0])))
+    if uncertain and target is not None:
+        for item in _CODE.finditer(code):
+            if item[0].lower() == target:
+                return Span(origin + left + item.start(), item[0]), True
     return None, uncertain
 
 
@@ -109,6 +113,7 @@ def fields_for_record(
     pending = []
     identifiers = set()
     ambiguous = False
+    target = code.lower() if code is not None else None
     for offset, text in lines:
         cells, table = _cells(offset, text)
         if table:
@@ -120,18 +125,26 @@ def fields_for_record(
         declarations = []
         uncertain = False
         for cell in cells:
-            if scope is not None and code is not None:
+            if scope is not None:
                 declaration = scope.declaration(cell, code)
-                if declaration:
+                if declaration and code is not None:
                     declarations.append(declaration)
                     continue
-            anchor, invalid = _identifier(cell)
+            anchor, invalid = _identifier(cell, target)
             if anchor:
                 identifiers.add(anchor.text.lower())
                 anchors.append(anchor)
             uncertain |= invalid
         if uncertain or len(anchors) > 1:
             ambiguous = True
+            # An ambiguous row naming the selected code cannot silently
+            # disappear beside a complete record. Its own scope still applies.
+            for anchor in anchors:
+                if anchor.text.lower() == target:
+                    records.append(
+                        _Record(anchor, declarations=pending + declarations, incomplete=True)
+                    )
+                    break
             active = None
             pending = []
             continue
@@ -183,13 +196,15 @@ def fields_for_record(
 
     if active:
         active.declarations.extend(pending)
-    if code is None and (ambiguous or len(identifiers) > 1):
+    if code is None and (
+        ambiguous or len(identifiers) > 1 or (scope is not None and not scope.unbound_is_clear())
+    ):
         return [], True
     matches = []
     incomplete = False
     excluded = False
     for record in records:
-        if code is not None and (not record.anchor or record.anchor.text.lower() != code.lower()):
+        if target is not None and (not record.anchor or record.anchor.text.lower() != target):
             continue
         if scope is not None and code is not None:
             decision = scope.bind(record.anchor, record.declarations)

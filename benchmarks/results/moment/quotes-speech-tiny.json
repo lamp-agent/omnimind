@@ -1,0 +1,47 @@
+{
+  "channel": "speech",
+  "encoder": "local-v2",
+  "enrichment": "enrich-v1:whisper-eb7b8be7a26c4721-en",
+  "manifest_sha256": "954a42fd97282818e52f4034127eb4048b2f4b771868e1f8ebfe05b79e59c74b",
+  "omnimind": "0.14.0",
+  "protocol": "omnimind-moment-quotes-v1",
+  "recordings": 73,
+  "results": {
+    "lexical": {
+      "correct_source_at_1": 66,
+      "correct_source_at_5": 70,
+      "median_first_correct_seconds": 4.4825,
+      "negative_empty": 1,
+      "negatives": 73,
+      "positive_sets_with_other_source": 55,
+      "positives": 73,
+      "truncated": 0
+    },
+    "quote": {
+      "correct_source_at_1": 31,
+      "correct_source_at_5": 31,
+      "median_first_correct_seconds": 1.18,
+      "negative_empty": 73,
+      "negatives": 73,
+      "positive_sets_with_other_source": 0,
+      "positives": 73,
+      "truncated": 0,
+      "word_timing_at_correct_top1": 30
+    },
+    "words": {
+      "correct_source_at_1": 34,
+      "correct_source_at_5": 34,
+      "median_first_correct_seconds": 1.18,
+      "negative_empty": 73,
+      "negatives": 73,
+      "normalized_correct_source_at_1": 3,
+      "normalized_negatives_with_hit": 0,
+      "normalized_positives_with_other_source": 0,
+      "positive_sets_with_other_source": 0,
+      "positives": 73,
+      "truncated": 0,
+      "word_timing_at_correct_top1": 33
+    }
+  },
+  "synthetic": false
+}

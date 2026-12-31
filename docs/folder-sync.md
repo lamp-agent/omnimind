@@ -31,7 +31,9 @@ omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --retire-missin
 
 A rename creates a new source at the new relative path. The old one follows the missing-file policy. Retirement preserves originals, history and old citations. If the old name returns, it receives the next revision number. Use the separate document deletion operation only to remove an entire revision history.
 
-Sync limits retirement to revisions it published in this folder, tenant and collection. It repeats the scan, checks the missing paths and retires them together. A partial scan, failed import, changed file during the scan or conflicting publication blocks retirement. If there are no eligible files, inspect the folder and mount first. Only add `--allow-empty` to `--retire-missing` when you intend to withdraw every missing document from this source. This option still requires access to the original folder.
+Sync limits retirement to revisions it published in this folder, tenant and collection. In one catalog transaction it checks that all present files still point to their expected revisions, checks missing paths and scans the directory entries and file metadata again before committing. This final scan does not reread the contents of every file. An incomplete scan, failed import, detected file change or conflicting publication cancels all retirements in the batch.
+
+The filesystem can change after a path has been checked. For a busy folder, pause edits during withdrawal or run another pass afterward to catch late changes. If there are no eligible files, inspect the folder and mount first. Only add `--allow-empty` to `--retire-missing` when you intend to withdraw every missing document from this source. This option still requires access to the original folder.
 
 Keep the root directory in place. A missing root or changed device or directory identity stops processing for that pass. If a mount disappears, restore it at its original path and check a fresh preview. Moving the entire folder to a new path starts a different source. Different tenants and collections have independent histories. A direct upload with a sync source name can create a conflict. Use a different source name for manually maintained documents.
 
@@ -63,6 +65,8 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 
 **默认保留缺失文件。** 删除本地文件后，报告会标记 `missing`，当前知识库仍能查到它。改名按新路径入库，旧路径沿用缺失处理规则。需要从当前检索结果撤下旧文件时，先用 `--retire-missing --dry-run` 查看待撤下的清单，再去掉 `--dry-run`。原件、历史版本和旧引用仍可回查。原路径重新出现时，以新版本继续发布。
 
-只有本资料夹在当前租户和集合中同步发布的版本才能撤下。扫描不完整、文件在处理期间变化、入库失败或发布冲突时，本轮不会撤下任何资料。如果没有找到可导入文件，先确认目录与挂载状态。确实要撤下这个来源的全部缺失文件时，才同时指定 `--retire-missing --allow-empty`。
+只有本资料夹在当前租户和集合中同步发布的版本才能撤下。系统在同一数据库事务中核对留存文件的版本和归属，检查每个缺失路径，并在提交前复查目录项与文件元数据。最后一次扫描无需重读全部文件内容。扫描不完整、检测到文件变化、入库失败或发布冲突时，本轮不会撤下任何资料。
+
+数据库事务无法锁定文件系统。检查过的路径仍可能发生变化。资料夹频繁变动时，建议撤下期间暂停编辑，或完成后再同步一轮。如果没有找到可导入文件，先确认目录与挂载状态。确实要撤下这个来源的全部缺失文件时，才同时指定 `--retire-missing --allow-empty`。
 
 请保持资料夹根目录不变。根目录不可用或设备、目录身份变化时，本轮暂停处理。挂载恢复后重新预演。整个资料夹改到新路径会被识别为新来源。隐藏项目、临时 Office 文件、硬链接、符号链接和目录联接均跳过。手工维护的文件请使用不同的来源名，避免与同步文件冲突。
