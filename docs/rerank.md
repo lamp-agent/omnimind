@@ -119,3 +119,16 @@ To measure this on the [eight office cues](encoder-latency.md), run `python -m b
 运行服务前设置 `OMNIMIND_RERANK_CACHE_ENTRIES=256`，允许每个库在进程内保留 256 组重排分数。默认关闭，最多 4,096 组。有效期与向量缓存共用 `OMNIMIND_QUERY_CACHE_TTL`，默认 300 秒，设为 0 关闭复用。向量缓存的容量单独配置。轻量编码器也可以使用重排缓存。
 
 每次检索照常检查权限、读取目录并融合当前分数。只有调用身份、授权、筛选范围、分组方式、问题、模型实例和整组待打分内容与顺序一致，才会复用打分。这样可以保留量化模型原来的分批方式。不同文档版本会重新打分，历史查询、追问、PDF 页面检索和附件扩展跳过复用。缓存中只留带密钥的摘要、到期时间和至多 24 个数值。替换模型或变更配置后请重启服务。
+
+## Measured score reuse · 重排缓存实测
+
+The [0.24.1 probe](https://github.com/lamp-agent/omnimind/tree/e3ade69cf88f3127b7879348727be02b71b8371b) used a Core i9-13900KF, one ONNX thread, the quantized model above, local-v2 and the same eight short cues. Each process compared two readers sharing one warmed session and catalog. Both disabled the embedding cache. Score reuse was off for one reader and set to 256 entries for the other. Values below are milliseconds from the start of search to return of all eight hits.
+
+| System | Repeated question, median | Repeated question, P95 | Four simultaneous requests, slowest |
+| --- | ---: | ---: | ---: |
+| [Windows, Python 3.12.10](../benchmarks/results/latency/rerank-win.json) | 242.0 → 5.4 | 300.7 → 9.7 | 1,232.5 → 274.8 |
+| [Ubuntu under WSL, Python 3.12.3](../benchmarks/results/latency/rerank-wsl.json) | 248.0 → 12.2 | 529.2 → 317.3 | 2,229.0 → 537.9 |
+
+Across 32 repeats, calls to the cross-encoder fell from 32 to 0. For four simultaneous requests on an unseen question, calls fell from four to one. Both readers scored the new document revision once. All paired responses matched, down to the IDs and score breakdowns. Other jobs shared the host. The high WSL tail latency is a reason to measure under production load. First-time questions still pay for inference.
+
+两轮分别在 Windows 和 WSL 下运行。32 次重复提问节省了 32 次打分，4 人同时提同一个新问题只算一次。两个读者在换版后都重新打分，所有返回字段一致。测试只含八段短字幕，机器上同时有其他任务。WSL 缓存命中时仍有较慢的请求。长文档、新问题和跨账号访问应分开测。

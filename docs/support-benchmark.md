@@ -14,7 +14,7 @@ python -m benchmarks.support --output work/support.json
 
 [查看完整报告及 P50、P95 检索耗时 · JSON report with retrieval timings](../benchmarks/results/support.json)
 
-| 条件 / Task | 方法 / Method | 首条正确 / Top 1 | 找齐 / All found | 找齐且无多余 / Exact set | 无答案时返回空 / Correct empty |
+| 条件 / Task | 方法 / Method | 首条正确 / Top 1 | 找齐 / All found | 找齐且无多余 / Exact set | 无匹配条目时返回空 / Correct empty |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 仅故障码 / Code only | lexical | 8/9 | 7/9 | 7/9 | 1/3 |
 | | hybrid | 9/9 | 7/9 | 7/9 | 0/3 |
@@ -24,7 +24,7 @@ python -m benchmarks.support --output work/support.json
 | | lookup | 33/33 | 33/33 | 33/33 | 15/15 |
 | 同一批题，故意不传标签 / Omitted tags | lookup_without_tags | 9/33 | 33/33 | 1/33 | 12/15 |
 
-带标签时三种方法都找齐了 33 道有答案题的证据，差异在于是否混入其他条目。前两种方法提前按相同标签限定检索范围，精确查找在查询时应用标签。最后一行单独检查省略型号和固件的影响。没有标签时，完整故障码仍会匹配多个产品。
+带标签时三种方法都找齐了 33 道有匹配条目的题所需的证据，差异在于是否混入其他条目。前两种方法提前按相同标签限定检索范围，精确查找在查询时应用标签。最后一行单独检查省略型号和固件的影响。没有标签时，完整故障码仍会匹配多个产品。
 
 对照标准证据逐条核对，33 道题的状态、字段值、引文位置和缺失记录均正确。其中 4 道符合预期，8 道不符，5 道未给预期且字段一致，8 道存在冲突，8 道缺少字段。将实际检索和核对串起来，连同 15 道应返回空的题，共通过 48 道。另有 8 条旧版证据仍能回看。混入旧版、其他集合或其他租户的证据时，10 次核对都被拒绝。
 

@@ -8,12 +8,12 @@ and all matching blobs. Neither the working tree nor the current branch is used.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import os
-import subprocess
 from collections import Counter
 from pathlib import Path
+
+from .mteb_snapshot import git as _git
+from .mteb_snapshot import manifest, read_blob
 
 REPOSITORY = "embeddings-benchmark/results"
 COMMIT = "b9df48520a98155dbc202d704c858a44e55c542d"
@@ -24,53 +24,12 @@ MANIFEST_SHA256 = "5e32b9049ec7ad47da88ecc5917c7700167f5604b92c9522f397f90a2a154
 METRICS = ("ndcg_at_10", "recall_at_1", "recall_at_5", "recall_at_10")
 
 
-def _git(repo: Path, *args: str) -> bytes:
-    # Do not follow ambient Git overrides, replace refs or fetch missing promisor objects.
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    env.update(
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_CONFIG_GLOBAL=os.devnull,
-        GIT_CEILING_DIRECTORIES=str(repo.resolve().parent),
-        GIT_NO_LAZY_FETCH="1",
-        GIT_ALLOW_PROTOCOL="",
-        GIT_NO_REPLACE_OBJECTS="1",
-        GIT_TERMINAL_PROMPT="0",
-    )
-    try:
-        return subprocess.run(
-            ["git", "-C", str(repo.resolve()), *args],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
-        raise ValueError("Git could not read the pinned commit, trees or blobs offline") from None
-
-
 def _manifest(listing: bytes) -> list[tuple[str, str]]:
-    filename = f"{TASK}.json".encode()
-    records = sorted(
-        line
-        for line in listing.split(b"\0")
-        if line.partition(b"\t")[2].rsplit(b"/", 1)[-1] == filename
-    )
-    signature = hashlib.sha256(b"\0".join(records) + b"\0").hexdigest()
-    if not listing.endswith(b"\0") or signature != MANIFEST_SHA256:
-        raise ValueError("Incomplete or changed task manifest")
-    pairs = []
-    for record in records:
-        header, path = record.decode("ascii").split("\t")
-        pairs.append((path, header.split()[2]))
-    return pairs
+    return manifest(listing, TASK, MANIFEST_SHA256)
 
 
 def _read_result(blob: str, raw: bytes) -> dict:
-    header = f"blob {len(raw)}\0".encode()
-    if hashlib.sha1(header + raw, usedforsecurity=False).hexdigest() != blob:
-        raise ValueError("Git blob checksum mismatch")
-    data = json.loads(raw)
+    data = read_blob(blob, raw)
     if data.get("task_name") != TASK or not data.get("dataset_revision"):
         raise ValueError("Invalid task or dataset revision")
     return data

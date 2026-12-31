@@ -1,0 +1,77 @@
+{
+  "encoder": "local-v2",
+  "identical_responses": true,
+  "panel_sha256": "8e27271f5fda19e8e1213aca8e19808deed4d0faca961060bf877d432c226d02",
+  "phases": {
+    "first": {
+      "off": {
+        "calls": 1,
+        "model_calls": 1,
+        "p50_ms": 214.4199,
+        "p95_ms": 214.4199
+      },
+      "on": {
+        "calls": 1,
+        "model_calls": 1,
+        "p50_ms": 161.0739,
+        "p95_ms": 161.0739
+      }
+    },
+    "repeat": {
+      "off": {
+        "calls": 32,
+        "model_calls": 32,
+        "p50_ms": 242.0078,
+        "p95_ms": 300.6644
+      },
+      "on": {
+        "calls": 32,
+        "model_calls": 0,
+        "p50_ms": 5.4468,
+        "p95_ms": 9.6706
+      }
+    },
+    "revision": {
+      "off": {
+        "calls": 1,
+        "model_calls": 1,
+        "p50_ms": 214.2908,
+        "p95_ms": 214.2908
+      },
+      "on": {
+        "calls": 1,
+        "model_calls": 1,
+        "p50_ms": 218.2249,
+        "p95_ms": 218.2249
+      }
+    },
+    "same": {
+      "off": {
+        "calls": 4,
+        "model_calls": 4,
+        "p50_ms": 742.8777,
+        "p95_ms": 1232.5003
+      },
+      "on": {
+        "calls": 4,
+        "model_calls": 1,
+        "p50_ms": 273.2846,
+        "p95_ms": 274.7915
+      }
+    }
+  },
+  "platform": "Windows",
+  "protocol": "omnimind-rerank-latency-v1",
+  "python": "3.12.10",
+  "reranker": {
+    "onnxruntime": "1.32.0",
+    "revision": "1427fd652930e4ba29e8149678df786c240d8825",
+    "sha256": {
+      "model.onnx": "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b",
+      "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626"
+    },
+    "threads": 1,
+    "tokenizers": "0.23.3"
+  },
+  "version": "0.24.1"
+}

@@ -71,3 +71,20 @@ Use a project checkout with PyArrow 26.0.1. Save the three linked files above, u
 | 68,184 documents | `38090b672479523624e834ee0b9a5f988926b23a916148b5f09bd6bcc027e2b5` |
 | 128 queries and labels | `b83dcf102bc823132dc83fe55d0777a5da6cae619538545e26ab06a8c9091920` |
 | 2,906 queries and labels | `46d5a5111b440468945973199dd927b89a817ad87ede1dd1e85ed4fd97423294` |
+
+## Independent references · 外部对照
+
+Compare only the **full 68,184-post, 2,906-question** results to this [fixed MTEB snapshot](../benchmarks/results/tex/public-references.json). The [original MTEB dataset](https://huggingface.co/datasets/mteb/cqadupstack-tex/tree/46989137a86843e03a6195de44b09deda022eec7) and the BEIR files above match on each document ID, title and body, each query ID and text, and all 5,154 judgments. The TSV files have identical bytes. The check also verifies the JSONL judgments.
+
+The [offline extractor](../benchmarks/public_support_references.py) reads the Git tree, verifies the manifest and each result blob, then checks the dataset revision and the English test score. Of 245 task files, 40 have another or missing revision and two use an older format without the required metadata. The remaining 203 records cover 201 model paths and include two extra experiment configurations. The median nDCG@10 over records is 0.28135. This is a snapshot of submissions, with differing versions of MTEB, training data, prompts, inputs and inference budgets.
+
+- [BM25S](https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/mteb__baseline-bm25s/0_1_10/CQADupstackTexRetrieval.json) reports 0.24397. OmniMind lexical search scores chunks and groups them by source. BM25S and the built-in lexical search use different pipelines.
+- The highest retained [record](https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/mongodb__voyage-3-m-exp/1/CQADupstackTexRetrieval.json) is 0.62953. The [Voyage model card](https://huggingface.co/MongoDB/voyage-3-m-exp) describes training on MTEB training splits, task prompts and retrieval without titles. The snapshot does not establish an open-weight or zero-shot ranking.
+
+To reproduce the snapshot, keep a local copy of [the pinned results commit](https://github.com/embeddings-benchmark/results/tree/b9df48520a98155dbc202d704c858a44e55c542d) with its trees and all `CQADupstackTexRetrieval.json` blobs. Save `queries.jsonl`, `corpus.jsonl`, `qrels/test.tsv` and `qrels/test.jsonl` from the MTEB dataset link above under `work/tex-reference`. Leave the BEIR files under `work/public-support`. Run the following command with PyArrow and Git available.
+
+~~~sh
+python -m benchmarks.public_support_references --repo /path/to/results --mirror work/tex-reference --output work/public-tex-references.json
+~~~
+
+外部对照只用于全量语料和全部问题。按 ID 逐条核对后，两套数据的标题、正文、问题和标注全部相同。快照里 245 个文件有 40 个版本不同或缺失、2 个缺少所需元数据，保留 203 份记录，涉及 201 个模型目录。BM25S 的 nDCG@10 为 0.24397，记录中位数为 0.28135，最高记录为 0.62953。训练集、输入格式、提示词和计算量存在差异。抽样结果不参与这项对照。

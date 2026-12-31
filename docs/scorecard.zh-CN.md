@@ -7,8 +7,8 @@
 | 任务和指标 | OmniMind | 外部公开参考 | 怎样理解 |
 | --- | --- | --- | --- |
 | [ViDoRe V3 HR 英文页面检索](vidore-reranked.md)，318 问，nDCG@10 | 三路合并并重排段落 **0.6055** | [VisAgentRet](https://github.com/illuin-tech/vidore-benchmark/blob/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/visagentret_evie-4.5b_glm-5.3-flash/vidore_v3_hr.json) 0.7451 | 这组题用于选方法，属于开发结果 |
-| [ViDoRe V3 Finance EN 英文页面检索](vidore-reranked.md#finance-en-cross-domain-test)，309 问，nDCG@10 | 固定同一方法跨领域验证 **0.6414** | [VisAgentRet](https://github.com/illuin-tech/vidore-benchmark/blob/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/visagentret_evie-4.5b_glm-5.3-flash/vidore_v3_finance_en.json) 0.7667 | 共 2,942 页。图文等权 0.5633，三路合并 0.6243 |
-| [XM3600 中文描述找照片](photo-fusion.md)，7,174 条，nDCG@10 | Gemma 为 0.81326，E5 为 0.86530，等权融合 **0.88217**，首位命中 5,659 条 | [e5-omni-7B](https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/Haon-Chen__e5-omni-7B/ffea4ae1382fc26dc9fc337a89ced3fab58e408b/XM3600T2IRetrieval.json) 0.86535 | [固定快照](../benchmarks/results/xm3600-zh-references.json)同版 12 条公开成绩中最高为 0.86535。双模型 RGB 入库回放在 3,600 张照片上复用已核对的向量，全部前十顺序相同 |
+| [ViDoRe V3 Finance EN 英文页面检索](vidore-reranked.md#finance-en-cross-domain-test)，309 问，nDCG@10 | 固定同一方法跨领域验证 **0.6414** | [VisAgentRet](https://github.com/illuin-tech/vidore-benchmark/blob/de1d88c14c31d9e0d761b7099fe6eb4f876f8912/results/metrics/visagentret_evie-4.5b_glm-5.3-flash/vidore_v3_finance_en.json) 0.7667 | 共 2,942 页。图文等权 0.5633，三路合并 0.6082，加上同文档加分后 0.6243 |
+| [XM3600 中文描述找照片](photo-fusion.md)，7,174 条，nDCG@10 | Gemma 为 0.81326，E5 为 0.86530，等权融合 **0.88217**，首位命中 5,659 条 | [e5-omni-7B](https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/Haon-Chen__e5-omni-7B/ffea4ae1382fc26dc9fc337a89ced3fab58e408b/XM3600T2IRetrieval.json) 0.86535 | [固定快照](../benchmarks/results/xm3600-zh-references.json)中，相同数据集修订版的中文测试集有 12 条公开成绩，最高 0.86535。双模型 RGB 入库回放在 3,600 张照片上复用已核对的向量，全部前十顺序相同 |
 
 nDCG@10 会给排名靠前的相关结果更大权重，越高越好。这里对照了相同数据范围上的已发表指标。外部系统由各自作者评测，模型、输入、硬件和时延预算可能不同。我们没有向排行榜提交成绩。文档任务直接使用数据集提供的图像和 Markdown。原始 PDF 解码、OCR、上传速度、中文问答能力需要单独验收。
 
@@ -16,14 +16,14 @@ nDCG@10 会给排名靠前的相关结果更大权重，越高越好。这里对
 
 | 使用场景 | 同一任务的效果 | 需要留心 |
 | --- | --- | --- |
-| [精确故障码与固件版本](support-benchmark.md) | 在 60 道合成题中，选取带型号和固件标签的 48 道，33 道有答案题全部找齐且没有多余条目，15 道无答案题全部返回空。相同标签下，关键词和混合检索分别有 23、16 道完全命中 | 去掉标签后，精确查找也只在 1 道有答案题上完全命中。短文本样例不能预测真实工单、OCR 或视频效果 |
-| [英文多轮提问](dialogue-history.md) | 3,269 轮中前五条找全原文的次数，单查当前问题 1,157，结合上一轮预测来源 1,289，结合最多三个用户问题 **1,538** | 切换文档的 883 轮，单查本轮为 408，结合最近用户问题为 382。话题变化时，优先重新提问 |
+| [精确故障码与固件版本](support-benchmark.md) | 在 60 道合成题中，选取带型号和固件标签的 48 道，33 道有匹配条目的题全部找齐且没有多余条目，其中 8 道缺少字段，8 道存在冲突。另 15 道没有匹配条目，全部返回空。相同标签下，关键词和混合检索分别有 23、16 道完全命中 | 去掉标签后，精确查找也只在 1 道有匹配条目的题上完全命中。短文本样例不能预测真实工单、OCR 或视频效果 |
+| [英文多轮提问](dialogue-history.md) | 3,269 轮中前五条找全原文的次数，单查当前问题 1,157，结合上一轮预测来源 1,289，保留本轮前两条，再用最多三个历史问题补足五条 **1,538** | 切换文档的 883 轮，单查本轮为 408，两次检索合并后为 382。话题变化时，优先重新提问 |
 | [英文描述找照片](vision.md) | Flickr8k 有 1,000 张照片、5,000 条描述。首位命中率从 CLIP ViT-B/32 的 55.24% 提高到 Gemma 的 **81.76%** | 评测按指定模型和图库进行，无法推断在自有截图、图表上的效果 |
 | [中英文找环境声](audio-evaluation.md) | 从 1,600 条录音中查 100 个声音描述。CLAP 加翻译首位命中 93 条，再加入 Gemma 为 **94 条** | 一条之差不足以证明首位命中稳定提升。类别相同也可能是不同录音 |
-| [按描述定位视频时段](moment.md) | 在 16 条有声视频中，前五条命中指定时间范围的正例由 85 提高到 **108/133** | 公开题参与过调试。24 道无答案题均能返回候选，应回看原片。设门槛也会[漏掉部分正确结果](moment-calibration.md) |
-| [从文字找到关联附件](attachment-ranking.md) | 895 道题，预算为 5 条命中和 5 个附件。按整篇追查，必需附件可见数从 1,294 增至 **1,452/1,539** | 依赖绑定和附件顺序。135 道无答案题也全部能找到附件 |
+| [按描述定位视频时段](moment.md) | 16 条有声视频，时间交并比至少 0.5 算命中。Gemma 稠密检索的前五条命中 85/133，按事件顺序检索命中 **108/133** | 公开题参与过调试。24 道无答案题均能返回候选，应回看原片。设门槛也会[漏掉部分正确结果](moment-calibration.md) |
+| [从文字找到关联附件](attachment-ranking.md) | 895 道题，至多 5 条初始命中和 5 条扩展结果。按整篇追查，760 道可答题中必需附件可见数从 1,294 增至 **1,452/1,539** | 返回附件中必需项占比由 51.80% 降至 39.98%。135 道无答案题也全部能找到附件 |
 | [两张图片一起核对](compare-images.md) | 限定选项时 9B 模型的大小比较答对 **19/24**，2B 模型答对 12/24 | 重复使用同一批合成图片。交换顺序后 9B 模型两次都答对的有 8/12 组 |
-| [短答案和原文位置](grounded-qa.md#panel-c-paired-comparison) | 第三批 350 题，`fact` 精确命中 44/175、正确拒答 160/175，共 **204/350**。同一 9B 模型的 `quote` 通过 190/350 | 配对差值 +4 个百分点，95% 区间为 −0.57 至 +8.57。全部拒答能通过 175 题。实际作答的 102 题里，44 题同时答对并标准位置 |
+| [短答案和原文位置](grounded-qa.md#panel-c-paired-comparison) | Natural Questions 公开开发集第三批留出题，`fact` 的答案匹配 58/175，连同原文位置均匹配 44/175，正确拒答 160/175，共 **204/350**。同一 9B 模型的 `quote` 通过 190/350 | 配对差值 +4 个百分点，95% 区间为 −0.57 至 +8.57。全部拒答能通过 175 题。实际作答的 102 题里，44 题的答案和原文位置均匹配 |
 | [中英文业务问答](business-qa.md) | `fact` 在 22 份虚构资料上通过 **27/32**，其中精确命中 12/16，正确拒答 15/16 | `quote` 只作答 3 次，全部准确。小样本不足以估计真实业务表现 |
 
 [另一次英文原图排序对照](gallery-transfer.md)验证了中文图库中观察到的改动。图库均值校正的 nDCG@10 相对原方法仅提高 0.00015，95% 区间包含零，产品保留原来的排序。原图、入库预览和带 OCR 的查询使用不同输入，应分别评估。

@@ -1,0 +1,53 @@
+{
+  "beir_sha256": {
+    "corpus-00000-of-00001.parquet": "8a74ec254c98f6f10fbf593612c9eadc94bce735628c6b45a309a8376ba8a012",
+    "queries-00000-of-00001.parquet": "56cd33284d76af58153f5ad3a21f21bbf8d0a49bc579cb521bea51174cc585bb",
+    "test.tsv": "ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04"
+  },
+  "commit": "b9df48520a98155dbc202d704c858a44e55c542d",
+  "dataset": "https://huggingface.co/datasets/mteb/cqadupstack-tex/tree/46989137a86843e03a6195de44b09deda022eec7",
+  "manifest_sha256": "a05e24ba44f19b95c7338a680ae9f08d7c49490de15ab8f7cd82454bf0aa5348",
+  "matched": {
+    "corpus": 68184,
+    "positive_pairs": 5154,
+    "queries": 2906
+  },
+  "metric": "test/default ndcg_at_10",
+  "mteb_sha256": {
+    "corpus.jsonl": "bd4de687fde897ccf6d69a75d6e48cb776f790b362d2791ed7ae4be316a03dc8",
+    "qrels/test.jsonl": "972d17e0182e6d03b3aa92bc63665ecedab382d014920700c65a44adc11d09d5",
+    "qrels/test.tsv": "ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04",
+    "queries.jsonl": "a5cda9e7e0479c2fe356f97edcc3056a778a120df47110154eb8145ef8d1ed74"
+  },
+  "references": {
+    "bm25s": {
+      "blob": "741b4df4afc27fad8f676c35f8455c9ea0d6b379",
+      "experiment": null,
+      "model": "mteb/baseline-bm25s",
+      "mteb_version": "1.12.80",
+      "ndcg_at_10": 0.24397,
+      "revision": "0_1_10",
+      "url": "https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/mteb__baseline-bm25s/0_1_10/CQADupstackTexRetrieval.json"
+    },
+    "distinct_model_paths": 201,
+    "excluded": {
+      "legacy_format": 2,
+      "other_or_missing_revision": 40
+    },
+    "experiment_files": 2,
+    "highest_recorded": {
+      "blob": "e831cf387fe720949db1e5d63d2143d84e07e233",
+      "experiment": null,
+      "model": "mongodb/voyage-3-m-exp",
+      "mteb_version": "1.26.3",
+      "ndcg_at_10": 0.62953,
+      "revision": "1",
+      "url": "https://github.com/embeddings-benchmark/results/blob/b9df48520a98155dbc202d704c858a44e55c542d/results/mongodb__voyage-3-m-exp/1/CQADupstackTexRetrieval.json"
+    },
+    "included": 203,
+    "median_ndcg_at_10": 0.28135,
+    "selection_sha256": "af7ed8801dd790338f9ff2678a78e13c786fed7491c96cd00d3cc002cce7f130",
+    "task_files": 245
+  },
+  "task": "CQADupstackTexRetrieval"
+}
