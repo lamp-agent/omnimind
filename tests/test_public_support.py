@@ -213,3 +213,53 @@ def test_reject_wrong_grant_or_reopened_citation():
         run._rank(WrongOwner(), {}, "title", "lexical")
     with pytest.raises(RuntimeError, match="first citation"):
         run._rank(WrongOwner(), {"doc": "source"}, "title", "lexical")
+
+
+def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypatch):
+    from omnimind import rerank
+
+    directory, rows = tiny
+    # Leave two or more lexical candidates even for the single-word queries.
+    rows[data.CORPUS][3]["text"] = "red basket with an orange pencil, eraser and chair"
+    order = []
+    original = run._rank
+
+    def record(*args, **kw):
+        order.append(kw["reranked"])
+        return original(*args, **kw)
+
+    class Stub:
+        def score(self, query, documents):
+            assert 2 <= len(documents) <= 5
+            assert os.environ["OMNIMIND_RERANK_THREADS"] == "1"
+            return [-15.0] + [10.0] * (len(documents) - 1)
+
+    monkeypatch.setattr(run, "_rerank_profile", lambda p: {"threads": 1})
+    monkeypatch.setattr(run, "_rank", record)
+    monkeypatch.setattr(rerank, "_load_model", lambda p: Stub())
+    monkeypatch.setenv("OMNIMIND_RERANK_MODEL", "must-not-be-used")
+    opts = dict(data=directory, corpus="full", queries="all", compare_rerank=directory / "rerank")
+    report = run.evaluate(**opts)
+    assert report["protocol"] == "omnimind-beir-tex-rerank-v1"
+    assert order == [False, True, True, False, False, True]
+    assert report["pairs_with_cross_encoder_scores"] == 3
+    assert report["empty_out_of_scope_reranked_searches"] == 2
+    assert sum(report["paired_ndcg_at_10_wins"].values()) == 3
+    assert report["changed_top_ten"] == 3
+    assert report["reranked_minus_hybrid_ndcg_at_10"]["mean_delta"] < 0
+    assert os.environ["OMNIMIND_RERANK_MODEL"] == "must-not-be-used"
+    assert str(directory) not in json.dumps(report)
+    monkeypatch.setattr(rerank, "rerank", lambda q, h: h)
+    with pytest.raises(RuntimeError, match="cross-encoder scores"):
+        run.evaluate(**opts)
+
+
+def test_bad_reranking_profile_refused_before_opening_any_index(tmp_path):
+    model = tmp_path / "rerank"
+    model.mkdir()
+    (model / "tokenizer.json").write_text("{}")
+    with pytest.raises(ValueError, match="Reranker checksum"):
+        run.evaluate(data=tmp_path, compare_rerank=model)
+    with pytest.raises(ValueError, match="requires local retrieval"):
+        run.evaluate(data=tmp_path, index_only=True, compare_rerank=model)
+    assert not (tmp_path / "indexes").exists()

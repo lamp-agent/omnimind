@@ -158,10 +158,16 @@ def _score(ids, relevant):
     }
 
 
-def _rank(kb, allowed, query, mode):
+def _rank(kb, allowed, query, mode, *, reranked=False):
     t = perf_counter_ns()
     hits = kb.search(READER, query, collection="tex", mode=mode, limit=K, group_by="document")
     duration = perf_counter_ns() - t
+    if (
+        mode == "hybrid"
+        and len(hits) >= 2
+        and any(("cross_encoder" in h["scores"]) != reranked for h in hits)
+    ):
+        raise RuntimeError("Expected cross-encoder scores only on the reranked arm")
     ids = []
     for h in hits:
         key = allowed.get(h["document_id"])
@@ -257,6 +263,83 @@ def _measure(kb, panel, allowed):
     }
 
 
+_RERANK_FILES = {
+    "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+    "model.onnx": "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b",
+}
+
+
+def _rerank_profile(path):
+    """Use only the published CPU profile so runs do not silently change models."""
+    for name, expected in _RERANK_FILES.items():
+        with (path / name).open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != expected:
+                raise ValueError(f"Reranker checksum mismatch for {name}. See docs/rerank.md")
+    from importlib.metadata import version
+
+    from omnimind.rerank import _load_model
+
+    _load_model.cache_clear()
+    return {
+        "revision": "1427fd652930e4ba29e8149678df786c240d8825",
+        "sha256": dict(_RERANK_FILES),
+        "threads": 1,
+        "onnxruntime": version("onnxruntime"),
+        "tokenizers": version("tokenizers"),
+    }
+
+
+def _compare_reranker(kb, panel, allowed, path):
+    """Alternate the order of two hybrid searches on the same verified catalog."""
+    env = {"OMNIMIND_RERANK_MODEL": str(path.resolve()), "OMNIMIND_RERANK_THREADS": "1"}
+    with patch.dict(os.environ, env):
+        for principal in OTHERS:
+            query = next(iter(panel.questions.values()))
+            if kb.search(principal, query, mode="hybrid", group_by="document", limit=K):
+                raise RuntimeError("Reranked search returned an out-of-scope post")
+    methods = ("hybrid", "reranked")
+    times = {name: [] for name in methods}
+    totals = {name: Counter() for name in methods}
+    wins = Counter()
+    deltas = []
+    changed = reranked = 0
+    for i, (qid, question) in enumerate(panel.questions.items()):
+        scores, results = {}, {}
+        for name in methods[::-1] if i % 2 else methods:
+            enabled = name == "reranked"
+            with patch.dict(os.environ, env if enabled else {}):
+                ids, duration = _rank(kb, allowed, question, "hybrid", reranked=enabled)
+            scores[name] = _score(ids, panel.relevant[qid])
+            results[name] = ids
+            times[name].append(duration)
+            totals[name].update(scores[name])
+        if len(results["reranked"]) >= 2:
+            reranked += 1
+        changed += results["hybrid"] != results["reranked"]
+        delta = scores["reranked"]["ndcg@10"] - scores["hybrid"]["ndcg@10"]
+        wins["reranked" if delta > 0 else "hybrid" if delta < 0 else "tie"] += 1
+        deltas.append(delta)
+        if (i + 1) % 16 == 0:
+            print(f"Paired {i + 1}/{len(panel.questions)} queries", file=sys.stderr, flush=True)
+    if not reranked:
+        raise RuntimeError("No query yielded two candidates for cross-encoding")
+    return {
+        "protocol": "omnimind-beir-tex-rerank-v1",
+        "methods": {
+            name: {
+                **{key: round(value / len(deltas), 8) for key, value in totals[name].items()},
+                "latency": _latency(times[name]),
+            }
+            for name in methods
+        },
+        "pairs_with_cross_encoder_scores": reranked,
+        "changed_top_ten": changed,
+        "empty_out_of_scope_reranked_searches": len(OTHERS),
+        "reranked_minus_hybrid_ndcg_at_10": _paired(deltas),
+        "paired_ndcg_at_10_wins": {k: wins[k] for k in (*methods, "tie")},
+    }
+
+
 def evaluate(
     *,
     data=DATA,
@@ -270,6 +353,7 @@ def evaluate(
     max_new=None,
     check_data=False,
     cache_mb=256,
+    compare_rerank=None,
 ):
     if max_new is not None and (not index_only or max_new < 1):
         raise ValueError("Use --max-new with --index-only and a positive count")
@@ -277,6 +361,10 @@ def evaluate(
         raise ValueError("Expected a vector cache in 0..65536 MiB")
     config = _configuration(encoder, gemma_path, device, dtype)
     config["OMNIMIND_CACHE_MB"] = str(cache_mb)
+    if compare_rerank is not None:
+        if check_data or index_only or encoder != "local":
+            raise ValueError("Rerank comparison requires local retrieval on the scored queries")
+        rerank_profile = _rerank_profile(compare_rerank)
     panel = load(data, corpus, queries)
     manifest = panel.manifest()
     report = {
@@ -312,7 +400,11 @@ def evaluate(
             if index_only:
                 return report
             report["access"] = _grants(kb, panel, allowed)
-            report.update(_measure(kb, panel, allowed))
+            if compare_rerank is None:
+                report.update(_measure(kb, panel, allowed))
+            else:
+                report["reranker"] = rerank_profile
+                report.update(_compare_reranker(kb, panel, allowed, compare_rerank))
     return report
 
 
@@ -327,6 +419,12 @@ def main():
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--compare-rerank",
+        type=Path,
+        metavar="MODEL_DIR",
+        help="Compare two hybrid runs on local-v2 with the pinned ONNX model",
+    )
     mode.add_argument("--index-only", action="store_true")
     mode.add_argument("--check-data", action="store_true")
     parser.add_argument("--max-new", type=int)
@@ -339,6 +437,8 @@ def main():
             (args["data"] / "indexes").resolve()
         ):
             parser.error("Use a report location separate from the source files and indexes")
+        if args["compare_rerank"] and dest.is_relative_to(args["compare_rerank"].resolve()):
+            parser.error("Use a report location outside the model directory")
     raw = json.dumps(evaluate(**args), indent=2, sort_keys=True, allow_nan=False)
     if output:
         output.parent.mkdir(parents=True, exist_ok=True)
