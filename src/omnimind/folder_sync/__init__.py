@@ -174,12 +174,16 @@ def sync_folder(
         "items": items,
     }
 
+    other_sources = {}
+
     def record(path, action, doc=None, reason=None):
         item = {"path": path, "action": action}
         if doc is not None:
             item.update(document_id=doc["id"], version=doc["version"])
         if reason:
             item["reason"] = reason
+        if action != "errors" and path in other_sources:
+            item["other_source_document_id"] = other_sources[path]
         items.append(item)
         counts[action] += 1
         if action == "errors":
@@ -188,6 +192,10 @@ def sync_folder(
     try:
         tree = scan(root)
         heads = catalog.latest(tree.identity) if kb is not None else {}
+        if kb is not None and dry_run:
+            other_sources = catalog.other_sources(
+                root.name, (path for path, _ in tree.files.values())
+            )
     except (Changed, OSError):
         record(".", "errors", reason="folder_unavailable_or_replaced")
         return report

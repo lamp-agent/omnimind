@@ -20,10 +20,18 @@ Library = Annotated[str | None, typer.Option("--collection", "-c")]
 Count = Annotated[int, typer.Option("--limit", "-n", min=1, max=100)]
 
 
-def _kb():
+def _existing_home():
+    # A mistyped recovery target must remain free for a subsequent restore.
+    root = home()
+    if not (root / "catalog.sqlite3").is_file():
+        raise ValueError("Library not found")
+    return root
+
+
+def _kb(*, create=False):
     from .core import KnowledgeBase
 
-    return KnowledgeBase(home())
+    return KnowledgeBase(home() if create else _existing_home())
 
 
 def _who():
@@ -43,7 +51,7 @@ def status():
     from .answer import reader_mode
 
     who = _who()
-    kb = _kb()
+    kb = _kb(create=True)
     output(
         dict(
             tenant=who.tenant,
@@ -67,8 +75,8 @@ def audio_index(collection: Library = None, history: bool = False):
     who = _who()
     if not who.write:
         raise PermissionError("A write grant is required to index audio")
-    if not (home() / "catalog.sqlite3").is_file():
-        raise ValueError("Library not found")
+
+    root = _existing_home()
 
     def progress(n):
         if n and n % 160 == 0:
@@ -76,7 +84,7 @@ def audio_index(collection: Library = None, history: bool = False):
 
     output(
         SoundIndex(mode="clap").fill(
-            Catalog(home()), who, collection, history=history, progress=progress
+            Catalog(root), who, collection, history=history, progress=progress
         )
     )
 
@@ -138,7 +146,7 @@ def sync_directory(
     options = dict(tags=tag, retire_missing=retire_missing, allow_empty=allow_empty)
     # Opening a writable KnowledgeBase binds even an empty catalog to its encoder.
     first_preview = dry_run and not catalog_exists(data)
-    with nullcontext(data) if first_preview else closing(_kb()) as kb:
+    with nullcontext(data) if first_preview else closing(_kb(create=True)) as kb:
         if watch is None:
             report = sync_folder(
                 kb, who, folder, collection, dry_run=dry_run, authorize=reauthorize, **options
@@ -184,7 +192,7 @@ def ingest(
         raise PermissionError("Read-only grant")
     if source and (len(paths) != 1 or paths[0].is_dir()):
         raise ValueError("--source requires exactly one file")
-    kb = _kb()
+    kb = _kb(create=True)
     errors = 0
     total = 0
     for entry in paths:
@@ -251,7 +259,7 @@ def lookup_code(
 
     request = LookupRequest(code=code, collection=collection, required_tags=tag, limit=limit)
     who = _who()
-    output(lookup(Catalog(home()), who, request))
+    output(lookup(Catalog(_existing_home()), who, request))
 
 
 @app.command("review")
@@ -287,7 +295,7 @@ def review_selected(
         required_tags=tag,
     )
     who = _who()
-    output(review_evidence(Catalog(home()), who, request))
+    output(review_evidence(Catalog(_existing_home()), who, request))
 
 
 @app.command("policy")
@@ -312,7 +320,7 @@ def policy(
         required_tags=tag,
     )
     who = _who()
-    output(resolve_policy(Catalog(home()), who, request))
+    output(resolve_policy(Catalog(_existing_home()), who, request))
 
 
 @app.command("ticket")
@@ -337,7 +345,7 @@ def ticket(
         required_tags=tag,
     )
     who = _who()
-    output(resolve_ticket(Catalog(home()), who, request))
+    output(resolve_ticket(Catalog(_existing_home()), who, request))
 
 
 @app.command("quotes")
@@ -366,7 +374,7 @@ def timed_quotes(
         limit=limit,
     )
     who = _who()
-    output(locate_quotes(Catalog(home()), who, request))
+    output(locate_quotes(Catalog(_existing_home()), who, request))
 
 
 @app.command("regions")
@@ -382,7 +390,7 @@ def regions(
 
     request = RegionRequest(quote=quote, quote_start=quote_start, quote_end=quote_end)
     who = _who()
-    output(locate_regions(Catalog(home()), who, evidence_id, request))
+    output(locate_regions(Catalog(_existing_home()), who, evidence_id, request))
 
 
 @app.command()
@@ -423,8 +431,6 @@ def page_index(collection: Library = None):
     who = _who()
     if not who.write:
         raise PermissionError("A write grant is required to index PDF pages")
-    if not (home() / "catalog.sqlite3").is_file():
-        raise ValueError("Library not found")
     output(build_page_index(_kb(), who, collection=collection))
 
 
@@ -615,9 +621,7 @@ def _binding_catalog():
     who = _who()
     if not who.write:
         raise PermissionError("Read-only grant")
-    if not (home() / "catalog.sqlite3").is_file():
-        raise ValueError("Library not found")
-    return Catalog(home()), who
+    return Catalog(_existing_home()), who
 
 
 @app.command("bind-media")

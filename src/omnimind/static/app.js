@@ -824,6 +824,16 @@ function remove(doc) {
           `Delete “${doc.title}” and all its versions from “${doc.collection}”?`,
         ),
       ),
+      /^folder\/[a-f0-9]{32}\//.test(doc.source)
+        ? el(
+            'p',
+            {},
+            t(
+              '如果这个文件来自文件夹同步，请先暂停同步。原文件仍在时，下次同步会重新导入。要保留历史和旧引用，请将原文件移出同步目录，再用 --retire-missing 撤下。',
+              'If this file is synced, pause the watcher first. The next sync will reimport a file that remains in the folder. To keep history and citations, move the file out of the folder and run sync-folder with --retire-missing instead.',
+            ),
+          )
+        : null,
       warning,
       div(
         'actions',

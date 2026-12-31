@@ -57,6 +57,51 @@ def _grant(workspace, monkeypatch, *, write):
     return access
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("lookup", "E17", "-c", "manuals"),
+        ("ticket", "Maple v2 报 E17 怎么办？"),
+        ("policy", "TR-1", "--department", "Sales", "--on", "2026-10-08", "--field", "limit"),
+        ("quotes", "Teal ripples"),
+        ("search", "E17"),
+        ("ask", "Where is the exhibit?"),
+        ("evidence", "missing"),
+        ("versions", "missing"),
+        ("page-index",),
+        ("audio-index",),
+    ],
+)
+def test_failed_read_keeps_the_restore_destination_available(workspace, args):
+    target = cli.home()
+    assert not target.exists()
+    failed = _result(*args)
+    assert isinstance(failed.exception, ValueError), failed.output
+    assert "Library not found" in str(failed.exception)
+    assert not target.exists()
+
+
+def test_preview_warns_about_an_independent_directory_import(workspace):
+    manual = _report("ingest", "./manuals", "-c", "support")
+    (workspace / "指引.txt").write_text("故障码: E25\n处理办法: 等待", encoding="utf8")
+    preview = _report(*SYNC, "--dry-run")
+    [entry] = preview["items"]
+    assert entry == {
+        "path": "指引.txt",
+        "action": "added",
+        "other_source_document_id": manual["id"],
+    }
+    assert _report("verify")["revisions"] == 1
+    assert _report(*SYNC)["items"][0]["document_id"] != manual["id"]
+    again = _report(*SYNC, "--dry-run")["items"][0]
+    assert again["action"] == "unchanged"
+    assert again["other_source_document_id"] == manual["id"]
+    (workspace / "指引.txt").unlink()
+    assert _report(*SYNC, "--retire-missing", "--allow-empty")["counts"]["retired"] == 1
+    assert _report("lookup", "E17", "-c", "support")["hits"][0]["document_id"] == manual["id"]
+    assert _report("lookup", "E25", "-c", "support")["hits"] == []
+
+
 def test_preview_import_lookup_and_retire(workspace):
     keep = workspace / "other.txt"
     keep.write_text("故障码: E170", encoding="utf8")
@@ -181,8 +226,8 @@ def test_watch_runs_immediately_then_stops_on_revocation(workspace, monkeypatch)
 def test_early_grant_change_does_not_switch_watched_tenant(workspace, monkeypatch):
     original = cli._kb
 
-    def change_during_initialization():
-        kb = original()
+    def change_during_initialization(**kwargs):
+        kb = original(**kwargs)
         monkeypatch.setenv("OMNIMIND_TENANT", "other")
         return kb
 

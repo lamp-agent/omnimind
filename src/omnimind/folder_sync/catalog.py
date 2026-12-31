@@ -7,6 +7,7 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -50,6 +51,22 @@ class CatalogView:
     @property
     def prefix(self):
         return "folder/" + self.folder + "/"
+
+    def other_sources(self, folder_name, relative_paths):
+        """Find current IDs matching directory ingest labels, without assuming ownership."""
+        paths = iter(relative_paths)
+        matches = {}
+        with self.kb.connection() as db:
+            while batch := list(islice(paths, 400)):
+                names = {f"{folder_name}/{path}": path for path in batch}
+                for source, document_id in db.execute(
+                    """SELECT source, id FROM documents
+                       WHERE tenant=? AND collection=? AND retired_at IS NULL
+                       AND source IN (SELECT value FROM json_each(?))""",
+                    (self.who.tenant, self.collection, json.dumps(list(names))),
+                ):
+                    matches[names[source]] = document_id
+        return matches
 
     def latest(self, identity):
         """Include retired heads so a returning file can publish its next version."""

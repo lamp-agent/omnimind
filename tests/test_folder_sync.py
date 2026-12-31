@@ -155,6 +155,37 @@ def test_dry_run_stable_ids_revisions_and_hashes(kb, folder, monkeypatch):
     assert epoch(kb) == 4 and verify(kb.root, READER)["ok"]
 
 
+def test_other_source_hint_is_current_scoped_and_never_exposes_the_folder(kb, folder):
+    path = put(folder, "Manual/指引.TXT")
+    label = folder.name + "/Manual/指引.TXT"
+    for tenant, collection in (("elsewhere", "manuals"), ("team", "hidden")):
+        other = Principal(tenant, frozenset({collection}), write=True)
+        kb.ingest(other, path, collection, source=label)
+    assert "other_source_document_id" not in run(kb, folder, dry_run=True)["items"][0]
+    first = kb.ingest(OWNER, path, "manuals", source=label)
+    path.write_text("another violet", encoding="utf8")
+    second = kb.ingest(OWNER, path, "manuals", source=label)
+    assert first["id"] != second["id"]
+    report = run(kb, folder, dry_run=True)
+    assert report["items"][0]["other_source_document_id"] == second["id"]
+    assert folder.name not in json.dumps(report)
+    kb.delete(OWNER, second["id"])
+    assert "other_source_document_id" not in run(kb, folder, dry_run=True)["items"][0]
+
+
+def test_delete_while_file_is_present_starts_a_new_history(kb, folder):
+    path = put(folder)
+    first = run(kb, folder)["items"][0]
+    path.write_text("revised", encoding="utf8")
+    second = run(kb, folder)["items"][0]
+    assert second["version"] == 2
+    kb.delete(OWNER, second["document_id"])
+    assert not kb.documents(READER)
+    next_pass = run(kb, folder)["items"][0]
+    assert next_pass["version"] == 1 and next_pass["action"] == "added"
+    assert next_pass["document_id"] not in {first["document_id"], second["document_id"]}
+
+
 def test_default_missing_retirement_gap_restoration_and_manual_cleanup(kb, folder):
     path = put(folder)
     [item] = run(kb, folder)["items"]

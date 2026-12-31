@@ -4,6 +4,12 @@
 
 Keep manuals, photos and recordings in a source folder. Run the CLI on the machine that owns the library. Use the same `OMNIMIND_HOME`, encoder and enrichment settings as your service. The source folder and the index must be separate directories, neither inside the other. Choose a directory containing only material that readers of this collection may see.
 
+## Choosing an import method
+
+Use `sync-folder` from the first import if you want updates. A previous `omnimind ingest ./manuals` uses names like `manuals/start.txt`. Sync tracks a separate revision history. The preview adds `other_source_document_id` when a file matches that exact source label in the same tenant and collection. Check that document before continuing. A matching name alone cannot establish that two files are the same. Renames, case changes and custom labels may escape this check.
+
+To switch methods, back up the library, preview sync in a separate collection and check its results. Redirect readers to that collection when ready. Keep the previous collection available for historical lookups. Sync never adopts or retires one-off uploads.
+
 ## Preview and publish
 
 For example, put two documents in `./manuals` and run these commands from its parent directory. Use a write grant for the target collection, including previews. The default local encoder works offline.
@@ -30,7 +36,7 @@ omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --retire-missin
 omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --retire-missing
 ~~~
 
-A rename creates a new source at the new relative path. The old one follows the missing-file policy. Retirement preserves originals, history and old citations. If the old name returns, it receives the next revision number. Use the separate document deletion operation only to remove an entire revision history.
+A rename creates a new source at the new relative path. The old one follows the missing-file policy. Retirement preserves originals, history and old citations. If the old name returns, it receives the next revision number. To keep history, move the original out of the watched folder and use `--retire-missing`. Deleting a file in the workspace removes its full revision history. Pause the watcher first. If the file remains in the folder, the next sync will import it again as a new document.
 
 Each pass checks that this folder's current archived originals are present, regular files without links and match their expected sizes. When a pass can retire missing documents, including in a preview, it also checks SHA-256 once per distinct original before acquiring the retirement lock. This covers both retained files and retirement candidates. Allow extra read time for large archives.
 
@@ -58,6 +64,12 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 | `errors` | Review the affected relative paths and reasons under `items`. Retry after resolving the issue |
 
 ## 同步本地文件夹
+
+需要持续更新的目录，从第一次导入就使用 `sync-folder`。一次性导入 `omnimind ingest ./manuals` 会记录 `manuals/start.txt` 这样的来源名。同步会另建版本历史。在同一租户同一集合里，如果预演找到与上述来源名完全相同的当前文档，会在对应条目给出 `other_source_document_id`，便于核对。名称相同不一定是同一份资料。重命名、大小写变化和自定义来源名都可能使这项提示失效。
+
+切换导入方式前，先备份原库。建议在新集合预演并同步，验证检索后再让使用方切换集合。旧集合可供历史回查。同步不会接管或撤下一次性导入的文档。
+
+网页删除会移除该来源的全部历史。请先暂停轮询，原文件仍在时下次同步会当作新文件重新导入。要保留历史和旧引用，请把原文件移出同步目录，再预演并执行 `--retire-missing`。
 
 把需要共享的手册、图片、录音和视频放在单独的资料夹中。从能够直接访问资料库的机器运行命令，沿用服务的 `OMNIMIND_HOME`、编码器和提取配置。原始资料夹和索引目录不能互相包含。同步和预演都需要目标知识库的写权限。默认轻量模式可离线使用。
 
