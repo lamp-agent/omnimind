@@ -48,6 +48,7 @@ def test_worker_uses_requested_engine(tmp_path):
     scale._copy(root, folder)
     options = dict(folder=str(folder), rows=211, dim=32, calls=4)
     for engine, count in (("exact", 0), ("usearch", 10)):
+        options["group_by"] = "document" if engine == "exact" else "evidence"
         result = ann_pair._run(ann_pair._ROOT / "src", engine, options, 1)
         assert result["version"] == scale.__version__
         assert result["engine"] == engine

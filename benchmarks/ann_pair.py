@@ -51,6 +51,7 @@ def _worker():
     rows = opts["rows"]
     targets = scale._schedule(rows, opts["calls"])
     engine = os.environ["OMNIMIND_ANN"]
+    grouping = opts.get("group_by", "evidence")
     approx = engine == "usearch"
     measured = 0
     candidates = ann.candidates
@@ -76,9 +77,11 @@ def _worker():
         patch.object(ann, "candidates", require_graph),
     ):
         for mode in ("dense", "hybrid"):
-            first = scale._measure(kb, mode, [0], rows, 1, approx)
+            first = scale._measure(kb, mode, [0], rows, 1, approx, group_by=grouping)
             rankings = []
-            warm = scale._measure(kb, mode, targets, rows, 1, approx, collect=rankings)
+            warm = scale._measure(
+                kb, mode, targets, rows, 1, approx, collect=rankings, group_by=grouping
+            )
             result["modes"][mode] = dict(first=first, warm=warm, rankings=rankings)
     if measured != (2 * (1 + len(targets)) if approx else 0):
         raise RuntimeError("Unexpected candidate search count")
@@ -143,7 +146,9 @@ def _summarize(trials):
             del stats["rankings"]
 
 
-def evaluate(root, previous_src, *, calls=32, cache_mb=320):
+def evaluate(root, previous_src, *, calls=32, cache_mb=320, exact_only=None):
+    if exact_only not in {None, "evidence", "document"}:
+        raise ValueError("Choose an exact retrieval grouping")
     if not 4 <= calls <= 4096 or not 0 <= cache_mb <= 65536:
         raise ValueError("Invalid call count or memory budget")
     sources = {"previous": previous_src.resolve(strict=True), "current": _ROOT / "src"}
@@ -158,7 +163,9 @@ def evaluate(root, previous_src, *, calls=32, cache_mb=320):
         opts = dict(
             folder=str(folder), rows=seal["public_rows"], dim=seal["dimensions"], calls=calls
         )
-        for engine in ("exact", "usearch"):
+        opts["group_by"] = exact_only or "evidence"
+        engines = ("exact",) if exact_only else ("exact", "usearch")
+        for engine in engines:
             for label in _ORDER:
                 print(engine, label, flush=True, file=sys.stderr)
                 result = _run(sources[label], engine, opts, cache_mb)
@@ -176,7 +183,8 @@ def evaluate(root, previous_src, *, calls=32, cache_mb=320):
                 )
     _summarize(trials)
     return dict(
-        protocol="omnimind-ann-pair-v1",
+        protocol="omnimind-exact-pair-v1" if exact_only else "omnimind-ann-pair-v1",
+        group_by=opts["group_by"],
         fixture=seal,
         cache_mb=cache_mb,
         limit=5,
@@ -195,11 +203,22 @@ def main():
     parser.add_argument("--previous-src", required=True, type=Path, help="Executed as trusted code")
     parser.add_argument("--calls", type=int, default=32)
     parser.add_argument("--cache-mb", type=int, default=320)
+    parser.add_argument(
+        "--exact-only",
+        choices=["evidence", "document"],
+        help="Compare only the exact implementations for this grouping",
+    )
     parser.add_argument("--output", required=True, type=Path)
     opts = parser.parse_args()
     if opts.output.exists():
         parser.error("Choose a new report path")
-    report = evaluate(opts.fixture, opts.previous_src, calls=opts.calls, cache_mb=opts.cache_mb)
+    report = evaluate(
+        opts.fixture,
+        opts.previous_src,
+        calls=opts.calls,
+        cache_mb=opts.cache_mb,
+        exact_only=opts.exact_only,
+    )
     opts.output.parent.mkdir(parents=True, exist_ok=True)
     with opts.output.open("x", encoding="utf8", newline="\n") as dest:
         dest.write(json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n")

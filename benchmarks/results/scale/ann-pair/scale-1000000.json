@@ -1,0 +1,823 @@
+{
+  "cache_mb": 320,
+  "fixture": {
+    "build_seconds": 11.880413,
+    "build_version": "0.12.0",
+    "control_rows": 6,
+    "corpus_sha256": "9dca6363a64405f7de2dce9842d68d3641bcaab45facf92268789600c0c8ac92",
+    "dimensions": 64,
+    "index_bytes": 564445184,
+    "index_sha256": "c04ce1e661647669e6f68aa47c04dc03c8e5eabca3b9b11cc8d11f5286692123",
+    "protocol": "omnimind-scale-v1",
+    "public_documents": 10000,
+    "public_rows": 1000000,
+    "seed": 20261231,
+    "segments_per_document": 100,
+    "synthetic": true
+  },
+  "graph": {
+    "bytes": 276596484,
+    "sha256": "8c88adccb82d99e77393d81b0ee6e63ed4bcb7231eaaf0ba590235cfe6569178",
+    "shards": 16
+  },
+  "limit": 5,
+  "numpy": "2.6.0",
+  "platform": "Linux",
+  "protocol": "omnimind-ann-pair-v1",
+  "python": "3.12.3",
+  "sqlite": "3.45.1",
+  "trials": [
+    {
+      "engine": "exact",
+      "graph_queries": 0,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 0.128,
+            "cpu_seconds": 8.016123,
+            "max_ms": 7804.5412,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 7804.5412,
+            "p95_ms": 7804.5412,
+            "peak_rss_bytes_to_date": 352129024,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 314249432,
+            "top1_hits": 1,
+            "wall_seconds": 7.804853,
+            "workers": 1,
+            "written_bytes": 7352328
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 8.372,
+            "cpu_seconds": 3.926452,
+            "max_ms": 211.5562,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 116.1681,
+            "p95_ms": 198.4318,
+            "peak_rss_bytes_to_date": 352129024,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 27143423,
+            "top1_hits": 24,
+            "wall_seconds": 3.822469,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 9.223,
+            "cpu_seconds": 0.11015,
+            "max_ms": 93.3623,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 93.3623,
+            "p95_ms": 93.3623,
+            "peak_rss_bytes_to_date": 352129024,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 970979,
+            "top1_hits": 1,
+            "wall_seconds": 0.108426,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 8.75,
+            "cpu_seconds": 3.758589,
+            "max_ms": 173.5168,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 109.9606,
+            "p95_ms": 169.8566,
+            "peak_rss_bytes_to_date": 352129024,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 31468799,
+            "top1_hits": 24,
+            "wall_seconds": 3.657133,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "97ba2e2c356489e0a9b318cd7781552913c0e56460111b68b102486e72c5934f",
+      "source": "previous",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.13.0"
+    },
+    {
+      "engine": "exact",
+      "graph_queries": 0,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 0.401,
+            "cpu_seconds": 2.564272,
+            "max_ms": 2494.4119,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 2494.4119,
+            "p95_ms": 2494.4119,
+            "peak_rss_bytes_to_date": 350486528,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 314249428,
+            "top1_hits": 1,
+            "wall_seconds": 2.494708,
+            "workers": 1,
+            "written_bytes": 7352328
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 8.007,
+            "cpu_seconds": 4.106696,
+            "max_ms": 152.8737,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 127.5465,
+            "p95_ms": 149.7468,
+            "peak_rss_bytes_to_date": 350486528,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 27143419,
+            "top1_hits": 24,
+            "wall_seconds": 3.996603,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 7.976,
+            "cpu_seconds": 0.128835,
+            "max_ms": 125.1978,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 125.1978,
+            "p95_ms": 125.1978,
+            "peak_rss_bytes_to_date": 350486528,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 970975,
+            "top1_hits": 1,
+            "wall_seconds": 0.125373,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 7.63,
+            "cpu_seconds": 4.308592,
+            "max_ms": 175.7619,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 132.5171,
+            "p95_ms": 174.2637,
+            "peak_rss_bytes_to_date": 350486528,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 31468795,
+            "top1_hits": 24,
+            "wall_seconds": 4.194162,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "dc9540ed6d4dc8898eff7bf4779e3299eeb5707c71749b981508b60dd5eaae4b",
+      "source": "current",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.19.0"
+    },
+    {
+      "engine": "exact",
+      "graph_queries": 0,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 0.348,
+            "cpu_seconds": 2.950254,
+            "max_ms": 2874.9311,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 2874.9311,
+            "p95_ms": 2874.9311,
+            "peak_rss_bytes_to_date": 351272960,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 314249428,
+            "top1_hits": 1,
+            "wall_seconds": 2.875244,
+            "workers": 1,
+            "written_bytes": 7352328
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 8.118,
+            "cpu_seconds": 4.042519,
+            "max_ms": 171.3898,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 119.1892,
+            "p95_ms": 166.1007,
+            "peak_rss_bytes_to_date": 351535104,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 27143419,
+            "top1_hits": 24,
+            "wall_seconds": 3.941623,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 10.446,
+            "cpu_seconds": 0.098233,
+            "max_ms": 95.5647,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 95.5647,
+            "p95_ms": 95.5647,
+            "peak_rss_bytes_to_date": 351535104,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 970975,
+            "top1_hits": 1,
+            "wall_seconds": 0.095726,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 7.241,
+            "cpu_seconds": 4.537042,
+            "max_ms": 186.7505,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 142.0404,
+            "p95_ms": 174.2369,
+            "peak_rss_bytes_to_date": 351535104,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 31468795,
+            "top1_hits": 24,
+            "wall_seconds": 4.419129,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "dc9540ed6d4dc8898eff7bf4779e3299eeb5707c71749b981508b60dd5eaae4b",
+      "source": "current",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.19.0"
+    },
+    {
+      "engine": "exact",
+      "graph_queries": 0,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 0.419,
+            "cpu_seconds": 2.452659,
+            "max_ms": 2383.7816,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 2383.7816,
+            "p95_ms": 2383.7816,
+            "peak_rss_bytes_to_date": 351797248,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 314249428,
+            "top1_hits": 1,
+            "wall_seconds": 2.384078,
+            "workers": 1,
+            "written_bytes": 7352328
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 9.131,
+            "cpu_seconds": 3.606899,
+            "max_ms": 157.0629,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 107.8026,
+            "p95_ms": 145.1358,
+            "peak_rss_bytes_to_date": 351797248,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 27143419,
+            "top1_hits": 24,
+            "wall_seconds": 3.504692,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 6.028,
+            "cpu_seconds": 0.170908,
+            "max_ms": 165.5114,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 165.5114,
+            "p95_ms": 165.5114,
+            "peak_rss_bytes_to_date": 351797248,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 970975,
+            "top1_hits": 1,
+            "wall_seconds": 0.165887,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 32,
+            "matching_ids": 160,
+            "overlap": 1.0
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 7.624,
+            "cpu_seconds": 4.321038,
+            "max_ms": 185.4054,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 128.0479,
+            "p95_ms": 180.0685,
+            "peak_rss_bytes_to_date": 351797248,
+            "positives": 24,
+            "rankings_sha256": "61620a0a93a2dd85f8b6626262edd16eebe0910df8bfd257ae49239e63f852bf",
+            "read_bytes": 31468795,
+            "top1_hits": 24,
+            "wall_seconds": 4.197364,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "97ba2e2c356489e0a9b318cd7781552913c0e56460111b68b102486e72c5934f",
+      "source": "previous",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.13.0"
+    },
+    {
+      "engine": "usearch",
+      "graph_queries": 66,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 0.007,
+            "cpu_seconds": 431.347252,
+            "max_ms": 148685.7492,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 148685.7492,
+            "p95_ms": 148685.7492,
+            "peak_rss_bytes_to_date": 126570496,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 1146800940,
+            "top1_hits": 1,
+            "wall_seconds": 148.724596,
+            "workers": 1,
+            "written_bytes": 806532323
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 2.041,
+            "cpu_seconds": 16.104752,
+            "max_ms": 1031.3582,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 404.6718,
+            "p95_ms": 872.9361,
+            "peak_rss_bytes_to_date": 126570496,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 1087496963,
+            "top1_hits": 24,
+            "wall_seconds": 15.674821,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 2.301,
+            "cpu_seconds": 0.446546,
+            "max_ms": 434.4271,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 434.4271,
+            "p95_ms": 434.4271,
+            "peak_rss_bytes_to_date": 126570496,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 34113303,
+            "top1_hits": 1,
+            "wall_seconds": 0.434667,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 2.249,
+            "cpu_seconds": 14.609809,
+            "max_ms": 625.592,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 453.9939,
+            "p95_ms": 553.9734,
+            "peak_rss_bytes_to_date": 126570496,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 1092530947,
+            "top1_hits": 24,
+            "wall_seconds": 14.227768,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "97ba2e2c356489e0a9b318cd7781552913c0e56460111b68b102486e72c5934f",
+      "source": "previous",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.13.0"
+    },
+    {
+      "engine": "usearch",
+      "graph_queries": 66,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 0.727,
+            "cpu_seconds": 1.412283,
+            "max_ms": 1374.2374,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 1374.2374,
+            "p95_ms": 1374.2374,
+            "peak_rss_bytes_to_date": 101601280,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 279169916,
+            "top1_hits": 1,
+            "wall_seconds": 1.374585,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 4.493,
+            "cpu_seconds": 7.290791,
+            "max_ms": 276.6492,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 220.6603,
+            "p95_ms": 274.2945,
+            "peak_rss_bytes_to_date": 103718912,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 78070514,
+            "top1_hits": 24,
+            "wall_seconds": 7.122244,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 3.468,
+            "cpu_seconds": 0.296256,
+            "max_ms": 288.1499,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 288.1499,
+            "p95_ms": 288.1499,
+            "peak_rss_bytes_to_date": 103718912,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 2459403,
+            "top1_hits": 1,
+            "wall_seconds": 0.288377,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 3.563,
+            "cpu_seconds": 9.220006,
+            "max_ms": 434.7868,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 255.4441,
+            "p95_ms": 419.4488,
+            "peak_rss_bytes_to_date": 103718912,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 82461431,
+            "top1_hits": 24,
+            "wall_seconds": 8.980798,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "dc9540ed6d4dc8898eff7bf4779e3299eeb5707c71749b981508b60dd5eaae4b",
+      "source": "current",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.19.0"
+    },
+    {
+      "engine": "usearch",
+      "graph_queries": 66,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 1.916,
+            "cpu_seconds": 0.536316,
+            "max_ms": 521.5413,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 521.5413,
+            "p95_ms": 521.5413,
+            "peak_rss_bytes_to_date": 101494784,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 279169916,
+            "top1_hits": 1,
+            "wall_seconds": 0.521794,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 3.494,
+            "cpu_seconds": 9.409354,
+            "max_ms": 567.4027,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 264.4195,
+            "p95_ms": 456.9434,
+            "peak_rss_bytes_to_date": 103501824,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 78070514,
+            "top1_hits": 24,
+            "wall_seconds": 9.157365,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 2.045,
+            "cpu_seconds": 0.502403,
+            "max_ms": 488.7201,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 488.7201,
+            "p95_ms": 488.7201,
+            "peak_rss_bytes_to_date": 103501824,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 2459403,
+            "top1_hits": 1,
+            "wall_seconds": 0.488958,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 5.13,
+            "cpu_seconds": 6.406696,
+            "max_ms": 252.2374,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 191.6518,
+            "p95_ms": 232.0207,
+            "peak_rss_bytes_to_date": 103501824,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 82461431,
+            "top1_hits": 24,
+            "wall_seconds": 6.237215,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "dc9540ed6d4dc8898eff7bf4779e3299eeb5707c71749b981508b60dd5eaae4b",
+      "source": "current",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.19.0"
+    },
+    {
+      "engine": "usearch",
+      "graph_queries": 66,
+      "modes": {
+        "dense": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 1.266,
+            "cpu_seconds": 0.811767,
+            "max_ms": 789.7615,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 789.7615,
+            "p95_ms": 789.7615,
+            "peak_rss_bytes_to_date": 102473728,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 310803324,
+            "top1_hits": 1,
+            "wall_seconds": 0.790078,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 1.843,
+            "cpu_seconds": 17.845913,
+            "max_ms": 890.2077,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 527.2027,
+            "p95_ms": 848.6231,
+            "peak_rss_bytes_to_date": 103727104,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 1087496947,
+            "top1_hits": 24,
+            "wall_seconds": 17.361817,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        },
+        "hybrid": {
+          "first": {
+            "calls": 1,
+            "calls_per_second": 2.449,
+            "cpu_seconds": 0.420308,
+            "max_ms": 407.6797,
+            "negative_empty": 0,
+            "negatives": 0,
+            "p50_ms": 407.6797,
+            "p95_ms": 407.6797,
+            "peak_rss_bytes_to_date": 103800832,
+            "positives": 1,
+            "rankings_sha256": "f7d60ec60ce66b621e42a639693beee455cefb111230e540eb94c433b223960f",
+            "read_bytes": 34113293,
+            "top1_hits": 1,
+            "wall_seconds": 0.408366,
+            "workers": 1,
+            "written_bytes": 8
+          },
+          "vs_previous_exact": {
+            "exact_ids": 160,
+            "identical_lists": 31,
+            "matching_ids": 159,
+            "overlap": 0.99375
+          },
+          "warm": {
+            "calls": 32,
+            "calls_per_second": 1.707,
+            "cpu_seconds": 19.205193,
+            "max_ms": 1214.877,
+            "negative_empty": 0,
+            "negatives": 8,
+            "p50_ms": 540.3096,
+            "p95_ms": 987.1581,
+            "peak_rss_bytes_to_date": 103997440,
+            "positives": 24,
+            "rankings_sha256": "6044632ba78f7692c98e5316f18f2c53475d56ddce2848a910c9c092ac007e4f",
+            "read_bytes": 1092530937,
+            "top1_hits": 24,
+            "wall_seconds": 18.751756,
+            "workers": 1,
+            "written_bytes": 256
+          }
+        }
+      },
+      "retrieval_sha256": "97ba2e2c356489e0a9b318cd7781552913c0e56460111b68b102486e72c5934f",
+      "source": "previous",
+      "targets_sha256": "9b64b8b4a9dcf08db7d0fbc51aa0e60164b0c56b002ef550ac5a7741f2152b25",
+      "usearch": "2.26.6",
+      "version": "0.13.0"
+    }
+  ]
+}

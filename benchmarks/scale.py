@@ -256,7 +256,7 @@ def _schedule(rows, calls):
     return result
 
 
-def _query(kb, mode, who, target, rows, approx):
+def _query(kb, mode, who, target, rows, approx, *, group_by="evidence"):
     needle = _code(target)
     if mode == "lookup":
         request = LookupRequest(code=needle, required_tags=["model", "v2"])
@@ -268,7 +268,7 @@ def _query(kb, mode, who, target, rows, approx):
         hits = result["hits"]
     else:
         start = time.perf_counter_ns()
-        hits = kb.search(who, needle, mode=mode, limit=5)
+        hits = kb.search(who, needle, mode=mode, limit=5, group_by=group_by)
         elapsed = time.perf_counter_ns() - start
     ids = [h["evidence_id" if mode == "lookup" else "id"] for h in hits]
     for eid, h in zip(ids, hits, strict=True):
@@ -281,6 +281,8 @@ def _query(kb, mode, who, target, rows, approx):
             2 if n < GROUP else 1
         ):
             raise RuntimeError("Wrong document or revision")
+    if group_by == "document" and len({h["document_id"] for h in hits}) != len(hits):
+        raise RuntimeError("Duplicate document in grouped ranking")
     if len(ids) != len(set(ids)) or len(ids) > 5:
         raise RuntimeError("Duplicate or excessive hits")
     top = f"row-{target:08d}"
@@ -294,11 +296,11 @@ def _query(kb, mode, who, target, rows, approx):
     return elapsed, ids, correct
 
 
-def _measure(kb, mode, targets, rows, workers, approx, *, collect=None):
+def _measure(kb, mode, targets, rows, workers, approx, *, collect=None, group_by="evidence"):
     def worker(slot):
         barrier.wait(timeout=30)
         return [
-            (i, _query(kb, mode, who, targets[i], rows, approx))
+            (i, _query(kb, mode, who, targets[i], rows, approx, group_by=group_by))
             for i in range(slot, len(targets), workers)
         ]
 

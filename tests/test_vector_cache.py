@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ import numpy as np
 import pytest
 
 from omnimind.core import KnowledgeBase
-from omnimind.retrieval import Retriever, _best_rows, _TopK
+from omnimind.retrieval import Retriever, _best_rows, _row_scores, _TopK
 from omnimind.types import Principal
 from omnimind.vector_cache import VectorBlocks
 
@@ -194,7 +195,7 @@ def test_reduced_merge_matches_reference_with_ties_and_holes(k, signed):
     rng = np.random.default_rng(1701)
     queries = np.eye(2, 4, dtype=np.float32)
     all_ids, all_scores = [], []
-    top = _TopK(k)
+    top = _TopK(k, signed=signed)
     for i in range(71):
         n = 1024 if i < 70 else 17
         ids = (np.arange(n, dtype=np.int64) + 1024 * i) * 3 + 7
@@ -202,12 +203,98 @@ def test_reduced_merge_matches_reference_with_ties_and_holes(k, signed):
         scores = np.einsum("ij,kj->ik", vectors, queries, optimize=False).max(axis=1)
         all_ids.append(ids)
         all_scores.append(scores)
-        top.add(*_best_rows((ids, vectors), queries, k, signed=signed))
+        top.add(ids, _row_scores(vectors, queries, signed=signed))
     # A full reference sort must not discard the same tied rows as the block selector.
     ids, scores = np.concatenate(all_ids), np.concatenate(all_scores)
     order = np.lexsort((ids, -scores))[:k]
     expected = [(int(ids[r]), float(scores[r])) for r in order if signed or scores[r] > 0.00001]
     assert list(top.finish().items()) == expected
+
+
+def test_later_smaller_ids_win_across_reductions_and_only_final_k_are_sorted(monkeypatch):
+    sorted_sizes = []
+    lexsort = np.lexsort
+
+    def record(keys):
+        sorted_sizes.append(len(keys[0]))
+        return lexsort(keys)
+
+    monkeypatch.setattr(np, "lexsort", record)
+    top = _TopK(5)
+    scores = np.full(32, 0.5, dtype="<f4")
+    scores.flags.writeable = False
+    for block in reversed(range(34)):
+        ids = np.arange(32, dtype="<i8") + 32 * block
+        top.add(ids, scores)
+        assert len(top.blocks) < 16
+        assert not sorted_sizes
+    assert list(top.finish().items()) == [(i, 0.5) for i in range(5)]
+    assert sorted_sizes == [5]
+
+
+@pytest.mark.parametrize("signed", [False, True])
+def test_single_window_threshold_and_clipping_are_preserved(signed):
+    floor = np.float32(0.00001)
+    above = np.nextafter(floor, np.float32(1))
+    below = np.nextafter(floor, np.float32(0))
+    rows = np.array([[-2], [below], [floor], [above], [1.5]], dtype="<f4")
+    rows.flags.writeable = False
+    query = np.ones((1, 1), dtype="<f4")
+    ids = np.arange(5, dtype="<i8")
+    expected = (
+        [(4, 1.0), (3, float(above)), (2, float(floor)), (1, float(below)), (0, -1.0)]
+        if signed
+        else [(4, 1.5), (3, float(above))]
+    )
+    top = _TopK(5, signed=signed)
+    top.add(ids, _row_scores(rows, query, signed=signed))
+    assert list(top.finish().items()) == expected
+    keep, scores = _best_rows((ids, rows), query, 5, signed=signed)
+    assert dict(zip(keep, scores, strict=True)) == dict(expected)
+
+
+@pytest.mark.parametrize("readonly", [False, True])
+@pytest.mark.parametrize("windows", [1, 3])
+def test_custom_measure_keeps_its_buffer_and_cannot_change_previous_scores(readonly, windows):
+    buffer = np.full((3, windows), -3.0, dtype="<f4")
+    buffer[:, -1] = [-1.2, 0.5, 1.2]
+    original = buffer.copy()
+    output = buffer.view()
+    output.flags.writeable = not readonly
+    rows = np.zeros((3, 2), dtype="<f4")
+    queries = np.zeros((windows, 2), dtype="<f4")
+    scores = _row_scores(rows, queries, lambda *_: output, signed=True)
+    np.testing.assert_array_equal(buffer, original)
+    assert not np.shares_memory(output, scores)
+    buffer.fill(0)
+    np.testing.assert_array_equal(scores, [-1.0, 0.5, 1.0])
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_grouping_releases_readonly_spill_payload_before_next_block(custom):
+    # A weakly referenceable equivalent of the shared bytes from a spill read.
+    class Payload(bytearray):
+        pass
+
+    top = _TopK(2, signed=True)
+
+    def view(rows, queries):
+        return rows[:, :1]
+
+    def add_block():
+        raw_ids = np.array([3, 7], dtype="<i8")
+        vectors = np.array([[0.5, 0], [-0.5, 0]], dtype="<f4")
+        payload = Payload(raw_ids.tobytes() + vectors.tobytes())
+        data = memoryview(payload).toreadonly()
+        ids = np.frombuffer(data, dtype="<i8", count=2)
+        rows = np.frombuffer(data, dtype="<f4", offset=raw_ids.nbytes).reshape(2, -1)
+        query = np.array([[1, 0]], dtype="<f4")
+        top.add(ids, _row_scores(rows, query, view if custom else None, signed=True))
+        return weakref.ref(payload)
+
+    previous = add_block()
+    assert previous() is None
+    assert list(top.finish().items()) == [(3, 0.5), (7, -0.5)]
 
 
 def test_cutoff_ties_use_sequence_even_when_input_is_permuted():

@@ -113,3 +113,24 @@ The same exact engine handled 32 hybrid queries per worker group. This table rep
 The temporary-file and all-RAM runs agree on every ordered result for paired configurations. Host noise and the short samples can invert adjacent worker counts. At eight workers the file-backed runs approached two seconds before model inference. Prefer keeping the working set in RAM for concurrent scans. Compare the [optional approximate index](ann.md) separately for workload-specific accuracy and first-use build time.
 
 对于 10 万条 768 维向量，320 MiB 内存足够常驻。8 个线程同时查时，这一轮混合检索 P95 约 300 毫秒；改成 64 MiB 内存加临时文件后约 1960 毫秒。临时文件可以降低内存需求。在高并发场景中，要单独评估磁盘吞吐、建图成本和召回率。
+
+## Exact candidates, ties and grouping
+
+Version 0.19.0 made the exact cutoff deterministic. Equal scores at the boundary retain the lowest sequence IDs. Version 0.19.1 combines up to 16 blocks of IDs and scores before a partial selection and only sorts the final survivors. The grouping path considers up to 400 candidates per pass. The default evidence path in this panel uses 60.
+
+Both versions used the same synthetic fixtures, 320 MiB of exact cache, a single reader and 32 warm requests per mode under Ubuntu 24.04 in WSL on the same shared i9-13900KF as the [graph comparison](ann.md#candidate-reranking-at-scale). Each pair lists the two P95 values in milliseconds, in chronological order within that version. The four launches used old, new, new, old order.
+
+| Rows × dimensions and grouping | 0.19.0 dense | 0.19.1 dense | 0.19.0 hybrid | 0.19.1 hybrid |
+| --- | ---: | ---: | ---: | ---: |
+| [100k × 64, evidence](../benchmarks/results/scale/merge/scale-100000-evidence.json) | 18.5 / 19.7 | 26.9 / 18.4 | 29.7 / 26.0 | 19.2 / 16.1 |
+| [100k × 64, document](../benchmarks/results/scale/merge/scale-100000-document.json) | 96.3 / 93.4 | 58.3 / 75.2 | 71.7 / 85.1 | 70.9 / 71.9 |
+| [100k × 768, evidence](../benchmarks/results/scale/merge/wide-100000-evidence.json) | 97.9 / 97.1 | 298.1 / 103.4 | 221.8 / 88.2 | 133.8 / 73.3 |
+| [100k × 768, document](../benchmarks/results/scale/merge/wide-100000-document.json) | 139.0 / 167.3 | 172.3 / 141.2 | 161.1 / 132.3 | 109.9 / 115.8 |
+| [1M × 64, evidence](../benchmarks/results/scale/merge/scale-1000000-evidence.json) | 167.8 / 147.7 | 91.8 / 126.4 | 173.0 / 164.4 | 95.1 / 173.2 |
+| [1M × 64, document](../benchmarks/results/scale/merge/scale-1000000-document.json) | 627.6 / 433.3 | 472.9 / 325.4 | 592.6 / 413.9 | 440.8 / 276.6 |
+
+Every corresponding list of five IDs matched in order. For the million-row document trials the two new hybrid runs consumed 11.04 and 7.51 CPU seconds over 32 calls, compared with 14.54 and 11.14 previously. The 768-dimensional evidence trials had a slower dense tail. Shared-host noise was substantial. The changes do not guarantee a particular latency on another corpus or host.
+
+To repeat, use the [paired runner](../benchmarks/ann_pair.py) with `--exact-only evidence` or `--exact-only document` and `--previous-src` pointing at the trusted [0.19.0](https://github.com/lamp-agent/omnimind/tree/d4381f54c6725fc9fab2d39a2f6b6ff5ba1fc56c) source directory. Keep the same `ann` environment for both versions.
+
+百万条 64 维合成向量上，合并候选的改动降低了按文档检索的 CPU 开销。六组成对测试中，两种模式的前五名顺序都保持一致。10 万条 768 维向量查证据时，稠密检索一次出现 298.1 毫秒的 P95。请用真实维度和业务查询单独验收。

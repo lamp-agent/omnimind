@@ -125,3 +125,33 @@ guarantee or a ranking against other knowledge systems.
 近似检索仅负责产生候选，随后仍按原始访问范围筛选，再用原始向量重排。快照保存在
 `ann-v1` 下，包含资料的派生向量，需要按原资料同等保护。表中的召回率表示与
 精确向量排序前十名的重合程度。上线前需使用真实问题检查答案和证据命中率。
+
+## Candidate reranking at scale
+
+Once the graph proposes a small set of IDs, the reranker can read just those primary keys. It still checks the full access predicate, document version and vector inside the same SQLite read transaction. The narrower access path avoids a plan that scans the whole authorized collection before checking proposal membership.
+
+The following measurements compare [0.13.0](https://github.com/lamp-agent/omnimind/tree/a072f0dd116ae2619c149cd90f5ee05ff427cd0c) and [0.19.0](https://github.com/lamp-agent/omnimind/tree/d4381f54c6725fc9fab2d39a2f6b6ff5ba1fc56c) under WSL, Ubuntu 24.04, Python 3.12.3, USearch 2.26.6 and an i9-13900KF shared with other processes. The fixtures are synthetic. Each cell lists both warm P95 measurements, in milliseconds. The exact scan budget was 320 MiB, enough to retain each fixture's entire vector matrix.
+
+| Rows × dimensions | Mode | 0.13 graph | 0.19 graph | 0.19 exact | Graph IDs also in exact top five |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [100k × 64](../benchmarks/results/scale/ann-pair/scale-100000.json) | Dense | 95.5 / 111.4 | 51.3 / 58.1 | 34.5 / 70.2 | 160/160 |
+| 100k × 64 | Hybrid | 80.3 / 125.1 | 428.8 / 52.5 | 35.2 / 26.3 | 160/160 |
+| [100k × 768](../benchmarks/results/scale/ann-pair/wide-100000.json) | Dense | 606.5 / 176.0 | 385.8 / 190.6 | 136.3 / 183.9 | 158/160 |
+| 100k × 768 | Hybrid | 688.6 / 211.1 | 187.1 / 158.7 | 184.8 / 111.0 | 158/160 |
+| [1M × 64](../benchmarks/results/scale/ann-pair/scale-1000000.json) | Dense | 872.9 / 848.6 | 274.3 / 456.9 | 149.7 / 166.1 | 159/160 |
+| 1M × 64 | Hybrid | 554.0 / 987.2 | 419.4 / 232.0 | 174.3 / 174.2 | 159/160 |
+
+All 24 positive requests per run retrieved their own vector first. Eight additional requests had no matching code. They still contributed to the top-five comparison, which counts IDs in common for each request. Ordered results did not change between the two versions using the same engine. The first dense request on a fresh graph took 13.4 s, 110.4 s and 148.7 s respectively, including construction. Its cost is excluded from the warm columns. The timings vary considerably, including one 428.8 ms run on the smaller hybrid panel. For a collection that fits in memory, try the default exact path first.
+
+### Reproduce the paired run
+
+Install the `ann` extra and point `--previous-src` at the `src` directory of a trusted older checkout. The [runner](../benchmarks/ann_pair.py) executes that Python code in a child process. Use one frozen fixture per comparison. It checks the SQLite copy, uses the same graph across runs and checks its digest after each trial. It also requires every graph query to return candidates without falling back to an exact scan. For each engine the four process launches follow old, new, new, old order. Each launch runs one first query and 32 serial requests per mode. Initial queries, warm requests and the two query modes are recorded separately.
+
+~~~sh
+python -m benchmarks.scale build work/million --rows 1000000 --dimensions 64
+python -m benchmarks.ann_pair work/million --previous-src ../previous/src --calls 32 --cache-mb 320 --output work/million-pair.json
+~~~
+
+### 选择检索方式
+
+同一个合成索引、同一张近似图上，新旧实现的前五条顺序完全一致。百万条 64 维向量中，近似图的前五项和精确检索重合 159/160。改进候选回查后，近似稠密检索两轮 P95 为 274.3 和 456.9 毫秒，仍慢于本组内存足够时的精确检索。建图的第一次请求另花了约 149 秒。选型时先量出真实维度、活跃授权范围和更新频率，再比较准确率、预热成本和并发延迟。

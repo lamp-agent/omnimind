@@ -20,38 +20,57 @@ from .vector_cache import VectorBlocks
 _KINDS = {"text", "audio", "video", "pdf", "image"}
 
 
-def _best_rows(block, queries, k, measure=None, *, signed=False):
-    ids, vecs = block
+def _row_scores(vecs, queries, measure=None, *, signed=False):
+    """Return one independent score per row, without keeping any input vectors alive."""
     # MaxSim across media windows. A short match should survive unrelated minutes.
     similarities = (
-        measure(vecs, queries)
+        np.asarray(measure(vecs, queries))
         if measure is not None
         else np.einsum("ij,kj->ik", vecs, queries, optimize=False)
     )
-    scores = similarities.max(axis=1)
+    # Only the native dot product owns its output. A custom measure may return a
+    # read-only slice into the block or reuse the same buffer for its next call.
+    if measure is None and similarities.shape[1] == 1:
+        scores = similarities.reshape(-1)
+    else:
+        scores = similarities.max(axis=1)
     if signed:
         if not np.isfinite(scores).all():
             raise RuntimeError("Nonfinite dense cosine similarity")
         np.clip(scores, -1.0, 1.0, out=scores)
+    return scores
+
+
+def _select_rows(ids, scores, k, *, signed):
+    """Select up to k eligible rows without sorting the survivors."""
     ids = np.asarray(ids)
     floor = 0.00001
     if len(scores) > k:
-        # Inspect both sides of the cutoff. A score-only partition may discard
-        # smaller sequence IDs that a later merge can no longer recover.
-        split = np.argpartition(-scores, (k - 1, k))
-        best = split[:k]
-        cutoff = scores[split[k - 1]]
-        if cutoff == scores[split[k]] and (signed or cutoff > floor):
-            higher = best[scores[best] > cutoff]
-            tied = np.flatnonzero(scores == cutoff)
-            slots = k - len(higher)
-            smallest = np.argpartition(ids[tied], slots - 1)[:slots]
-            best = np.concatenate((higher, tied[smallest]))
+        best = np.argpartition(-scores, k - 1)[:k]
+        cutoff = scores[best[-1]]
+        if signed or cutoff > floor:
+            # Only split ties can discard a smaller sequence ID. Count exact
+            # matches rather than partitioning the entire next rank as well.
+            equal = scores == cutoff
+            count = np.count_nonzero(equal)
+            if count > 1:
+                higher = best[scores[best] > cutoff]
+                slots = k - len(higher)
+                if count > slots:
+                    tied = np.flatnonzero(equal)
+                    smallest = np.argpartition(ids[tied], slots - 1)[:slots]
+                    best = np.concatenate((higher, tied[smallest]))
         ids, scores = ids[best], scores[best]
     if not signed:
         keep = scores > floor
         ids, scores = ids[keep], scores[keep]
     return ids, scores
+
+
+def _best_rows(block, queries, k, measure=None, *, signed=False):
+    ids, vecs = block
+    scores = _row_scores(vecs, queries, measure, signed=signed)
+    return _select_rows(ids, scores, k, signed=signed)
 
 
 def _score_block(block, queries, k, measure=None, *, signed=False):
@@ -62,28 +81,34 @@ def _score_block(block, queries, k, measure=None, *, signed=False):
 class _TopK:
     """Merge blocks by descending unrounded score, then ascending sequence ID."""
 
-    def __init__(self, k):
+    def __init__(self, k, *, signed=False):
         self.limit = k
+        self.signed = signed
         self.blocks = []
 
     def add(self, ids, scores):
         if len(ids):
-            self.blocks.append((ids, scores))
-            if len(self.blocks) >= 64:
+            # Spill IDs share a buffer with the whole vector payload. Retain just
+            # the IDs and the independent array produced by _row_scores.
+            self.blocks.append((np.asarray(ids).copy(), scores))
+            if len(self.blocks) >= 16:
                 self._merge()
 
     def _merge(self):
-        ids = np.concatenate([b[0] for b in self.blocks])
-        scores = np.concatenate([b[1] for b in self.blocks])
-        best = np.lexsort((ids, -scores))[: self.limit]
-        self.blocks = [(ids[best], scores[best])]
+        if len(self.blocks) == 1:
+            ids, scores = self.blocks[0]
+        else:
+            ids = np.concatenate([b[0] for b in self.blocks])
+            scores = np.concatenate([b[1] for b in self.blocks])
+        self.blocks = [_select_rows(ids, scores, self.limit, signed=self.signed)]
 
     def finish(self):
         if not self.blocks:
             return {}
         self._merge()
         ids, scores = self.blocks[0]
-        return dict(zip(ids.tolist(), scores.tolist(), strict=True))
+        order = np.lexsort((ids, -scores))
+        return dict(zip(ids[order].tolist(), scores[order].tolist(), strict=True))
 
 
 def _sample_windows(stream, limit=32):
@@ -157,12 +182,13 @@ class Retriever:
             db.execute("SELECT key,value FROM settings WHERE key IN ('epoch','catalog_id')")
         )
         key = (settings.get("catalog_id"), settings["epoch"], where, *params)
-        top = _TopK(k)
+        top = _TopK(k, signed=signed)
 
         def consume(block):
-            if block[1].shape[1] != queries.shape[1]:
+            ids, vecs = block
+            if vecs.shape[1] != queries.shape[1]:
                 raise RuntimeError("Embedding dimension changed. Reindex with one encoder.")
-            top.add(*_best_rows(block, queries, k, measure, signed=signed))
+            top.add(ids, _row_scores(vecs, queries, measure, signed=signed))
 
         def read(after):
             # Stream only authorized vectors from the caller's read snapshot.
