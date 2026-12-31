@@ -36,7 +36,7 @@ omnimind review EVIDENCE_ID -c manuals --tag Model-X --tag v2 --code E17 --field
 
 - 建议使用“故障码: E17”“编号: E17”“SKU: SKU-209”或“Error code: E17”这类独立行。含数字的独立编号如 `E17`、标题如 `## E17` 也可使用。只含字母的编号请加上明确的标签。
 - 同一条目的字段应紧接在编号下方，每行一个键值对。空行、其他编号、普通段落和章节标题会中断关联。编号与字段必须在所选片段内同时完整出现，不跨片段、页面或字幕拼接。
-- 用竖线或制表符分隔的表格，请把编号和带字段名的值写在同一行，如 `| E17 | 处理办法: 复位 |`。只在表头写字段名、下一行只填值的表格需要人工查看。
+- 用竖线或制表符分隔的表格，请把编号和带字段名的值写在同一行，如 `| E17 | 处理办法: 复位 |`。纯文本表格如果仅在上一行标出字段名，请人工核对。具有明确行列关系的单页原生 PDF 可用[表格版面核验](pdf-tables.md)。
 - 引文中的 `code` 保留编号原文的大小写。`code_start` 和 `code_end` 定位编号，`quote_start` 和 `quote_end` 定位字段原文。位置均从证据片段开头按 Unicode 码点从零计数，不含结束位置。
 
 ## Lookup and review
@@ -87,7 +87,7 @@ Remedy: Reset
 
 - Use a standalone label such as `Code: E17`, `Error code: E17` or `SKU: SKU-209`. A standalone code or Markdown heading containing a digit, such as `E17` or `## E17`, also works. Label alphabetic codes explicitly.
 - Keep the fields on consecutive lines under the identifier. A blank line, a paragraph, a section heading or a new identifier ends the association. No information is borrowed from adjacent segments, pages or subtitle cues.
-- For pipe- or tab-separated rows, put one identifier and its named field in the same row, such as `| E17 | Remedy: Reset |`. The checker does not reconstruct column headers from another row.
+- For pipe- or tab-separated rows, put one identifier and its named field in the same row, such as `| E17 | Remedy: Reset |`. For plain text, keep labels next to the value. A [native PDF table](pdf-tables.md) can also use a header row when the column geometry is unambiguous.
 - The returned `code` preserves the original spelling. Both `text[code_start:code_end]` and `text[quote_start:quote_end]` refer to the selected evidence text, using zero-based Unicode code point offsets with exclusive ends.
 - Omit `code` for a plain field check. If the checker sees several distinct identifiers in one segment without a requested code, it marks that segment as missing. Resolve ambiguous layouts against the original.
 

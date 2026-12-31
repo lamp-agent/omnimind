@@ -7,7 +7,7 @@ import mimetypes
 import os
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from html import escape
 from ipaddress import ip_address
 from pathlib import Path
@@ -25,10 +25,14 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__
+from .activity import Trace, Usage, observed
 from .answer import reader_mode
 from .config import Access
 from .config import home as data_home
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
+from .moment_quotes import MomentQuoteRequest, locate_quotes
+from .regions import RegionRequest, locate_regions
+from .ticket import TicketRequest, resolve_ticket
 from .types import Principal
 
 if TYPE_CHECKING:
@@ -78,7 +82,8 @@ def _loopback(host: str | None) -> bool:
 class _Boundary:
     """Check authority before parsing multipart, including streamed requests."""
 
-    def __init__(self, app: ASGIApp, access: Access, max_bytes: int):
+    def __init__(self, app: ASGIApp, access: Access, max_bytes: int, usage: Usage):
+        self.usage = usage
         self.app = app
         self.access = access
         self.max_bytes = max_bytes
@@ -137,9 +142,15 @@ class _Boundary:
                 raise HTTPException(413, "Request exceeds the configured size limit")
             return message
 
+        status = 500
+
         async def headers(message: Message) -> None:
+            nonlocal status
             if message["type"] == "http.response.start":
+                status = message["status"]
                 outgoing = MutableHeaders(scope=message)
+                if trace is not None:
+                    outgoing["X-OmniMind-Request-Id"] = trace.id
                 outgoing["Cache-Control"] = "private, no-store"
                 outgoing["X-Content-Type-Options"] = "nosniff"
                 outgoing["Content-Security-Policy"] = _CSP
@@ -147,11 +158,26 @@ class _Boundary:
                 outgoing["Referrer-Policy"] = "no-referrer"
             await send(message)
 
-        denial = await self._check(request, path, budget)
-        if denial is not None:
-            await denial(scope, receive, headers)
-            return
-        await self.app(scope, bounded, headers)
+        tracked = (
+            path.startswith("/api/") and path not in _PUBLIC and path != "/api/usage"
+        ) or path.startswith("/integrations/lampos/")
+        with Trace(self.usage) if tracked else nullcontext() as trace:
+            try:
+                denial = await self._check(request, path, budget)
+                if denial is not None:
+                    return await denial(scope, receive, headers)
+                if trace is not None and path.startswith("/api/"):
+                    try:
+                        trace.admit(request.state.principal)
+                    except HTTPException as exc:
+                        await JSONResponse(
+                            {"detail": exc.detail}, exc.status_code, headers=exc.headers
+                        )(scope, receive, headers)
+                        return
+                await self.app(scope, bounded, headers)
+            finally:
+                if trace is not None:
+                    trace.finish(scope, status)
 
 
 def _principal(request: Request) -> Principal:
@@ -462,9 +488,15 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         redoc_url=None,
         form_limits={"max_fields": 12, "max_files": 1, "max_part_size": 32 * 1024},
     )
-    app.add_middleware(_Boundary, access=access, max_bytes=max_bytes)
+    usage = Usage()
+    app.add_middleware(_Boundary, access=access, max_bytes=max_bytes, usage=usage)
     _errors(app)
     api = APIRouter(prefix="/api", dependencies=[Depends(HTTPBearer(auto_error=False))])
+
+    @api.get("/usage")
+    def usage_for_grant(who: Who) -> dict:
+        """Current worker's counters for the authenticated scope. Polling is excluded."""
+        return usage.view(who)
 
     @api.get("/status", response_model=Status)
     def status(who: Who):
@@ -560,50 +592,65 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
             content_disposition_type="inline" if inline else "attachment",
         )
 
+    @api.post("/search/quotes")
+    def search_quotes(who: Who, body: MomentQuoteRequest) -> dict:
+        """Find exact words in timed subtitles or speech transcripts."""
+        return observed(locate_quotes(kb, who, body))
+
+    @api.post("/evidence/{evidence_id}/regions")
+    def regions(who: Who, evidence_id: str, body: RegionRequest) -> dict:
+        """Locate a literal quotation on a PDF or OCR preview."""
+        return observed(locate_regions(kb, who, evidence_id, body))
+
+    @api.post("/ticket")
+    def ticket(who: Who, body: TicketRequest) -> dict:
+        """Check a support question against records for a single model and version."""
+        return observed(resolve_ticket(kb, who, body))
+
     @api.post("/lookup")
     def lookup_code(who: Who, body: LookupRequest) -> dict:
         """Find complete identifiers in current authorized texts, filtered by every required tag."""
-        return lookup(kb, who, body)
+        return observed(lookup(kb, who, body))
 
     @api.post("/review")
     def review(who: Who, body: ReviewRequest) -> dict:
         """Check a literal field or inspect selected original media. No implicit fallback search."""
-        return review_evidence(kb, who, body)
+        return observed(review_evidence(kb, who, body))
 
     @api.post("/search", response_model=list[Hit])
     def search(who: Who, body: Search):
         """Search by query, evidence_id or both. For as_of, supply an ISO timestamp with timezone."""
-        return kb.search(who, **body.model_dump())
+        return observed(kb.search(who, **body.model_dump()))
 
     @api.post("/search/history", response_model=list[Hit])
     def search_history(who: Who, body: HistoryRequest):
         """Keep the first two current matches, then fill using explicit earlier questions."""
-        return kb.search_history(who, **body.model_dump())
+        return observed(kb.search_history(who, **body.model_dump()))
 
     @api.post("/search/sources", response_model=list[Hit])
     def search_sources(who: Who, body: SourceRequest):
         """Restrict to 1..6 cited sources unless other sources are explicitly requested."""
-        return kb.search_sources(who, **body.model_dump())
+        return observed(kb.search_sources(who, **body.model_dump()))
 
     @api.post("/search/pages", response_model=list[Hit])
     def search_pages(who: Who, body: PageRequest):
         """Search PDF pages using passage and whole-page rankings."""
-        return kb.search_pages(who, **body.model_dump())
+        return observed(kb.search_pages(who, **body.model_dump()))
 
     @api.post("/search/attachments", response_model=AttachmentResults)
     def search_with_attachments(who: Who, body: AttachmentRequest):
         """Search documents and follow explicit media links from anywhere in each revision."""
-        return kb.search_with_attachments(who, **body.model_dump())
+        return observed(kb.search_with_attachments(who, **body.model_dump()))
 
     @api.post("/search/moments", response_model=list[Moment])
     def moments(who: Who, body: MomentRequest):
         """Match one event or a short series in order and return the original segments."""
-        return kb.moments(who, **body.model_dump())
+        return observed(kb.moments(who, **body.model_dump()))
 
     @api.post("/search/sequence", response_model=list[EventPair])
     def sequence(who: Who, body: SequenceQuery):
         """Find one ordered pair per audio or video revision. max_gap is in seconds."""
-        return kb.sequence(who, **body.model_dump())
+        return observed(kb.sequence(who, **body.model_dump()))
 
     @api.post("/search/media", response_model=list[Hit])
     def search_media(
@@ -622,21 +669,23 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         if kinds and (len(kinds) != len(set(kinds)) or len(kinds) > 5):
             raise HTTPException(422, "Expected up to five distinct modalities")
         with _stage(file, max_bytes) as (path, _label):
-            return kb.search(
-                who,
-                query,
-                media=path,
-                collection=collection,
-                limit=limit,
-                mode=mode,
-                modalities=kinds,
-                group_by=group_by,
-                as_of=as_of,
+            return observed(
+                kb.search(
+                    who,
+                    query,
+                    media=path,
+                    collection=collection,
+                    limit=limit,
+                    mode=mode,
+                    modalities=kinds,
+                    group_by=group_by,
+                    as_of=as_of,
+                )
             )
 
     @api.get("/evidence/{evidence_id}", response_model=Hit)
     def evidence(who: Who, evidence_id: str):
-        return kb.evidence(who, evidence_id)
+        return observed(kb.evidence(who, evidence_id))
 
     @api.put("/bindings/{text_id}/{media_id}", response_model=Binding)
     def bind_media(who: Who, text_id: str, media_id: str, body: TextRange):
@@ -668,12 +717,12 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     @api.post("/answer", response_model=Answer)
     def answer(who: Who, body: ChatQuestion):
         """Ask a new question, optionally restricted to previously cited sources."""
-        return kb.answer(who, **body.model_dump(exclude_unset=True))
+        return observed(kb.answer(who, **body.model_dump(exclude_unset=True)))
 
     @api.post("/perceive", response_model=Answer)
     def perceive(who: Who, body: Review):
         """Review retrieved media, a single pin, or two to six explicitly selected segments."""
-        return kb.perceive(who, **body.model_dump())
+        return observed(kb.perceive(who, **body.model_dump()))
 
     @api.post("/perceive/media", response_model=Answer)
     def perceive_media(
@@ -690,7 +739,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         if evidence_id is not None or evidence_ids is not None or choices is not None:
             raise HTTPException(422, "To select evidence by ID, send JSON to /api/perceive")
         with _stage(file, max_bytes) as (path, _label):
-            return kb.perceive(who, query, collection=collection, limit=limit, media=path)
+            return observed(kb.perceive(who, query, collection=collection, limit=limit, media=path))
 
     from .mcp_remote import bridge_router
 

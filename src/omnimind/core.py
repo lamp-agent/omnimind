@@ -152,6 +152,8 @@ class KnowledgeBase(Catalog):
     def _extractor_for(self, kind: str) -> str:
         if self._rgb_images and kind == "image":
             return self._extractor + _RGB_SUFFIX
+        if kind in {"audio", "video"} and getattr(self.enricher, "asr", None):
+            return self._extractor + "/asr-alignment-v2"
         return self._extractor
 
     def ingest(

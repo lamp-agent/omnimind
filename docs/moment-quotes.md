@@ -1,0 +1,114 @@
+# Timed quotations · 音视频原话定位
+
+[中文说明](#音视频原话定位) · [Moment retrieval](moment.md) · [Speech transcription](enrich.md) · [Media review](perception.md)
+
+## Find the line
+
+A technician remembers hearing “check the inlet” during a training video. Use `quotes` to locate those words in timed transcripts and subtitles. Choose `moments` for a description such as “the technician opens a valve, then a light turns green”.
+
+```sh
+omnimind quotes "check the inlet" -c training --channel speech -n 5
+omnimind quotes "check the inlet" --evidence-id EVIDENCE_ID
+```
+
+Send the same request to `POST /api/search/quotes` with your normal library credentials.
+
+```json
+{
+  "phrase": "check the inlet",
+  "channel": "speech",
+  "collection": "training",
+  "limit": 5
+}
+```
+
+`phrase` accepts 2–160 printable characters on a single line. Use `speech`, `subtitle` or `any` (default). Select a collection and up to eight `required_tags` to narrow the search. Each result must have all requested tags. To inspect known segments directly, pass one to six distinct `evidence_ids`. All must be available and within the requested scope. The result limit is 1–20, with a default of five.
+
+A `located` result reports each matched `quote`, `channel`, `evidence_id` and its absolute `start` and `end` in seconds. Check `precision` before using the offsets.
+
+| Precision | Time bounds |
+| --- | --- |
+| `word` | First to last matching ASR word, with complete ordered alignment for that utterance |
+| `utterance` | The entire recognized phrase or sentence when word alignment is incomplete |
+| `cue` | An embedded or standalone subtitle's display interval |
+
+If a subtitle spans a cut, each returned part stays within its own evidence window and has `clipped: true`. Inspect adjacent parts to recover the complete interval. A standalone subtitle file has its own timeline and no automatic link to a video.
+
+The default `match` value, `literal`, ignores ASCII case and collapses whitespace. It preserves punctuation and accepts `E17` in `故障E17` while rejecting `X-E17`, `E170` and `E17.2`. A match must fit inside one timed entry. The lookup never treats a title, OCR text or image description as spoken words.
+
+### Allow a comma between English words
+
+A speaker pauses after “check” and the transcript reads “check, the inlet”. The following request can find the line even when the search phrase omits the comma.
+
+```json
+{
+  "phrase": "check the inlet",
+  "match": "words",
+  "channel": "speech",
+  "collection": "training"
+}
+```
+
+In `words` mode, `quote` still contains the original `check, the inlet`. The result carries `normalized: true` when the comma rule was needed and `normalized: false` for a literal match. Both the quote and the timestamps come from the original text and its timings.
+
+The extra rule works only for runs of lowercase English words, each at least two letters long except the article `a`. It accepts a space or tab between words, optionally preceded by one comma (`,` or `，`). It never adds or skips a word. It preserves case when applying this extra rule and leaves numbers, contractions, dotted abbreviations, uppercase acronyms and hyphenated codes to literal matching. The rule also skips entries with common English negations such as “no”, “not” and “never”.
+
+For speech, an extra match needs complete word alignment for the utterance, with a separate timestamp for each matched word. The `words` search always stays on one line. It skips repeated matches in a cue or utterance when separate timings cannot distinguish them. For multiline subtitles, use the default `literal` mode.
+
+An `insufficient` result means the search found no matching timed text. Speech requires [ASR during ingestion](enrich.md). Transcription errors, missing subtitles, differences in punctuation and phrases split across entries can all hide genuine speech. A lookup without explicit IDs checks the first 1,024 indexed text candidates in catalog order. A true `truncated` flag means that more hits or unchecked candidates remain. Narrow the collection, add tags or check known IDs.
+
+## Check the original recording
+
+To verify what a speaker said while a light changed color, select the video evidence ID from a hit. [Configure a reviewer](perception.md) with both image and audio input. Review transmits samples from the selected evidence windows to that reviewer. Quote lookup alone runs locally without a model call.
+
+```sh
+omnimind review EVIDENCE_ID --question "What do you hear and what color is the light?" --require-channel audio --require-channel frame
+```
+
+For `POST /api/review`, supply the same evidence ID and the required observation kinds.
+
+```json
+{
+  "evidence_ids": ["EVIDENCE_ID"],
+  "question": "What do you hear and what color is the light?",
+  "require_channels": ["audio", "frame"]
+}
+```
+
+Use `audio` for a sound sample, `frame` for a video image, `image` for a still and `pdf` for a rendered page. Each selected item must supply every required kind before the model is called. Its citations must also cover each kind across the returned observations for that item. Missing support yields no observation. Omit `require_channels` to keep the usual review behavior.
+
+Review samples the selected segment, which may be longer than the matched line. Citations identify the samples used. They cannot certify that the words and light change were simultaneous or that an observation was interpreted correctly. Inspect the original around the reported offsets for that level of detail.
+
+## Evaluation protocol v1
+
+`python -m benchmarks.moment_quotes` uses four generated four-second Matroska clips. Each clip contains two shots, one cut at 2.0 seconds and three embedded SRT cues. Cues occupy 0.35–0.95, 1.40–2.40 and 2.80–3.60 seconds. The second cue spans the picture change. The 12 literal probes and 12 near misses include altered codes, mixed scripts and reordered words. No speech model is involved.
+
+The optional speech experiment uses the 73-recording [English speech diagnostic](enrich.md). Run `python -m benchmarks.moment_quotes --speech-corpus validation.parquet --model PATH` with DuckDB, the speech dependencies and a local Whisper model. It selects up to four middle words from each normalized human reference. For each probe, replace the last word with the last word of the next eligible recording in cyclic order. Keep the first changed phrase absent from every normalized reference. The resulting 73 negatives test missing quotations against reference transcripts. There are no independent word-level time labels. Report the count and duration of word-aligned results without treating them as validated timings.
+
+Both runs check their question and corpus manifest hashes before ingestion. The library is temporary. No input files or query text are included in the aggregate JSON. Choose a fresh filename with `--output`. Each question runs through lexical search, default literal lookup (`quote`) and the optional comma rule (`words`), with up to five results per method. Check recording identity at ranks 1 and 5, other-source contamination on positives, empty results on negatives, truncation and the median duration of a correct first result. For embedded subtitles only, count complete interval matches. All returned bounds together must cover the exact original cue without gaps or other sources, within a tolerance of two milliseconds. A search hit is a candidate, so a nonempty lexical response does not mean the engine answered a question.
+
+The `words` report separately counts correct first results that needed the comma rule, positives with any extra match from another recording and negatives with any extra match. Compare the total hit and empty counts as well. Some literal hits may drop out of `words` mode under the single-line and timing rules. The initial lexical and literal results on the English recordings were known when the comma rule was designed.
+
+### Embedded subtitle results
+
+| Method | Correct source first | Full cue with correct source | Missing line returned empty | Median first correct span |
+| --- | ---: | ---: | ---: | ---: |
+| Lexical search | 12/12 | 0/12 | 0/12 | 2.0 s |
+| Literal quote | 12/12 | 12/12 | 12/12 | 0.6 s |
+| Words | 12/12 | 12/12 | 12/12 | 0.6 s |
+
+All three methods found the video first on every positive. No subtitle probe required the extra comma rule. The difference here comes from using explicit cue timing and requiring the entire line to match. These generated clips test subtitle handling, including cuts. They do not measure recognition of real speech.
+
+## 音视频原话定位
+
+只记得培训视频里说过“检查进水口”，可以用 `omnimind quotes "检查进水口" -c training` 查字幕和带时间的转写。设为 `--channel speech` 只查语音转写，需在入库时启用语音识别。用 `--channel subtitle` 只查字幕。若只记得事件顺序，例如先打开阀门，再亮绿灯，可以用 [moments](moment.md) 找候选片段。
+
+英文转写里多了一个停顿逗号时，可在请求中加 `"match": "words"`。例如搜索 `check the inlet`，命中 `check, the inlet` 时，`quote` 保留原文，`normalized` 为真。逐字命中时该标志为假。默认的 `literal` 保留既有返回格式。
+
+额外匹配只接受同一行内连续的小写英文单词，逗号后须有空格或制表符。含数字、缩写、连字符或常见英文否定词的表达不做这项放宽。语音还必须有完整、顺序一致的逐词时间，无法区分重复位置时会跳过该条。跨行字幕仍可用默认模式查找。
+
+`located` 给出线索和相对原件起点的秒数。`word` 表示匹配词的估计时间，`utterance` 表示整段转写时间，`cue` 表示字幕显示时间。一条字幕可能跨越镜头切换，此时 `clipped` 会标出被切分的时间范围。独立字幕文件的时间轴需要自行与视频核对。
+
+`insufficient` 只说明没有找到相符的定时文本。转写错误、漏字、标点不同或跨句都可能使原话无法匹配。若 `truncated` 为真，可以缩小范围或用 `--evidence-id` 指定片段。若需要同时核对声音和画面，给 `review` 同时指定 `--require-channel audio` 和 `--require-channel frame`。每个所选片段都要能提供两类样本，返回的引用也要覆盖两者。模型看到的是抽样内容，判断声画是否同步仍需在原件上复看。
+
+在 4 个含内嵌字幕和镜头切换的合成视频上，三种方式均找对了 12 道正例的来源。两种原话定位都复原了全部 12 个字幕区间，对 12 个近似的无匹配短语都返回空结果。这组题没有用到逗号放宽规则。另一个实验使用 73 段有人工参考文本的英文语音，每条原句配一个替换末词的反例。语音参考仅能评估来源，没有独立的逐词时间标注。

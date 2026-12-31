@@ -12,6 +12,7 @@ import threading
 import unicodedata
 from bisect import bisect_right
 from dataclasses import replace
+from numbers import Real
 from pathlib import Path
 
 import httpx
@@ -78,6 +79,58 @@ def _fingerprint(directory: Path) -> str:
             while data := f.read(1024 * 1024):
                 h.update(data)
     return h.hexdigest()[:16]
+
+
+def _finite_time(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _word_windows(record, absolute, starts, stops) -> dict[int, list[tuple[str, float, float]]]:
+    """Split only a complete, ordered alignment. Preserve the transcript's exact characters."""
+    words = getattr(record, "words", None)
+    if not isinstance(words, (tuple, list)):
+        return {}
+    pieces = {}
+    offset = 0
+    lower = max(0.0, record.start)
+    for word in words:
+        token = getattr(word, "word", None)
+        begin, end = getattr(word, "start", None), getattr(word, "end", None)
+        if (
+            not isinstance(token, str)
+            or not token.strip()
+            or not _finite_time(begin)
+            or not _finite_time(end)
+            or not lower <= begin < end <= record.end
+        ):
+            return {}
+
+        # Whisper may include a leading space in a token. Take separators from
+        # the sentence itself and require every other character in source order.
+        previous = offset
+        while offset < len(record.text) and record.text[offset].isspace():
+            offset += 1
+        token = token.strip()
+        if not record.text.startswith(token, offset):
+            return {}
+        offset += len(token)
+        lower = end
+
+        # Adjacent shots get one copy per word. Overlapping windows intentionally
+        # share boundary context. Never emit a partial alignment after clipping.
+        a, b = absolute(begin), absolute(end)
+        middle = (a + b) / 2
+        first, stop = bisect_right(stops, middle), bisect_right(starts, middle)
+        if not a < b or first >= stop:
+            return {}
+        for idx in range(first, stop):
+            pieces.setdefault(idx, []).append((record.text[previous:offset], a, b))
+    return {} if record.text[offset:].strip() else pieces
 
 
 class Enricher:
@@ -270,31 +323,34 @@ class Enricher:
 
         aligned: dict[int, list[dict]] = {}
         for rec in records:
-            left, right = absolute(rec.start), absolute(rec.end)
-            if not rec.text.strip() or right <= left:
+            text = getattr(rec, "text", None)
+            if not isinstance(text, str) or not text.strip():
                 continue
-            # Keep a word in each window that contains its midpoint. Contiguous
-            # shots get one copy. Overlapping windows retain boundary context.
-            pieces: dict[int, list[tuple[str, float, float]]] = {}
-            for word in rec.words or ():
-                a = max(left, min(right, absolute(word.start)))
-                b = max(a, min(right, absolute(word.end)))
-                middle = (a + b) / 2
-                for idx in range(
-                    min(len(group) - 1, bisect_right(stops, middle)), bisect_right(starts, middle)
-                ):
-                    pieces.setdefault(idx, []).append((word.word, a, b))
+            begin, finish = getattr(rec, "start", None), getattr(rec, "end", None)
+            # Without a reliable sentence clock only the decoded group is known.
+            left, right = absolute(0), absolute(len(wave) / 16000)
+            pieces = {}
+            if _finite_time(begin) and _finite_time(finish) and begin < finish:
+                if finish <= 0 or begin >= end - start:
+                    continue
+                a, b = absolute(begin), absolute(finish)
+                if a < b:
+                    left, right = a, b
+                    pieces = _word_windows(rec, absolute, starts, stops)
             if not pieces:
-                pieces[bisect_right(starts, (left + right) / 2) - 1] = []
+                # Store the sentence once. Retain its full interval so timed
+                # search can mark a citation clipped at the selected window.
+                idx = bisect_right(starts, (left + right) / 2) - 1
+                aligned.setdefault(idx, []).append(
+                    {"start": left, "end": right, "text": text.strip(), "words": []}
+                )
+                continue
             for idx, tokens in pieces.items():
                 lower, upper = starts[idx], stops[idx]
-                text = rec.text if len(pieces) == 1 else "".join(t[0] for t in tokens)
-                if not text.strip():
-                    continue
+                text = "".join(t[0] for t in tokens)
                 words = [
                     {"text": value.strip(), "start": max(lower, a), "end": min(upper, b)}
                     for value, a, b in tokens
-                    if value.strip() and b > a
                 ]
                 aligned.setdefault(idx, []).append(
                     {

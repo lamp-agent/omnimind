@@ -122,3 +122,13 @@ CPU measurements on Windows with Python 3.12, faster-whisper 1.2.1, CTranslate2 
 | Base.en, joint windows | 9.74% | Hybrid | 69/73 | 73/73 | 0.96621 |
 
 With Tiny, joint context reduced transcript errors from 162 to 137. Hybrid top-1 stayed the same and top-5 lost one source. This regression illustrates why recognition and retrieval need separate measures. Switching to the [English-only Base.en checkpoint](https://huggingface.co/Systran/faster-whisper-base.en) yielded 112 errors and recovered the top-5 miss. Dense and hybrid tied on the reported metrics. This is known-phrase lookup on a small development sample used during iteration. Results do not establish performance on spontaneous conversation, multilingual recordings, nonspeech audio or general knowledge questions.
+
+## Word timing at a cut
+
+When a recognition segment spans two windows, OmniMind checks that joining the recognized words reconstructs the complete sentence and that their times preserve the order. If either check fails, the complete utterance stays available with coarse timing and an empty word list. An utterance can extend beyond its containing evidence window. The [timed quote search](moment-quotes.md) intersects playback with the selected window and reports clipping.
+
+To refresh an earlier library, ingest the original audio and video again with ASR enabled or rescan the synchronized folder. The new alignment policy publishes an updated revision once. Text and image records keep their extraction profiles. Existing citations still identify the old revision.
+
+### 跨片段转写
+
+一句话跨过切分点时，系统会核对逐词文字和时间顺序。词表丢字或顺序异常时保留整句和粗略时间，不再标注逐词起止时间。整句的时间可能跨越当前片段，播放请取二者的交集。启用 ASR 后重新导入音视频，或重新同步资料夹，即可应用新校验规则。已有引用仍然指向此前的修订。

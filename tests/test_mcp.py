@@ -669,6 +669,9 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
         assert {tool.name for tool in tools} == {
             "kb_collections",
             "kb_lookup",
+            "kb_ticket",
+            "kb_quotes",
+            "kb_regions",
             "kb_review",
             "kb_search",
             "kb_search_media",
@@ -690,6 +693,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             "field",
             "expected",
             "question",
+            "require_channels",
         }
         assert {name for name, props in schemas.items() if "group_by" in props} == {"kb_search"}
         assert {name for name, props in schemas.items() if "prior_questions" in props} == {
@@ -946,6 +950,30 @@ async def _check_lookup_review(client, request, home, tmp_path, forbidden, forei
         assert hit["document_id"] == doc["id"] and "E17" in hit["quote"]
         excerpt = (await request("kb_evidence", evidence_id=eid)).structuredContent["text"]
         assert excerpt[hit["quote_start"] : hit["quote_end"]] == hit["quote"]
+        answer = await request(
+            "kb_ticket", question="Model-X v2 报 E17 怎么处理？", collection="manuals"
+        )
+        assert answer.structuredContent["answer"] == "打开帮助页"
+        assert answer.structuredContent["citations"][0]["evidence_id"] == eid
+        assert "internal-path" not in answer.content[0].text
+        cues = tmp_path / "clip.srt"
+        cues.write_text(
+            "1\n00:00:01,250 --> 00:00:02,750\nPress the blue control.\n", encoding="utf8"
+        )
+        kb.ingest(owner, cues, "manuals", source="internal-path-subtitles", tags=tags)
+        timed = await request("kb_quotes", phrase="blue control", channel="subtitle", **filters)
+        assert "internal-path" not in timed.content[0].text
+        [found] = timed.structuredContent["hits"]
+        assert (found["start"], found["end"]) == (1.25, 2.75)
+        for name, arguments in (
+            (
+                "kb_quotes",
+                {"phrase": "blue control", "evidence_ids": [found["evidence_id"], forbidden]},
+            ),
+            ("kb_ticket", {"question": "Model-X v2 报 E17 怎么处理？", "collection": "private"}),
+            ("kb_regions", {"evidence_id": foreign, "quote": "secret"}),
+        ):
+            assert (await client.call_tool(name, arguments)).isError
         query = {"evidence_ids": [eid], "field": "处理办法", **filters}
         checked = await request("kb_review", **query, expected="打开帮助页")
         assert len(checked.content) == 1 and "internal-path" not in checked.content[0].text
@@ -1129,6 +1157,9 @@ async def _check_page_search(request, home, tmp_path):
         evidence = await request("kb_evidence", evidence_id=hit["id"])
         assert evidence.structuredContent["page"] == hit["page"]
         assert evidence.structuredContent["text"] == hit["text"]
+        boxes = await request("kb_regions", evidence_id=hit["id"], quote="pavilion")
+        assert boxes.structuredContent["status"] == "located"
+        assert boxes.structuredContent["regions"] and "internal-path" not in boxes.content[0].text
 
     build_page_index(db, owner, collection="manuals")
     ready = await request("kb_search", **params, collection="manuals", limit=1)

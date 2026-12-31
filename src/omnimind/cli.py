@@ -171,6 +171,12 @@ def review_selected(
     ] = None,
     expected: str | None = None,
     question: str | None = None,
+    require_channel: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--require-channel", help="Require cited media from this channel. Can be repeated."
+        ),
+    ] = None,
     collection: Library = None,
     tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
 ):
@@ -184,11 +190,82 @@ def review_selected(
         field=field,
         expected=expected,
         question=question,
+        require_channels=require_channel,
         collection=collection,
         required_tags=tag,
     )
     who = _who()
     output(review_evidence(Catalog(home()), who, request))
+
+
+@app.command("ticket")
+def ticket(
+    question: Annotated[str, typer.Argument()],
+    collection: Library = None,
+    code: str | None = None,
+    field: str | None = None,
+    expected: str | None = None,
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+):
+    """Check one support question against records for a model and firmware version."""
+    from .storage import Catalog
+    from .ticket import TicketRequest, resolve_ticket
+
+    request = TicketRequest(
+        question=question,
+        collection=collection,
+        code=code,
+        field=field,
+        expected=expected,
+        required_tags=tag,
+    )
+    who = _who()
+    output(resolve_ticket(Catalog(home()), who, request))
+
+
+@app.command("quotes")
+def timed_quotes(
+    phrase: Annotated[str, typer.Argument()],
+    collection: Library = None,
+    channel: str = "any",
+    match: Annotated[
+        str, typer.Option(help="literal or words (allow a pause between words)")
+    ] = "literal",
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+    evidence_id: Annotated[list[str] | None, typer.Option("--evidence-id")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=20)] = 5,
+):
+    """Locate a literal phrase in timed speech or subtitles."""
+    from .moment_quotes import MomentQuoteRequest, locate_quotes
+    from .storage import Catalog
+
+    request = MomentQuoteRequest(
+        phrase=phrase,
+        match=match,
+        collection=collection,
+        channel=channel,
+        required_tags=tag,
+        evidence_ids=evidence_id,
+        limit=limit,
+    )
+    who = _who()
+    output(locate_quotes(Catalog(home()), who, request))
+
+
+@app.command("regions")
+def regions(
+    evidence_id: Annotated[str, typer.Argument()],
+    quote: Annotated[str, typer.Argument()],
+    quote_start: int | None = None,
+    quote_end: int | None = None,
+):
+    """Locate a quoted passage on its source PDF page or OCR image."""
+    from .regions import RegionRequest, locate_regions
+    from .storage import Catalog
+
+    request = RegionRequest(quote=quote, quote_start=quote_start, quote_end=quote_end)
+    who = _who()
+    output(locate_regions(Catalog(home()), who, evidence_id, request))
 
 
 @app.command()

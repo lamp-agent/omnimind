@@ -13,6 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .activity import observed
 from .types import Principal
 
 
@@ -51,7 +52,7 @@ def bridge_router(kb, who_type) -> APIRouter:
             raise HTTPException(422, "Invalid MCP tool or arguments") from None
         blocks, result = _invoke(kb, who, args)
         return {
-            "result": result,
+            "result": observed(result, tool=body.name),
             "blocks": [block.model_dump(mode="json", by_alias=True) for block in blocks],
         }
 

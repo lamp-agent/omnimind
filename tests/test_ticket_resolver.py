@@ -1,0 +1,170 @@
+"""Support tickets through a real, revisioned catalog with independent grants."""
+
+from __future__ import annotations
+
+from contextlib import closing
+
+import pytest
+
+from omnimind.core import KnowledgeBase
+from omnimind.storage import Catalog, ReadingScope
+from omnimind.ticket import TicketRequest, resolve_ticket
+from omnimind.types import Principal
+
+_EDITOR = Principal("east", frozenset({"*"}), True)
+_READER = Principal("east", frozenset({"service"}))
+_QUESTION = "Perch v6.3.4 报 qz-54，怎么处理？"
+_MANUAL = "故障码: QZ-54\n处理办法: 更换滤芯"
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    root = tmp_path / "catalog"
+    with closing(KnowledgeBase(root)) as kb:
+
+        def publish(
+            source,
+            text=_MANUAL,
+            tags=("Perch", "v6.3.4"),
+            *,
+            who=_EDITOR,
+            collection="service",
+        ):
+            path = tmp_path / (source + ".txt")
+            path.write_text(text, encoding="utf8")
+            doc = kb.ingest(who, path, collection, tags=list(tags))
+            return kb.segments(who, doc["id"])[0]
+
+        # Exercise the CLI's catalog-only path as a reader, separate from the writer.
+        reader = Catalog(root)
+
+        def ask(question=_QUESTION, *, who=_READER, **kwargs):
+            return resolve_ticket(reader, who, TicketRequest(question=question, **kwargs))
+
+        yield publish, ask
+
+
+def test_only_the_selected_product_version_and_record_can_answer(library):
+    publish, ask = library
+    source = publish(
+        "field-guide", "🧭 维护说明\n" + _MANUAL + "\n故障码: QZ-540\n处理办法: 启动校准"
+    )
+    publish("other-model", "故障码: QZ-54\n处理办法: 关机", ["Kestrel", "v6.3.4"])
+    publish("older-firmware", "故障码: QZ-54\n处理办法: 冲洗", ["Perch", "v6.3.3"])
+    result = ask("PERCH V6.3.4 出现 qz-54，怎么处理？")
+    assert result["status"] == "consistent" and result["answer"] == "更换滤芯"
+    assert set(result["required_tags"]) == {"Perch", "v6.3.4"}
+    [item] = result["citations"]
+    assert item["evidence_id"] == source["id"]
+    text = source["text"]
+    assert text[item["code_start"] : item["code_end"]] == "QZ-54"
+    assert text[item["quote_start"] : item["quote_end"]] == "处理办法: 更换滤芯"
+    for question in (
+        "Perch v6.3.4 与 v6.3.3 出现 QZ-54，怎么处理？",
+        "Perch v6.3.4 与 6.3.3 出现 QZ-54，怎么处理？",
+        "Perch 和 Kestrel v6.3.4 发生 QZ-54 怎么处理？",
+        "Perch v6.3.4 的 QZ-54 和 QZ-540 怎么处理？",
+        "Perch v6.3.5 显示 QZ-54 怎么处理？",
+        "Perch 出现 QZ-54 怎么处理？",
+        "v6.3.4 QZ-54 怎么处理？",
+    ):
+        result = ask(question)
+        assert result["status"] == "insufficient" and not result["answer"], question
+        assert not result["citations"], question
+
+
+def test_a_record_without_version_boundaries_cannot_resolve_two_firmware_tags(library):
+    publish, ask = library
+    mixed = ["Perch", "v6.3.4", "v6.3.3"]
+    publish("unrelated", "故障码: WX-15\n处理办法: 第三方送检", mixed)
+    publish("active")
+    assert ask()["answer"] == "更换滤芯"
+    publish("active", _MANUAL, mixed)
+    # The tag filter still matches, but this field has no unique version owner.
+    for question in (_QUESTION, "Perch v6.3.3 报 QZ-54，怎么处理？"):
+        result = ask(question)
+        assert result["status"] == "insufficient" and not result["answer"], question
+
+
+def test_english_field_override_and_code_also_used_as_a_tag(library):
+    publish, ask = library
+    publish("service-plan", "Fault code: QZ-54\nDuration: 12 min", ["Perch", "v6.3.4", "QZ-54"])
+    question = "How long will the QZ-54 fix take on Perch v6.3.4?"
+    result = ask(question, code="QZ-54", field="Duration", expected="25 min")
+    assert result["status"] == "mismatch" and result["answer"] == "12 min"
+    assert result["citations"][0]["quote"] == "Duration: 12 min"
+    assert ask(question, field="Duration", code="qz-54", expected="12 min")["status"] == "matched"
+
+
+def test_tag_inference_and_evidence_respect_grants_and_revisions(library):
+    publish, ask = library
+    original = publish("leaflet")
+    # The private tags would make both model and code ambiguous if visible.
+    tags = ["PERCH", "v6.3.4", "QZ-54"]
+    publish("team-only", "故障码: QZ-54\n处理办法: 转内部", tags, collection="internal")
+    west = Principal("west", frozenset({"*"}), True)
+    publish("regional", "故障码: QZ-54\n处理办法: 转西区", tags, who=west)
+    assert ask()["answer"] == "更换滤芯"
+    with pytest.raises(PermissionError):
+        ask(collection="internal")
+    selected = ReadingScope(
+        "east", frozenset({"service", "internal"}), revisions=(original["document_id"],)
+    )
+    assert ask(who=selected)["answer"] == "更换滤芯"
+    revised = publish("leaflet", "故障码: QZ-54\n处理办法: 清除积灰")
+    assert revised["version"] == 2
+    assert ask()["answer"] == "清除积灰"
+    assert not ask(who=selected)["citations"]
+    # A retired catalog tag must not change current parsing.
+    publish("archive", _MANUAL, tags)
+    publish("archive", "其他文档", ["Plover", "v6.3.4"])
+    assert ask()["answer"] == "清除积灰"
+
+
+def test_case_collisions_require_an_exact_filter(library):
+    publish, ask = library
+    publish("first")
+    publish("second", "故障码: QZ-54\n处理办法: 连续按两次", ["PERCH", "v6.3.4"])
+    assert ask()["reason"] == "ambiguous_tags"
+    assert ask(required_tags=["Perch", "v6.3.4"])["answer"] == "更换滤芯"
+
+
+def test_disagreement_and_truncation_never_publish_a_single_action(library):
+    publish, ask = library
+    publish("dissent", "故障码: QZ-54\n处理办法: 复位")
+    for i in range(5):
+        publish(f"note-{i}")
+    result = ask()
+    assert result["status"] == "conflict" and not result["answer"]
+    assert {c["value"] for c in result["citations"]} == {"复位", "更换滤芯"}
+    # The seventh document pushes the dissenting document past the review limit.
+    publish("one-more")
+    partial = ask()
+    assert partial["status"] == "insufficient" and partial["reason"] == "truncated"
+    assert not partial["answer"] and not partial["citations"]
+
+
+def test_ticket_never_borrows_a_field_from_the_next_record(library):
+    publish, ask = library
+    publish("troubleshooting", "故障码: QZ-54\n故障编码: ZK18\n处理办法: 重启")
+    result = ask()
+    assert result["status"] == "insufficient" and not result["answer"]
+    assert not result["citations"]
+
+
+def test_cost_question_cannot_be_answered_with_a_remedy(library):
+    publish, ask = library
+    publish("fees", _MANUAL + "\n处理费用: 35 元")
+    question = "Perch v6.3.4 的 QZ-54 处理费用是多少？"
+    result = ask(question)
+    assert result["status"] == "insufficient" and not result["answer"]
+    assert ask(question, field="处理费用")["answer"] == "35 元"
+
+
+def test_an_unusable_version_cannot_widen_scope_or_raise_on_valid_input(library):
+    publish, ask = library
+    publish("leaflet")
+    result = ask("Perch v" + "7" * 90 + " QZ-54 怎么处理？")
+    assert result["status"] == "insufficient" and not result["citations"]

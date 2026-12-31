@@ -227,7 +227,12 @@ the claim text. If evidence is insufficient, return {"claims":[]}."""
 
 
 def _post(
-    cfg: _Reviewer, content: list[dict], *, compare: bool = False, choices: list[str] | None = None
+    cfg: _Reviewer,
+    content: list[dict],
+    *,
+    compare: bool = False,
+    choices: list[str] | None = None,
+    require_channels: list[str] | None = None,
 ) -> str:
     instruction = _SYSTEM
     if compare:
@@ -238,6 +243,12 @@ def _post(
         )
     if choices:
         instruction = _LABEL_SYSTEM
+    if require_channels:
+        instruction += (
+            "\nFor every group, cite supporting observations of all these kinds: "
+            + ", ".join(require_channels)
+            + ". If any of them cannot support the requested observation, abstain."
+        )
     payload = {
         "model": cfg.model,
         "messages": [
@@ -324,6 +335,31 @@ def _bind(raw: str, query: str, observations: dict[str, tuple[dict, dict]]) -> d
     return {"answer": "\n".join(lines), "grounded": True, "citations": list(citations.values())}
 
 
+_KINDS = {"frame", "audio", "image", "pdf"}
+
+
+def _valid_channels(values) -> bool:
+    return (
+        isinstance(values, list)
+        and 1 <= len(values) <= len(_KINDS)
+        and all(isinstance(v, str) and v in _KINDS for v in values)
+        and len(set(values)) == len(values)
+    )
+
+
+def channels_covered(citations: list[dict], required: list[str] | None) -> bool:
+    """Check what was actually cited, independently of which inputs the model received."""
+    if required is None:
+        return True
+    if not _valid_channels(required):
+        return False
+    kinds = set(required)
+    return bool(citations) and all(
+        kinds <= {item.get("kind") for item in hit.get("meta", {}).get("reviewed", [])}
+        for hit in citations
+    )
+
+
 def perceive(
     kb: KnowledgeBase,
     who: Principal,
@@ -335,6 +371,7 @@ def perceive(
     evidence_id: str | None = None,
     evidence_ids: list[str] | None = None,
     choices: list[str] | None = None,
+    require_channels: list[str] | None = None,
 ) -> dict:
     """Review one pin, compare an explicit selection, or search for media."""
     query = query.strip()
@@ -367,6 +404,10 @@ def perceive(
         or len({c.casefold() for c in choices}) != len(choices)
     ):
         raise ValueError("Comparisons require 2 to 16 distinct plain-text labels")
+    if require_channels is not None and (
+        (not compare and evidence_id is None) or not _valid_channels(require_channels)
+    ):
+        raise ValueError("Require distinct observation kinds for explicitly selected evidence")
     scope(who, collection)
     cfg = _Reviewer.configured()
     if compare:
@@ -404,8 +445,9 @@ def perceive(
                     raise ValueError("Select each PDF page once")
                 continue
             seen_pages.add(page)
-        before = len(observations)
+        supplied = set()
         for observation, data in _observations(kb, who, hit, cfg):
+            supplied.add(observation["kind"])
             encoded += 4 * ((len(data) + 2) // 3)
             if encoded > cfg.max_bytes:
                 raise ValueError("Perception request exceeded the byte budget")
@@ -422,12 +464,15 @@ def perceive(
                 content.append(
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
                 )
-        if compare and before == len(observations):
+        if (compare and not supplied) or (
+            require_channels and not supplied.issuperset(require_channels)
+        ):
             return _abstain(query)
     if not observations:
         return _abstain(query)
+    options = {"require_channels": require_channels} if require_channels else {}
     if choices:
-        raw = _post(cfg, content, compare=True, choices=choices)
+        raw = _post(cfg, content, compare=True, choices=choices, **options)
         # Validate independently of the provider's constrained decoder.
         try:
             report = Report.model_validate_json(raw)
@@ -446,8 +491,10 @@ def perceive(
             {"claims": [{"text": report.label, "refs": [item.ref for item in report.observations]}]}
         )
     else:
-        raw = _post(cfg, content, compare=compare)
+        raw = _post(cfg, content, compare=compare, **options)
     answer = _bind(raw, query, observations)
+    if not channels_covered(answer["citations"], require_channels):
+        return _abstain(query)
     if compare and {h["id"] for h in answer["citations"]} != set(evidence_ids):
         return _abstain(query)
     return answer

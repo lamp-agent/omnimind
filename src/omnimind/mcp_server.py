@@ -25,7 +25,10 @@ from pydantic.json_schema import SkipJsonSchema
 from . import __version__
 from .config import Access, home
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
+from .moment_quotes import MomentQuoteRequest, locate_quotes
+from .regions import RegionRequest, locate_regions
 from .storage import check_collection
+from .ticket import TicketRequest, resolve_ticket
 from .types import Principal
 
 if TYPE_CHECKING:
@@ -218,7 +221,26 @@ class _Preview(_Args):
     kind: _KIND = "auto"
 
 
+class _Regions(RegionRequest):
+    evidence_id: _SOURCE_ID
+
+
 _TOOLS = {
+    "kb_ticket": (
+        TicketRequest,
+        "Check one support ticket against a model, version and exact identifier. "
+        "Supply field for custom record labels. Ask for clarification on insufficient evidence.",
+    ),
+    "kb_quotes": (
+        MomentQuoteRequest,
+        "Locate a literal phrase in timed speech or subtitle records. "
+        "Use returned timestamps for playback. Check truncated for additional matches.",
+    ),
+    "kb_regions": (
+        _Regions,
+        "Locate a short exact quote on a PDF page or OCR image. "
+        "Supply quote_start and quote_end from the citation when text repeats.",
+    ),
     "kb_collections": (_Args, "List readable collections and current document and segment counts."),
     "kb_lookup": (
         LookupRequest,
@@ -229,7 +251,7 @@ _TOOLS = {
         ReviewRequest,
         "Check 1 to 6 current evidence_ids. Supply field for a standalone 'field: value' line "
         "and optionally expected. Repeat code to bind the field to its record. "
-        "Use question alone to send selected media samples to the "
+        "Use question and optional require_channels to send selected media samples to the "
         "configured reviewer when authorized. Report conflicts and insufficient evidence.",
     ),
     "kb_search": (
@@ -421,11 +443,30 @@ def _related_citation(hit: dict, *, include_anchor: bool = False) -> dict:
 
 
 def _invoke(
-    kb: KnowledgeBase, who: Principal, args: _Args | LookupRequest | ReviewRequest
+    kb: KnowledgeBase,
+    who: Principal,
+    args: _Args | LookupRequest | ReviewRequest | TicketRequest | MomentQuoteRequest | _Regions,
 ) -> tuple[list, dict]:
-    if isinstance(args, (_Filter, _Sequence, _Moments, LookupRequest, ReviewRequest)):
+    if isinstance(
+        args,
+        (
+            _Filter,
+            _Sequence,
+            _Moments,
+            LookupRequest,
+            ReviewRequest,
+            TicketRequest,
+            MomentQuoteRequest,
+        ),
+    ):
         if args.collection is not None and args.collection not in who.collections:
             raise PermissionError
+    if isinstance(args, TicketRequest):
+        return [], resolve_ticket(kb, who, args)
+    if isinstance(args, MomentQuoteRequest):
+        return [], locate_quotes(kb, who, args)
+    if isinstance(args, _Regions):
+        return [], locate_regions(kb, who, args.evidence_id, args)
     if isinstance(args, LookupRequest):
         return [], lookup(kb, who, args)
     if isinstance(args, ReviewRequest):

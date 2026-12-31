@@ -1,0 +1,186 @@
+"""Deterministic, scoped support triage. Only quote explicit values from current records."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING
+
+from pydantic import Field, model_validator
+
+from .evidence_review import (
+    LookupRequest,
+    ReviewRequest,
+    _check_fields,
+    _Code,
+    _lookup_rows,
+    _selected_rows,
+    _Selection,
+)
+from .record_fields import CODE_PATTERN
+from .storage import scope
+
+if TYPE_CHECKING:
+    from .storage import Catalog
+    from .types import Principal
+
+_WORD = re.compile(CODE_PATTERN)
+_VERSION = re.compile(r"v\d+(?:[._-]\d+)*(?:-[a-z]+\d*)?", re.ASCII | re.I)
+_ACTION = re.compile(
+    r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|操作|应当做|"
+    r"\b(?:fix|remedy|resolve|resolution|troubleshoot|what (?:should|can|do) (?:i|we))\b",
+    re.ASCII | re.I,
+)
+_OTHER = re.compile(
+    r"原因|为什么|为何|含义|意思|代表什么|售价|价格|保修|费用|额度|时长|多久|用时|耗时|收费|成本|责任人|截止|"
+    r"\b(?:cause|meaning|means?|why|warranty|price|costs?|duration|fees?|how (?:long|much))\b",
+    re.ASCII | re.I,
+)
+
+
+class TicketRequest(_Selection):
+    question: str = Field(min_length=1, max_length=1024, pattern=r"\S")
+    code: _Code | None = None
+    field: str | None = Field(None, min_length=1, max_length=64)
+    expected: str | None = Field(None, min_length=1, max_length=160)
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        # Keep the public field syntax identical to the explicit evidence check.
+        ReviewRequest(
+            evidence_ids=["validation"], field=self.field or "处理办法", expected=self.expected
+        )
+        return self
+
+
+def _matching_tags(db, who, collection, words):
+    """Resolve only literal question tokens in the caller's visible tag vocabulary."""
+    where, args = scope(who, collection)
+    result = {}
+    if not words:
+        return result
+    # Ignore unmentioned tags. Returns no document metadata or unrestricted tag lists.
+    rows = db.execute(
+        f"""SELECT DISTINCT t.value FROM documents d JOIN json_each(d.tags) t
+            WHERE {where} AND lower(t.value) IN (SELECT value FROM json_each(?))""",
+        [*args, json.dumps(sorted(words))],
+    )
+    for row in rows:
+        tag = row[0]
+        result.setdefault(tag.lower(), set()).add(tag)
+    return result
+
+
+def _parse(db, who, request):
+    raw = _WORD.findall(request.question)
+    words = {word.lower(): word for word in raw}
+    known = _matching_tags(db, who, request.collection, words)
+    required = request.required_tags or []
+    tags = list(required)
+    ambiguous = False
+    codes = {}
+    if request.code is not None:
+        codes[request.code.lower()] = request.code
+    explicit = {tag.lower(): tag for tag in required}
+    for word, original in words.items():
+        if word in codes:
+            continue
+        if word in explicit:
+            continue
+        if word in known:
+            if len(known[word]) != 1:
+                ambiguous = True
+            else:
+                tags.append(next(iter(known[word])))
+        elif re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", word):
+            # A version without its prefix may be a second firmware in the question.
+            if "v" + word not in words and "v" + word not in explicit:
+                ambiguous = True
+        elif _VERSION.fullmatch(word):
+            # Never silently drop an unknown version from the scope.
+            if len(original) > 80:
+                ambiguous = True
+            else:
+                tags.append(original)
+        elif any(c.isdigit() for c in word) and any(c.isalpha() for c in word):
+            codes[word] = original
+    versions = [t for t in tags if _VERSION.fullmatch(t)]
+    models = [t for t in tags if t not in versions]
+    code = next(iter(codes.values())) if len(codes) == 1 else None
+    if len(codes) > 1:
+        reason = "multiple_codes"
+    elif code is None or not 2 <= len(code) <= 64:
+        reason = "no_code"
+        code = None
+    elif ambiguous or len(versions) > 1 or len(tags) > 8 or (len(models) > 1 and not required):
+        reason = "ambiguous_tags"
+    elif not models or not versions:
+        reason = "missing_tags"
+    else:
+        reason = None
+    return code, tags, reason
+
+
+def resolve_ticket(
+    kb: Catalog, who: Principal, request: TicketRequest, *, bind_code: bool = True
+) -> dict:
+    """Return an exact field or an explicit reason to ask for clarification.
+
+    bind_code=False is an evaluation control. Clients always use the bound check.
+    """
+    # Resolve tags, lookup candidates and check every value in the same read transaction.
+    with kb.connection() as db:
+        return _resolve(kb, db, who, request, bind_code)
+
+
+def _resolve(kb, db, who, request, bind_code):
+    code, tags, reason = _parse(db, who, request)
+    field = request.field or "处理办法"
+    output = dict(
+        status="insufficient",
+        reason=reason,
+        code=code,
+        required_tags=tags,
+        field=field,
+        expected=request.expected,
+        answer="",
+        citations=[],
+        missing_ids=[],
+    )
+    if reason:
+        return output
+    if request.field is None and (
+        not _ACTION.search(request.question) or _OTHER.search(request.question)
+    ):
+        return {**output, "reason": "unknown_field"}
+    filters = dict(collection=request.collection, required_tags=tags)
+    selected = _lookup_rows(db, who, LookupRequest(code=code, limit=6, **filters))
+    if selected["truncated"]:
+        return {**output, "reason": "truncated"}
+    ids = [row["evidence_id"] for row in selected["hits"]]
+    if not ids:
+        return {**output, "reason": "no_match"}
+    check = ReviewRequest(
+        evidence_ids=ids,
+        field=field,
+        expected=request.expected,
+        code=code if bind_code else None,
+        **filters,
+    )
+    rows = _selected_rows(db, who, check)
+    if any(sum(bool(_VERSION.fullmatch(tag)) for tag in row["tags"]) != 1 for row in rows):
+        return {**output, "reason": "ambiguous_tags"}
+    review = _check_fields(kb, who, rows, check)
+    published = {row["id"]: row["created_at"] for row in rows}
+    for item in review["citations"]:
+        item["created_at"] = published[item["evidence_id"]]
+    status = review["status"]
+    answer = ""
+    if status in ("matched", "mismatch", "consistent"):
+        answer = review["citations"][0]["value"]
+    return {
+        **output,
+        **review,
+        "answer": answer,
+        "reason": "missing_field" if status == "insufficient" else status,
+    }

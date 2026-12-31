@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -48,12 +48,21 @@ class ReviewRequest(_Selection):
     expected: str | None = Field(None, min_length=1, max_length=160)
     question: str | None = Field(None, min_length=1, max_length=1024, pattern=r"\S")
 
+    require_channels: list[Literal["audio", "frame", "image", "pdf"]] | None = Field(
+        None, min_length=1, max_length=4
+    )
+
     @model_validator(mode="after")
     def check_selection(self):
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("Choose different evidence IDs")
         if (self.field is None) == (self.question is None):
             raise ValueError("Use one field name or a media question")
+        if self.require_channels is not None:
+            if self.question is None or len(set(self.require_channels)) != len(
+                self.require_channels
+            ):
+                raise ValueError("Use distinct required channels with a media question")
         if self.code is not None and self.field is None:
             raise ValueError("Codes are available for field checks only")
         if self.expected is not None and self.field is None:
@@ -123,6 +132,11 @@ def _edge(db, hit, *, before: bool) -> str:
 
 def lookup(kb: KnowledgeBase, who: Principal, request: LookupRequest) -> dict:
     """FTS narrows the authorized text candidates. Check spelling and boundaries in the source."""
+    with kb.connection() as db:
+        return _lookup_rows(db, who, request)
+
+
+def _lookup_rows(db, who: Principal, request: LookupRequest) -> dict:
     where, args = _where(who, request)
     # FTS5 stemming and tokenization alone conflate e.g. AB-7, AB.7 and AB-7/1.
     # Match a complete identifier even when a Chinese label touches its left edge.
@@ -134,69 +148,72 @@ def lookup(kb: KnowledgeBase, who: Principal, request: LookupRequest) -> dict:
     )
     words = " ".join(re.split(r"[._/-]", request.code))
     rows = []
-    with kb.connection() as db:
-        candidates = db.execute(
-            f"""SELECT {FIELDS} FROM words JOIN chunks c ON words.rowid=c.seq
-            JOIN documents d ON d.id=c.doc WHERE words MATCH ? AND {where}
-            ORDER BY words.rowid DESC LIMIT ?""",
-            [f'body : "{words}"', *args, _CANDIDATES + 1],
-        )
-        for n, row in enumerate(candidates):
-            if n >= _CANDIDATES:
-                return {"hits": rows, "truncated": True}
-            text = row["text"]
-            match = exact.search(text)
-            if match is None:
+    candidates = db.execute(
+        f"""SELECT {FIELDS} FROM words JOIN chunks c ON words.rowid=c.seq
+        JOIN documents d ON d.id=c.doc WHERE words MATCH ? AND {where}
+        ORDER BY words.rowid DESC LIMIT ?""",
+        [f'body : "{words}"', *args, _CANDIDATES + 1],
+    )
+    for n, row in enumerate(candidates):
+        if n >= _CANDIDATES:
+            return {"hits": rows, "truncated": True}
+        text = row["text"]
+        match = exact.search(text)
+        if match is None:
+            continue
+        hit = {**hit_view(row), "segments": row["segments"]}
+        offset = 0
+        if match.start() < 2 or match.end() + 2 > len(text):
+            prefix = _edge(db, hit, before=True)
+            suffix = _edge(db, hit, before=False)
+            offset = len(prefix)
+            match = exact.search(prefix + text + suffix, offset)
+            if match is None or match.end() > offset + len(text):
                 continue
-            hit = {**hit_view(row), "segments": row["segments"]}
-            offset = 0
-            if match.start() < 2 or match.end() + 2 > len(text):
-                prefix = _edge(db, hit, before=True)
-                suffix = _edge(db, hit, before=False)
-                offset = len(prefix)
-                match = exact.search(prefix + text + suffix, offset)
-                if match is None or match.end() > offset + len(text):
-                    continue
-            if len(rows) == request.limit:
-                return {"hits": rows, "truncated": True}
-            left = max(0, min(match.start() - offset - 80, len(text) - 320))
-            meta = hit["meta"]
-            native = (
-                hit["modality"] in ("text", "pdf")
-                and "char_start" in meta
-                and match.end() - offset <= meta["char_end"] - meta["char_start"]
-            )
-            citation = _cite(hit, left, min(left + 320, len(text)))
-            rows.append(
-                {
-                    **citation,
-                    "code": match.group(),
-                    "code_start": match.start() - offset,
-                    "code_end": match.end() - offset,
-                    "match_source": "native" if native else "derived",
-                }
-            )
+        if len(rows) == request.limit:
+            return {"hits": rows, "truncated": True}
+        left = max(0, min(match.start() - offset - 80, len(text) - 320))
+        meta = hit["meta"]
+        native = (
+            hit["modality"] in ("text", "pdf")
+            and "char_start" in meta
+            and match.end() - offset <= meta["char_end"] - meta["char_start"]
+        )
+        citation = _cite(hit, left, min(left + 320, len(text)))
+        rows.append(
+            {
+                **citation,
+                "code": match.group(),
+                "code_start": match.start() - offset,
+                "code_end": match.end() - offset,
+                "match_source": "native" if native else "derived",
+            }
+        )
     return {"hits": rows, "truncated": False}
 
 
 def _current(kb: KnowledgeBase, who: Principal, request: ReviewRequest) -> list[dict]:
     """Resolve the entire selection in one read snapshot, without identifying unavailable IDs."""
+    with kb.connection() as db:
+        return _selected_rows(db, who, request)
+
+
+def _selected_rows(db, who: Principal, request: ReviewRequest) -> list[dict]:
     where, args = _where(who, request)
     placeholders = ",".join("?" for _ in request.evidence_ids)
-    with kb.connection() as db:
-        hits = {
-            r["id"]: {**hit_view(r), "segments": r["segments"]}
-            for r in db.execute(
-                f"SELECT {FIELDS} FROM {JOIN} WHERE {where} AND c.id IN ({placeholders})",
-                [*args, *request.evidence_ids],
-            )
-        }
-        if len(hits) != len(request.evidence_ids):
-            raise KeyError("Evidence unavailable")
-        if request.field is not None:
-            for hit in hits.values():
-                hit["_before"] = _edge(db, hit, before=True)
-                hit["_after"] = _edge(db, hit, before=False)
+    hits = {
+        r["id"]: {**hit_view(r), "segments": r["segments"]}
+        for r in db.execute(
+            f"SELECT {FIELDS} FROM {JOIN} WHERE {where} AND c.id IN ({placeholders})",
+            [*args, *request.evidence_ids],
+        )
+    }
+    if len(hits) != len(request.evidence_ids):
+        raise KeyError("Evidence unavailable")
+    if request.field is not None:
+        for hit in hits.values():
+            hit["_before"] = _edge(db, hit, before=True)
+            hit["_after"] = _edge(db, hit, before=False)
     return [hits[i] for i in request.evidence_ids]
 
 
@@ -229,7 +246,7 @@ def _lines(hit: dict):
         left = end
 
 
-def _check_fields(hits: list[dict], request: ReviewRequest) -> dict:
+def _check_fields(kb, who: Principal, hits: list[dict], request: ReviewRequest) -> dict:
     assert request.field is not None
     citations = []
     missing = []
@@ -245,6 +262,13 @@ def _check_fields(hits: list[dict], request: ReviewRequest) -> dict:
                 found[value] = {**citation, "value": value}
                 if len(found) == _FIELDS_PER_HIT:
                     break
+        if request.code is not None and not matches and hit["modality"] == "pdf":
+            from .pdf_tables import pdf_table_field
+
+            cell = pdf_table_field(kb, who, hit, code=request.code, field=request.field)
+            if cell is not None:
+                found[cell["value"]] = {**_cite(hit), **cell}
+                incomplete = False
         if incomplete:
             missing.append(hit["id"])
         values.update(found)
@@ -266,7 +290,7 @@ def review_evidence(
     """Compare literal field values, or explicitly ask the configured reviewer to inspect media."""
     hits = _current(kb, who, request)
     if request.field is not None:
-        return _check_fields(hits, request)
+        return _check_fields(kb, who, hits, request)
     if agent and os.getenv("OMNIMIND_AGENT_MEDIA_REVIEW") != "1":
         raise PermissionError("Media review is disabled for agents")
     if any(h["modality"] not in ("pdf", "image", "audio", "video") for h in hits):
@@ -275,6 +299,8 @@ def review_evidence(
 
     ids = request.evidence_ids
     selection = {"evidence_id": ids[0]} if len(ids) == 1 else {"evidence_ids": ids}
+    if request.require_channels is not None:
+        selection["require_channels"] = request.require_channels
     response = perceive(kb, who, request.question, collection=request.collection, **selection)
     # A document may have been replaced during the provider call.
     latest = {hit["id"]: hit for hit in _current(kb, who, request)}

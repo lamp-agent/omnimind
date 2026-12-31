@@ -8,12 +8,12 @@ from dataclasses import dataclass, field
 
 CODE_PATTERN = r"[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*"
 _CHINESE = (
-    r"(?:(?:故障|错误|报错|告警|异常|报警|问题)(?:码|代码|编号|号)|"
+    r"(?:(?:故障|错误|报错|告警|异常|报警|问题)(?:码|代码|编码|编号|号)|"
     r"(?:产品|商品|物料|设备|工单|条目|记录)?(?:编码|代码|编号)|"
     r"(?:产品|设备)?型号|料号|货号|序列号)"
 )
 _ENGLISH = (
-    r"(?:(?:fault|error|alarm|product|item|device|issue|ticket|part)[ _-]*)?"
+    r"(?:(?:fault|error|alarm|diagnostic|product|item|device|issue|ticket|part)[ _-]*)?"
     r"(?:code|id|number|no\.?)|sku|model|p/n|serial(?: number)?|s/n|dtc"
 )
 _LABEL = re.compile(
