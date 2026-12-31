@@ -105,6 +105,10 @@ def _answer(text: str, decision: str, ids: set[str]) -> tuple[bool, bool]:
 
 @dataclass
 class Ticket:
+    direct_tool = TICKET
+    direct_prompt = TICKET_PROMPT
+    direct_counter = "valid_tickets"
+
     name: str
     actor: str
     code: str
@@ -198,7 +202,7 @@ class Ticket:
                 return False
         return {r["evidence_id"] for r in rows} == self.refs.keys()
 
-    def _ticket(self, args, body):
+    def _check_direct(self, args, body):
         """Require one verbatim question and a complete scoped tool result."""
         if (
             args != {"question": self.inputs()["question"]}
@@ -256,6 +260,9 @@ class Ticket:
         except (AttributeError, KeyError, TypeError, ValueError):
             return False
 
+    def _final(self, text, ids):
+        return _answer(text, self.decision, ids)
+
     def score(self, transcript: dict, *, direct: bool = False) -> dict:
         """Inspect the committed session, never a self-reported answer from the model."""
         events = transcript["events"]
@@ -306,7 +313,9 @@ class Ticket:
                     try:
                         args, body = _json(call["Arguments"]), _json(part["Text"])
                         if direct:
-                            tickets += call["Name"] == TICKET and self._ticket(args, body)
+                            tickets += call["Name"] == self.direct_tool and self._check_direct(
+                                args, body
+                            )
                         elif call["Name"] == LOOKUP:
                             lookups += self._lookup(args, body)
                         elif after_lookup:
@@ -319,12 +328,12 @@ class Ticket:
         if not user or pending or answer is None:
             raise ValueError("Incomplete session")
         ids = set(self.refs) if self.status in ("consistent", "conflict") else set()
-        decision, citations = _answer(answer, self.decision, ids)
+        decision, citations = self._final(answer, ids)
         workflow = bool(lookups and (reviews if self.refs else len(seen) == lookups))
         counts = {"valid_lookups": lookups, "valid_reviews": reviews}
         if direct:
             workflow = tickets == len(seen) == 1
-            counts = {"valid_tickets": tickets}
+            counts = {self.direct_counter: tickets}
         return {
             "name": self.name,
             "calls": len(seen),

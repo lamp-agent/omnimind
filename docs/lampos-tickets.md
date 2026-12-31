@@ -1,6 +1,6 @@
 # 用工具回执展示工单依据 · Ticket cards for LampOS
 
-[English](#read-a-ticket-in-your-backend) · [接入与授权](../integrations/lampos/README.zh-CN.md) · [示例代码](../integrations/lampos/ticket_client.py) · [评测结果](../integrations/lampos/acceptance/README.zh-CN.md)
+[English](#read-a-ticket-in-your-backend) · [制度回执](lampos-policies.md) · [接入与授权](../integrations/lampos/README.zh-CN.md) · [示例代码](../integrations/lampos/ticket_client.py) · [评测结果](../integrations/lampos/acceptance/README.zh-CN.md)
 
 Agent 查到了正确的手册，最后一句却漏掉了证据编号。客服界面仍然可以从同一会话的工具回执显示处理办法、原文、资料版本和完整编号。以下示例适合一次查一张工单的业务后端，使用 LampOS 的 Agent API 和安装包里的 `TicketTurn`。
 

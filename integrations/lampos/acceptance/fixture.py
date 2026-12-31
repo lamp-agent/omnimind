@@ -14,10 +14,11 @@ import uvicorn
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import policy_cases
     import support
     import transfer
 else:
-    from . import support, transfer
+    from . import policy_cases, support, transfer
 
 
 def application(home: Path, port: int):
@@ -65,6 +66,10 @@ def application(home: Path, port: int):
     from omnimind.types import Principal
 
     library = KnowledgeBase(home / "library")
+    if material.get("policy"):
+        if not direct or not material.get("support") or material.get("transfer"):
+            raise ValueError("Policy requires a dedicated direct check")
+        return create_app(library), policy_cases.seed(library, home), direct
     if material.get("transfer"):
         if not direct or not material.get("support"):
             raise ValueError("Transfer requires the direct ticket suite")
@@ -82,7 +87,7 @@ def application(home: Path, port: int):
 async def verify(tickets, direct):
     """Keep the complete test transcripts and synthetic IDs inside the fixture."""
     if tickets:
-        prompt = support.TICKET_PROMPT if direct else support.PROMPT
+        prompt = tickets[0].direct_prompt if direct else support.PROMPT
         print(
             json.dumps({"prompt": prompt, "tickets": [t.inputs() for t in tickets]}),
             flush=True,

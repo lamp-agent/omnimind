@@ -113,15 +113,18 @@ def test_unverified_binary_cannot_request_model_or_earn_credit(
 
 
 def test_protocol_covers_sources_and_manifest_but_ignores_checkout_newlines(tmp_path, monkeypatch):
-    destination = tmp_path / "acceptance"
-    destination.mkdir()
+    destination = tmp_path / "integrations" / "lampos" / "acceptance"
+    destination.mkdir(parents=True)
+    (tmp_path / "examples" / "policies").mkdir(parents=True)
     names = [
         "accept.py",
         "support.py",
         "transfer.py",
+        "policy_cases.py",
         "fixture.py",
         "agent_test.go.in",
         "../lamp-extension.yaml",
+        "../../../examples/policies/travel.txt",
     ]
     expected = accept._protocol_id()
     for name in names:

@@ -1,6 +1,6 @@
 # 按业务日期核对制度 · Policy checks
 
-[English](#check-a-policy-by-date) · [工作台](workspace.md) · [HTTP](server.md) · [MCP](mcp.md) · [工单](tickets.md)
+[English](#check-a-policy-by-date) · [工作台](workspace.md) · [HTTP](server.md) · [MCP](mcp.md) · [LampOS 制度回执](lampos-policies.md) · [工单](tickets.md)
 
 员工 10 月 7 日住店，月底才报销。资料里有两版住宿标准，应当看哪一版？先确定制度用哪一天算，再按这一天核对。下面的[示例](../examples/policies/travel.txt)假设制度以入住日期为准，金额为虚构数据。
 

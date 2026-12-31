@@ -35,10 +35,10 @@
 
 只有属于 E17 的“处理办法”可以作答。若 E17 只写了现象，下一条 E18 的处理办法不能拿来填补。核对其他字段时传入原文字段名 `field`。要验证拟采用的值，可以加 `expected`。若返回 `mismatch`，请引用实际查到的值、原文和 `evidence_id`。
 
-用 `omnimind_policy` [核对制度](../../docs/policies.md)时，部门和字段名按原文填写。
+用 `omnimind_policy` [核对制度](../../docs/policies.md)时，部门和字段名按原文填写。将 [travel.txt](../../examples/policies/travel.txt) 导入 `published-manuals` 后，以下查询会返回 320 元。把日期换成 2026-10-08，结果为 420 元。[业务后端示例](../../docs/lampos-policies.md)会核对 Agent 采用的条款。
 
 ```json
-{"code":"TR-7","department":"研发部","on":"2026-04-01","field":"住宿上限","collection":"published-manuals"}
+{"code":"TR-7","department":"研发部","on":"2026-10-07","field":"住宿上限","collection":"published-manuals"}
 ```
 
 按业务日期 `on` 判断制度是否适用，导入时间不参与判断。制度原文须为完整的单片段文本文件。只有唯一一条适用时才给出答案，引用中的 `scope` 列明部门与日期依据。多条同时适用且值不同会返回冲突，值相同也会提示范围不唯一。

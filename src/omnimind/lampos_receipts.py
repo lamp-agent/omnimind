@@ -1,4 +1,4 @@
-"""Read a one-question LampOS support card from authenticated Agent API responses.
+"""Read a ticket or policy card from authenticated LampOS Agent API responses.
 
 Pass the original backend request and the responses fetched as that same viewer.
 This is a presentation helper, not an authentication or authorization service.
@@ -29,7 +29,7 @@ _REASONS = {
 
 def _need(valid, part):
     if not valid:
-        raise ValueError(f"Cannot display this LampOS ticket ({part})")
+        raise ValueError(f"Cannot display this LampOS receipt ({part})")
 
 
 def _text(value):
@@ -56,7 +56,7 @@ def _object(raw):
 
 
 @dataclass(frozen=True, kw_only=True)
-class TicketTurn:
+class _Turn:
     """Expected identity and request for one fresh GROUP session, from the backend."""
 
     app_id: str
@@ -92,8 +92,9 @@ class TicketTurn:
         """Return a JSON-ready card, or raise ValueError without displaying an uncertain turn."""
         try:
             self._identity(receipt, session, run)
-            tool = self._ticket(receipt, events)
-            return _card(tool)
+            arguments = self._arguments()
+            tool = self._reply(receipt, events, arguments)
+            return self._render(tool, arguments)
         except (
             AttributeError,
             IndexError,
@@ -102,7 +103,7 @@ class TicketTurn:
             RecursionError,
             json.JSONDecodeError,
         ):
-            raise ValueError("Incomplete LampOS ticket data") from None
+            raise ValueError("Incomplete LampOS receipt data") from None
 
     def _identity(self, receipt, session, run):
         _need(
@@ -160,7 +161,7 @@ class TicketTurn:
             "completed run",
         )
 
-    def _ticket(self, receipt, events):
+    def _reply(self, receipt, events, arguments):
         order = (("user", "TEXT"), ("assistant", "TOOL"), ("tool", "TOOL"), ("assistant", "TEXT"))
         _need(isinstance(events, list) and len(events) == len(order), "event count")
         for n, (e, (role, modality)) in enumerate(zip(events, order, strict=True), 1):
@@ -224,13 +225,64 @@ class TicketTurn:
         )
         call, part = request["ToolCalls"][0], reply["Parts"][0]
         _need(
-            _same(call, Name="omnimind_ticket")
+            _same(call, Name=self._tool_name)
             and _text(call["ID"])
-            and _object(call["Arguments"]) == {"question": self.question},
+            and _object(call["Arguments"]) == arguments,
             "tool arguments",
         )
         _need(_same(reply, ToolCallID=call["ID"]) and not part.get("ImageURL"), "tool response")
         return _object(part["Text"])
+
+
+@dataclass(frozen=True, kw_only=True)
+class TicketTurn(_Turn):
+    """One support question, passed to the ticket tool verbatim."""
+
+    _tool_name = "omnimind_ticket"
+
+    def _arguments(self):
+        return {"question": self.question}
+
+    @staticmethod
+    def _render(tool, arguments):
+        return _card(tool)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PolicyTurn(_Turn):
+    """One policy question with the exact fields and filters chosen by the backend."""
+
+    code: str
+    department: str
+    on: str
+    field: str
+    collection: str | None = None
+    required_tags: tuple[str, ...] | list[str] = ()
+
+    _tool_name = "omnimind_policy"
+
+    def __post_init__(self):
+        from .policy import PolicyRequest
+
+        super().__post_init__()
+        _need(isinstance(self.required_tags, (tuple, list)), "policy tags")
+        # Snapshot the backend's filters, including arrays read from a saved JSON turn.
+        object.__setattr__(self, "required_tags", tuple(self.required_tags))
+        PolicyRequest.model_validate(self._arguments())
+
+    def _arguments(self):
+        args = dict(code=self.code, department=self.department, on=self.on, field=self.field)
+        if self.collection is not None:
+            args["collection"] = self.collection
+        if self.required_tags:
+            args["required_tags"] = list(self.required_tags)
+        return args
+
+    @staticmethod
+    def _render(tool, arguments):
+        from .lampos_policy import policy_card
+
+        return policy_card(tool, arguments)
 
 
 def _citation(row, code):

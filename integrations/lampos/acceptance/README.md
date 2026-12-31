@@ -278,3 +278,9 @@ On both sets the local 2B model obtained a valid tool result on every case. Each
 | [Transfer](../../../benchmarks/results/agents/cpu-transfer-0.23.json) | 1/5 | 5/5 | [5/5](../../../benchmarks/results/agents/scripted-transfer-0.23.json) |
 
 Conditions match the CPU 2B and Windows control setups above. The [scripted two-step control](../../../benchmarks/results/agents/scripted-support-0.23.json) has no card score. A missing, repeated or incorrectly scoped call cannot produce a verified card. The score applies to these ten synthetic single-turn questions.
+
+## Business dates and departments
+
+After rebuilding, add `--suite policy --report work/policy-agent.json` to the run command. Use an unused report path. The [five cases](policy_cases.py) share a single [travel policy](../../../examples/policies/travel.txt) with two effective dates, add two conflicting notices and ask the same question from another participant's collection. The first excluded day of the old rule is also the first day of the new one. A stay after both rules expire needs an explicit refusal.
+
+The Agent can choose either the policy or ticket tool. Each case requires a single policy call with the correct code, department, date and field. The report (`omnimind-lampos-policy-v1`) counts a call in `valid_policies` only after checking the response. Four cases require complete evidence IDs. The conflict requires both sources. The expiry case requires no citation. The grader checks the space between an amount and its unit as printed. [Business cards](../../../docs/lampos-policies.md#show-a-policy-in-a-lampos-application) and generated replies are scored separately, as for tickets.

@@ -20,6 +20,14 @@ TEST = "TestOmniMindLiveAgent"
 SUPPORT = "TestOmniMindSupportAgent"
 TICKET = "TestOmniMindTicketAgent"
 TRANSFER = "TestOmniMindTransferAgent"
+POLICY = "TestOmniMindPolicyAgent"
+SUITES = {
+    "manual": TEST,
+    "support": SUPPORT,
+    "ticket": TICKET,
+    "transfer": TRANSFER,
+    "policy": POLICY,
+}
 KEY = "OMNIMIND_ACCEPTANCE_API_KEY"
 OVERLAY = "omnimind_live_agent_test.go"
 
@@ -93,9 +101,11 @@ def _protocol_id(template: str | None = None) -> str:
         "accept.py",
         "support.py",
         "transfer.py",
+        "policy_cases.py",
         "fixture.py",
         "agent_test.go.in",
         "../lamp-extension.yaml",
+        "../../../examples/policies/travel.txt",
     ):
         text = (
             template
@@ -178,22 +188,22 @@ def _read_run(data: bytes, test: str, code: int | None, token: str) -> _Run:
     return run
 
 
-def _workflow(row, needs_review, direct):
+def _workflow(row, needs_review, direct_counter):
     calls = row["calls"]
     if calls > 4:
         return False
-    if direct:
-        return row["valid_tickets"] <= calls and row["workflow"] == (
-            row["valid_tickets"] == calls == 1
-        )
+    if direct_counter:
+        valid = row[direct_counter]
+        return valid <= calls and row["workflow"] == (valid == calls == 1)
     lookups, reviews = row["valid_lookups"], row["valid_reviews"]
     return lookups + reviews <= calls and row["workflow"] == bool(
         lookups and (reviews if needs_review else calls == lookups)
     )
 
 
-def _validated_rows(records, cases, direct=False):
+def _validated_rows(records, cases, direct=False, *, policy=False):
     """Accept only a contiguous prefix of the fixed suite, with no extra fields."""
+    direct = direct or policy
     rows = [json.loads(raw) for raw in records]
     if len(rows) > len(cases):
         raise ValueError("Too many support results")
@@ -204,7 +214,8 @@ def _validated_rows(records, cases, direct=False):
         "prompt_tokens",
         "generated_tokens",
     }
-    count.update({"valid_tickets"} if direct else {"valid_lookups", "valid_reviews"})
+    direct_counter = "valid_policies" if policy else "valid_tickets" if direct else None
+    count.update({direct_counter} if direct_counter else {"valid_lookups", "valid_reviews"})
     flags = {"decision", "citations", "workflow", "passed"}
     if direct:
         flags.add("card")
@@ -216,7 +227,7 @@ def _validated_rows(records, cases, direct=False):
             or not all(type(row[k]) is bool for k in flags)
             or not all(type(row[k]) is int and 0 <= row[k] < 2**63 for k in count)
             or not 1 <= row["steps"] <= 5
-            or not _workflow(row, cases[name][3], direct)
+            or not _workflow(row, cases[name][3], direct_counter)
             or direct
             and row["card"]
             and not row["workflow"]
@@ -226,27 +237,42 @@ def _validated_rows(records, cases, direct=False):
     return rows
 
 
-def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False, transfer=False):
+def _report(
+    run: _Run,
+    protocol: str,
+    model: str,
+    binary: Path,
+    *,
+    direct=False,
+    transfer=False,
+    policy=False,
+):
     """Never issue suite metrics for an interrupted or unverified run."""
     if __name__ == "__main__":
         sys.path.insert(0, str(HERE))
+        import policy_cases
         import support
         import transfer as other
     else:
-        from . import support
+        from . import policy_cases, support
         from . import transfer as other
 
     from omnimind import __version__
 
     with binary.open("rb") as stream:
         binary_sha = hashlib.file_digest(stream, "sha256").hexdigest()
-    direct = direct or transfer
-    cases = other.CASES if transfer else support.CASES
-    suite_id = "omnimind-lampos-ticket-v3" if direct else "omnimind-lampos-support-v1"
+    direct = direct or transfer or policy
+    if policy:
+        cases, suite_id = policy_cases.CASES, "omnimind-lampos-policy-v1"
+    elif transfer:
+        cases, suite_id = other.CASES, "omnimind-lampos-transfer-v2"
+    else:
+        cases = support.CASES
+        suite_id = "omnimind-lampos-ticket-v3" if direct else "omnimind-lampos-support-v1"
     names = list(cases)
     failure = run.failure
     try:
-        rows = _validated_rows(run.records, cases, direct)
+        rows = _validated_rows(run.records, cases, direct, policy=policy)
     except (ValueError, RecursionError):
         rows, failure = [], "invalid_results"
     if protocol != _protocol_id():
@@ -257,7 +283,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False,
     elif not run.passed and not (run.scoring_failure and correct < len(names)):
         failure = failure or "gateway_failed"
     metadata = {
-        "protocol": "omnimind-lampos-transfer-v2" if transfer else suite_id,
+        "protocol": suite_id,
         "synthetic": True,
         "protocol_sha256": protocol,
         "omnimind": __version__,
@@ -343,12 +369,14 @@ def _preflight(binary: Path, folder: str, env: dict[str, str], protocol: str) ->
 def run(args: argparse.Namespace) -> int:
     """Keep unrelated credentials, deployment settings and proxies out of the test."""
     suite = getattr(args, "suite", "manual")
-    direct = suite in ("ticket", "transfer")
+    direct = suite in ("ticket", "transfer", "policy")
     multiple = suite == "support" or direct
     report = getattr(args, "report", None)
     if report and (not multiple or report.exists() or report.is_symlink()):
-        raise SystemExit("Choose a new report path with --suite support, ticket or transfer.")
-    test = {"ticket": TICKET, "transfer": TRANSFER, "support": SUPPORT, "manual": TEST}[suite]
+        raise SystemExit(
+            "Choose a new report path with --suite support, ticket, transfer or policy."
+        )
+    test = SUITES[suite]
     seconds = 780 if multiple else 180
     protocol = _protocol_id()
     binary = args.binary.resolve()
@@ -413,8 +441,15 @@ def run(args: argparse.Namespace) -> int:
         print("Gateway contract could not be verified. Rebuild with accept.py build and retry.")
     if multiple:
         summary = _report(
-            execution, protocol, args.model, binary, direct=direct, transfer=suite == "transfer"
+            execution,
+            protocol,
+            args.model,
+            binary,
+            direct=direct,
+            transfer=suite == "transfer",
+            policy=suite == "policy",
         )
+        label = "Policy" if suite == "policy" else "Support"
         if report:
             report.parent.mkdir(parents=True, exist_ok=True)
             with report.open("x", encoding="utf8") as output:
@@ -428,7 +463,7 @@ def run(args: argparse.Namespace) -> int:
             )
         if summary["status"] == "incomplete":
             print(
-                f"Incomplete support results ({summary['failure']}). "
+                f"Incomplete {label.lower()} results ({summary['failure']}). "
                 f"Scored {summary['scored_tickets']}/{summary['planned_tickets']}."
             )
             if pending := summary["pending"]:
@@ -437,7 +472,7 @@ def run(args: argparse.Namespace) -> int:
                     f"step={pending['step']} elapsed_ms={pending['elapsed_us'] / 1000:.3f}"
                 )
             return 1
-        print(f"Support cases fully correct {summary['fully_correct']}/{summary['tickets']}")
+        print(f"{label} cases fully correct {summary['fully_correct']}/{summary['tickets']}")
         if direct:
             print(f"Backend cards verified {summary['cards_verified']}/{summary['tickets']}")
             if summary["cards_verified"] != summary["tickets"]:
@@ -464,11 +499,11 @@ def main() -> int:
     execute.add_argument("--binary", type=Path, required=True, help="Locally built test executable")
     execute.add_argument("--model", required=True, help="Model alias on your local server")
     execute.add_argument("--port", type=int, required=True, help="HTTP model port on 127.0.0.1")
+    execute.add_argument("--suite", choices=tuple(SUITES), default="manual")
     execute.add_argument(
-        "--suite", choices=("manual", "support", "ticket", "transfer"), default="manual"
-    )
-    execute.add_argument(
-        "--report", type=Path, help="New JSON output path for --suite support, ticket or transfer"
+        "--report",
+        type=Path,
+        help="New JSON output path for --suite support, ticket, transfer or policy",
     )
     args = parser.parse_args()
     try:

@@ -227,3 +227,9 @@ Windows 上[改用 8 个解码线程和 12 个提示处理线程的 CPU 记录](
 | [标签打印机新题](../../../benchmarks/results/agents/cpu-transfer-0.23.json) | 1/5 | 5/5 | [5/5](../../../benchmarks/results/agents/scripted-transfer-0.23.json) |
 
 沿用上一组本地 CPU 2B 与 Windows 固定回复配置。[两阶段固定回复](../../../benchmarks/results/agents/scripted-support-0.23.json)没有业务端展示分数。工具未调用、重复调用或调用范围不对时，无法通过回执核验。以上结果只覆盖十道单轮合成题。
+
+## 按业务日期和部门核对制度
+
+重新构建后，给运行命令加上 `--suite policy --report work/policy-agent.json`。报告路径请选一个新文件。[五道题](policy_cases.py)覆盖[同一份差旅制度](../../../examples/policies/travel.txt)切换前后、两个通知互相冲突、两条规则均已过期和另一位参与者询问相同问题。旧条款的失效日就是新条款的首日。过期后没有适用条款，应明确回答证据不足。
+
+模型可以选择工单或制度工具。每题只能调用一次制度工具，准确传入编号、部门、日期和字段。报告 `omnimind-lampos-policy-v1` 的 `valid_policies` 只统计核对过返回内容的调用。四题需要完整证据编号，冲突题须列出双方。过期题不引用。金额与单位间应保留原文中的空格。和工单一样，[业务端展示](../../../docs/lampos-policies.md)与模型答复分别计分。

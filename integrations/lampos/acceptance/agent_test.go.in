@@ -206,7 +206,7 @@ func liveManualClient(t *testing.T) *liveManualModel {
 // Neither tool credentials nor the model key are command-line arguments.
 // Start a fresh Python interpreter, pass test material over a pipe, and
 // read the OS-assigned port. The support suite reuses the pipe to verify events.
-func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string, support, direct, transfer bool) liveFixture {
+func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string, support, direct bool, suite string) liveFixture {
 	t.Helper()
 	python := os.Getenv("OMNI_ACCEPTANCE_PYTHON")
 	if !filepath.IsAbs(python) || !filepath.IsAbs(root) {
@@ -232,7 +232,10 @@ func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.
 		}
 	})
 	f := liveFixture{in: json.NewEncoder(input), out: json.NewDecoder(io.LimitReader(output, 1<<20))}
-	liveManualCheck(t, f.in.Encode(map[string]any{"jwks": jwks, "mac": mac, "support": support, "direct": direct, "transfer": transfer}))
+	liveManualCheck(t, f.in.Encode(map[string]any{
+		"jwks": jwks, "mac": mac, "support": support, "direct": direct,
+		"transfer": suite == "transfer", "policy": suite == "policy",
+	}))
 	var port int
 	if f.out.Decode(&port) != nil || port < 1 || port > 65535 {
 		t.Fatal("OMNI_CHECK could not start fixture. Check the installed OmniMind environment and bridge example")
@@ -494,9 +497,13 @@ func TestOmniMindTransferAgent(t *testing.T) {
 	runLiveAgent(t, "transfer")
 }
 
+func TestOmniMindPolicyAgent(t *testing.T) {
+	runLiveAgent(t, "policy")
+}
+
 func runLiveAgent(t *testing.T, suite string) {
 	support := suite != "manual"
-	direct := suite == "ticket" || suite == "transfer"
+	direct := suite == "ticket" || suite == "transfer" || suite == "policy"
 	root := os.Getenv("OMNI_ACCEPTANCE_BRIDGE")
 	if root == "" {
 		t.Skip("use the local synthetic runner")
@@ -538,7 +545,7 @@ func runLiveAgent(t *testing.T, suite string) {
 	_, err = rand.Read(random)
 	liveManualCheck(t, err)
 	mac := hex.EncodeToString(random)
-	fixture := liveManualServer(t, ctx, root, jwks, mac, support, direct, suite == "transfer")
+	fixture := liveManualServer(t, ctx, root, jwks, mac, support, direct, suite)
 	body, endpoints := liveManualTools(t, root, fixture.base, model)
 	tools, err := newBusinessTools(BusinessToolConfig{Endpoints: endpoints}, runtime, func(name string) string {
 		if name == "TEST_MAC" {

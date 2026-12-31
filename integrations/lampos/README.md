@@ -35,10 +35,10 @@ For [a support ticket](../../docs/tickets.md), suppose the manual is tagged `mod
 
 Only a field belonging to E17 can answer this question. A remedy listed under E18 cannot fill the gap. Add `expected` to check a proposed value. A `mismatch` returns the documented value. Cite the exact quote and `evidence_id`.
 
-For [a policy](../../docs/policies.md), call `omnimind_policy` with the department and field labels used in the source.
+For [a policy](../../docs/policies.md), call `omnimind_policy` with the department and field labels used in the source. With [travel.txt](../../examples/policies/travel.txt) imported into `published-manuals`, the following check returns 320 元. Change the date to 2026-10-08 for 420 元. The [business backend example](../../docs/lampos-policies.md#show-a-policy-in-a-lampos-application) checks which rule the Agent used.
 
 ```json
-{"code":"TR-7","department":"Engineering","on":"2026-04-01","field":"Hotel limit","collection":"published-manuals"}
+{"code":"TR-7","department":"研发部","on":"2026-10-07","field":"住宿上限","collection":"published-manuals"}
 ```
 
 The check uses the business date in the question. The import timestamp has no bearing on which rule applies. It requires a complete, single-segment text file and one applicable entry. Read the dates in the citation's `scope`. Overlapping entries with different values produce `conflict`. Equal overlapping values remain ambiguous.
