@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 _MAX_EXCERPTS = 64
 _MAX_CONTEXT = 1200
 _MAX_BYTES = 6600
+# Keep the fullwidth comma as list punctuation (e.g. rooms １２，３４).
+_NUMERIC_SEPARATORS = ".,．٫٬"
 _BOUNDARY = re.compile(r"\n+|(?<=[.?!。！？]) +|(?<=[。！？])(?=\S)")
 _UNSAFE = re.compile(
     r"[\[\]<>\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]|https?://", re.I
@@ -170,14 +172,19 @@ def _locate(part: _Passage, base: int, value: str) -> int | None:
         return None
     # A number or Latin identifier copied from inside a longer one changes its meaning.
     for i in (start, end):
-        if 0 < i < len(text) and re.fullmatch(r"[a-zA-Z0-9_]{2}", text[i - 1 : i + 1]):
+        if 0 < i < len(text) and re.fullmatch(r"[a-zA-Z\d_]{2}", text[i - 1 : i + 1]):
             return None
     if value[0].isdecimal() and (
-        text[max(0, start - 1) : start] in {"-", "−", "+"}
-        or re.search(r"\d[.,]$", text[max(0, start - 2) : start])
+        (start > 0 and text[start - 1] in "-−+－＋")
+        or (start >= 2 and text[start - 1] in _NUMERIC_SEPARATORS and text[start - 2].isdecimal())
     ):
         return None
-    if value[-1].isdecimal() and re.match(r"[.,]\d", text[end : end + 2]):
+    if (
+        value[-1].isdecimal()
+        and end + 1 < len(text)
+        and text[end] in _NUMERIC_SEPARATORS
+        and text[end + 1].isdecimal()
+    ):
         return None
     return start
 
