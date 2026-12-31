@@ -49,6 +49,25 @@ _NAMED_CODE = re.compile(
     rf"[《“‘\x22']?({CODE_PATTERN})",
     re.ASCII | re.I,
 )
+# "报 E17" is a code even when E17 is also used as a document tag. A word
+# or a number alone still needs an explicit code label.
+_REPORTED_CODE = re.compile(
+    r"(?:(?:报错|告警|报警|显示|出现|报)|"
+    r"(?<![a-z])(?:reports?|shows?|displays?|error|fault|alarm)\b)"
+    r"[ \t:：=]*"
+    rf"[《“‘\x22']?({CODE_PATTERN})",
+    re.ASCII | re.I,
+)
+# A product immediately before the firmware may be outside the visible tag
+# vocabulary. Do not silently carry another product across that combination.
+_BEFORE_VERSION = re.compile(rf"(?<![a-z0-9._/-])({CODE_PATTERN})[ \t]+(?=v[0-9])", re.ASCII | re.I)
+_CJK_BEFORE_VERSION = re.compile(
+    r"(?:^|[\s,，;；:：])([\u3400-\u9fff]+)[ \t]+(?=v[0-9])", re.ASCII | re.I
+)
+_VERSION_PREFIXES = frozenset(
+    "at build firmware for from fw in is of on release running to using version with "
+    "固件 固件版本 版本 版本号 软件版本 使用 在 升级到 更新到".split()
+)
 _ACTION = re.compile(
     r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|(?:如何|怎么|怎样)操作|操作(?:步骤|方法)|应当做|"
     r"\b(?:fix|remedy|resolve|resolution|troubleshoot|what (?:should|can|do) (?:i|we) (?:do|try))\b",
@@ -109,6 +128,10 @@ def _matching_tags(db, who, collection, words):
     return result
 
 
+def _mixed_code(word):
+    return any(c.isdigit() for c in word) and any(c.isalpha() for c in word)
+
+
 def _parse(db, who, request):
     # Make a labeled bare number participate in exactly the same checks as v3.
     # An explicit caller filter cannot erase a conflicting version in the question.
@@ -124,6 +147,9 @@ def _parse(db, who, request):
         codes[request.code.lower()] = request.code
     for declared_code in _NAMED_CODE.findall(question):
         codes.setdefault(declared_code.lower(), declared_code)
+    for reported in _REPORTED_CODE.findall(question):
+        if _mixed_code(reported) and not _VERSION.fullmatch(reported):
+            codes.setdefault(reported.lower(), reported)
     explicit = {_tag_word(tag): tag for tag in required}
     for word, original in words.items():
         if word in codes:
@@ -145,7 +171,7 @@ def _parse(db, who, request):
                 ambiguous = True
             else:
                 tags.append(original)
-        elif any(c.isdigit() for c in word) and any(c.isalpha() for c in word):
+        elif _mixed_code(word):
             codes[word] = original
     versions = [t for t in tags if RecordScope.tag_kind(t)[0] == "version" or _VERSION.fullmatch(t)]
     typed = [t for t in tags if RecordScope.tag_kind(t)[0] == "model"]
@@ -157,6 +183,13 @@ def _parse(db, who, request):
     ]
     models = typed or bare
     declared = {value.lower() for value in _NAMED_MODEL.findall(question)}
+    if models and required:
+        for candidate in _BEFORE_VERSION.findall(question) + _CJK_BEFORE_VERSION.findall(question):
+            if _NAMED_MODEL.fullmatch(candidate):
+                continue
+            key = candidate.lower()
+            if key not in codes and key not in _VERSION_PREFIXES and any(c.isalpha() for c in key):
+                declared.add(key)
     if not declared.issubset({_tag_word(t) for t in models}):
         ambiguous = True
     if typed and any(t not in required for t in bare):
@@ -198,6 +231,8 @@ def _resolve(kb, db, who, request, bind_code):
         required_tags=tags,
         field=field,
         expected=request.expected,
+        # Replaying an inferred field as an explicit instruction changes the intent check.
+        requested=request.model_dump(exclude={"question"}, exclude_none=True),
         answer="",
         citations=[],
         missing_ids=[],

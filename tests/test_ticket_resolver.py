@@ -348,3 +348,65 @@ def test_non_remedy_question_does_not_receive_an_instruction(library, intent):
     result = ask(f"Perch v6.3.4 QZ-54 {intent}")
     assert result["status"] == "insufficient"
     assert not result["answer"] and not result["citations"]
+
+
+@pytest.mark.parametrize("name", ["Willow", "willow", "Willow-Pro", "MY-DEVICE"])
+def test_compact_unknown_model_cannot_reuse_selected_product(library, name):
+    publish, ask = library
+    chosen = ["model:Maple", "v2"]
+    publish("handbook", "故障码: E17\n处理办法: 查看通知", chosen)
+    wrong = ask(f"{name} v2 报 E17，怎么处理？", required_tags=chosen)
+    assert wrong["status"] == "insufficient" and wrong["reason"] == "ambiguous_tags"
+    assert not wrong["answer"] and not wrong["citations"]
+    for question in (
+        "Maple v2 报 E17，怎么处理？",
+        "How do I fix E17 on Maple v2?",
+        "Maple on firmware v2 reports E17. What should I do?",
+        "How do I fix E17 on v2?",
+        "v2 报 E17，怎么办？",
+        "E17 v2 怎么处理？",
+    ):
+        assert ask(question, required_tags=chosen)["answer"] == "查看通知", question
+
+
+@pytest.mark.parametrize("wording", ["报 E17", "报错E17", "显示 E17", "reports E17", "error E17"])
+def test_reported_fault_code_is_not_absorbed_by_a_tag(library, wording):
+    publish, ask = library
+    publish("guide", "故障码: E17\n处理办法: 查看通知", ["model:Maple", "v2"])
+    question = f"Maple v2 {wording}，怎么处理？"
+    assert ask(question)["answer"] == "查看通知"
+    publish("unrelated", "另一条记录", ["E17"])
+    result = ask(question)
+    assert result["code"] == "E17" and result["answer"] == "查看通知"
+    assert "E17" not in result["required_tags"]
+    stale = ask(question, code="E19")
+    assert stale["reason"] == "multiple_codes"
+    assert not stale["answer"] and not stale["citations"]
+
+
+def test_initial_chinese_product_and_version_must_match_the_existing_filter(library):
+    publish, ask = library
+    chosen = ["型号:云雀", "v3"]
+    publish("guide", _MANUAL, chosen)
+    for other in ("银杏 v3", "银杏 固件 3", "请问，银杏 v3"):
+        wrong = ask(f"{other} 报 QZ-54 怎么办？", required_tags=chosen)
+        assert wrong["reason"] == "ambiguous_tags"
+        assert not wrong["answer"] and not wrong["citations"]
+    for same in ("云雀 v3", "型号为云雀 v3", "固件 v3", "云雀 固件 3"):
+        assert ask(f"{same} 报 QZ-54 怎么办？", required_tags=chosen)["answer"] == "更换滤芯"
+
+
+def test_explicit_filters_can_be_replayed_without_promoting_an_inferred_field(library):
+    publish, ask = library
+    publish("casebook")
+    question = "Perch v6.3.4 报 QZ-54，原因是什么？"
+    params = dict(collection="service", required_tags=["Perch"])
+    result = ask(question, **params)
+    assert result["reason"] == "unknown_field" and not result["answer"]
+    assert result["requested"] == params
+    assert ask(question, **result["requested"]) == result
+    params.update(field="处理办法", code="QZ-54")
+    explicit = ask(question, **params)
+    assert explicit["answer"] == "更换滤芯"
+    assert explicit["requested"] == params
+    assert ask(question, **explicit["requested"]) == explicit
