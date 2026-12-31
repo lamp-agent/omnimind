@@ -878,6 +878,133 @@ main {
 .active {
   padding-top: 32px;
 }
+
+/* The read-only exhibit appears only in a server-provided demo library. */
+.intro:has(#tour:not([hidden])) {
+  padding-top: clamp(12px, 3.6vh, 42px);
+  margin-bottom: 18px;
+}
+.intro:has(#tour:not([hidden])) .signal {
+  height: 106px;
+}
+#tourTitle {
+  margin-top: 0;
+}
+.tour-note,
+#tourReturn {
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+.tour-note {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0 20px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.tour-badge {
+  color: #086756;
+  background: var(--mint);
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  border-radius: 20px;
+}
+.tour-questions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.tour-questions button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  text-align: left;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.tour-questions button:hover,
+.tour-questions button:focus-visible {
+  border-color: #94c9be;
+  background: #f7fcfa;
+}
+.tour-questions button > span:last-child {
+  color: var(--soft);
+}
+.tour-questions small {
+  display: block;
+  color: var(--soft);
+  margin-top: 3px;
+}
+.tour-icon {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  border-radius: 10px;
+  color: var(--teal);
+  background: var(--mint);
+}
+[data-tour='pages'] .tour-icon {
+  color: #a14b37;
+  background: #fcf0ec;
+}
+[data-tour='quotes'] .tour-icon {
+  color: #3f6297;
+  background: #edf3fc;
+}
+[data-tour='ask'] .tour-icon {
+  color: #72529b;
+  background: #f4effb;
+}
+#tourReturn {
+  display: none;
+}
+.active #tourReturn {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+#tourBack {
+  color: var(--teal);
+  margin-left: -8px;
+}
+#tourBack svg {
+  transform: rotate(180deg);
+}
+@media (max-width: 700px) {
+  .intro:has(#tour:not([hidden])) .signal {
+    height: 82px;
+  }
+  .tour-note {
+    margin-bottom: 14px;
+  }
+  .tour-questions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .tour-questions button {
+    gap: 10px;
+    padding: 10px;
+  }
+  .tour-questions small {
+    font-size: 12px;
+    margin-top: 1px;
+  }
+}
+@media (max-width: 380px) {
+  .tour-questions button > span:last-child {
+    display: none;
+  }
+  .tour-questions button {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
 .composer {
   container-type: inline-size;
   border: 1px solid #ccd9d8;

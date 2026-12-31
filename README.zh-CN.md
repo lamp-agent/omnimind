@@ -4,23 +4,35 @@
 
 OmniMind 可以把文字、文档、图片、录音和视频放进同一座知识库。你可以输入文字、拖入一段媒体，或从已找到的证据继续查相似内容。原件、页码、音视频时间段和历史版本都能回查。
 
-![OmniMind 中文工作台](docs/assets/home-zh.png)
+![用 omnimind tour 打开的潮汐声音展](docs/assets/home-zh.png)
 
 ## 在本机运行
 
-需要 Python 3.11 或更新版本，SQLite 需包含 FTS5。以 Windows PowerShell 为例。
+需要 Python 3.11 或更新版本，SQLite 需支持 FTS5 和 JSON 函数。以 Windows PowerShell 为例。
 
 ~~~powershell
 git clone https://github.com/lamp-agent/omnimind.git
 cd omnimind
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\omnimind demo
-.venv\Scripts\omnimind ingest examples/library -c 展览
-.venv\Scripts\omnimind search 潮汐
-.venv\Scripts\omnimind ask "潮汐声音展在哪里？"
-.venv\Scripts\omnimind serve
+$env:Path = (Resolve-Path .\.venv\Scripts).Path + ";" + $env:Path
+python -m pip install .
+omnimind tour
 ~~~
+
+上面的 `$env:Path` 设置只对当前 PowerShell 窗口有效。换窗口后，先回到项目目录，重新执行这一行。
+
+打开[潮汐声音展](http://127.0.0.1:8766/)，在只读临时库里[体验五种资料](docs/tour.md#中文说明)。从展览说明打开海报、听入场提示音，在 PDF 第 2 页核对时间，或点击字幕跳到短片里的青绿波纹。按 Ctrl+C 关闭体验。不打开浏览器也可以运行 `omnimind tour --check` 检查样例。
+
+要保留资料，在同一个终端继续运行以下命令。
+
+~~~powershell
+omnimind ingest examples/library -c 展览
+omnimind search 潮汐
+omnimind ask "潮汐声音展在哪里？"
+omnimind serve
+~~~
+
+如果资料会持续更新，建议从第一次导入就用[文件夹同步](docs/folder-sync.md)。`ingest` 和 `sync-folder` 分别记录来源。对同一目录先后执行两种导入，检索时可能同时看到旧副本和新内容。已有安装请先看[备份与升级步骤](docs/recovery.md#升级现有安装)。
 
 装完依赖后也可双击根目录的 [Start-OmniMind.cmd](docs/local.md)，它会按本机已安装的模型选择轻量库或神经库，两者与命令行默认库相互独立。打开 [本地工作台](http://127.0.0.1:8765/)，可以自行上传资料、提问、查看证据。命令行默认将资料保存在当前目录的 `.omnimind` 下，指定其他目录时用 `OMNIMIND_HOME`。PowerShell 启动器另用 `-DataDirectory` 指定目录。多个 Agent 共用资料时，建议[连接同一个服务并分别授权](docs/shared-library.md)。
 
@@ -31,6 +43,8 @@ python -m venv .venv
 先运行 `omnimind demo`，看看两份资料对 E17 给出不同处理办法时，系统如何标出冲突。演示在临时目录运行，结束后清理。使用自己的资料时，在工作台选择「查编号」，输入 E17，填入型号和固件标签，如 `Model-X, v2`。勾选手册和速查表，核对「处理办法」，点击结果即可回看高亮原文。
 
 [离线演示](docs/support-demo.md) · [编号与证据核对](docs/evidence-review.md) · [60 道合成工单评测](docs/support-benchmark.md)
+
+业务应用可以指定手册[核对工单](docs/tickets.md)，也可以按部门和日期[查适用制度](docs/policies.md)。[LampOS 接入示例](docs/lampos-tickets.md)展示了如何把核实过的原文直接交给用户。[文件夹同步](docs/folder-sync.md)可跟进源文件的新增和修改。要把已删除的文件从当前检索中撤下，需显式启用 `--retire-missing`。
 
 ## 选择检索方案
 
@@ -49,7 +63,7 @@ python -m venv .venv
 | 找原文中的单个事实 | 可用[本机抽取](docs/span-model.md)、[双模型核对](docs/quote-reader.md)或[短答与原文核对](docs/fact-reader.md)。Windows 可选 [`-FactReader`](docs/local.md)，工作台会高亮引文 |
 | 给 Agent 接入 | [MCP 十四个只读工具](docs/mcp.md) 或 [LampOS 运行时扩展](integrations/lampos/README.zh-CN.md) |
 
-请在首次入库前选定主编码器。更换主编码器需要新建主索引。按[本机指南](docs/local.md)准备好模型后，双击 [Start-OmniMind-Audio.cmd](Start-OmniMind-Audio.cmd) 即可启用中英文声音检索。旧库可以用 `omnimind audio-index` 补建声音索引，原有引用保持不变。
+请在首次入库前选定主编码器。更换主编码器需要新建主索引。按[本机指南](docs/local.md)准备好模型后，双击 [Start-OmniMind-Audio.cmd](Start-OmniMind-Audio.cmd) 即可启用中英文声音检索。旧库请按[补齐声音索引](docs/local.md#旧库补齐声音索引)指定模型和实际资料库路径，原有引用保持不变。
 
 默认方案没有通用语义理解能力。问答从文字证据中提取答案，依赖视觉和声音细节的问题需要额外启用转写、OCR 或描述，也可接入[受约束的模型合成](docs/answers.md)。
 
@@ -119,6 +133,6 @@ python -m venv .venv
 
 ## 如何验证
 
-运行 `.venv\Scripts\python -m pytest -q` 进行回归验证。运行 `.venv\Scripts\python -m benchmarks --suite synthetic` 和 `.venv\Scripts\python -m benchmarks --suite transfer` 可生成测试资料并对比稀疏、稠密与混合检索。生成样例用于诊断和回归。评估先进性还需以独立公开数据集和相同预算下的实测对照为准。
+先运行 `.venv\Scripts\python -m pip install -e ".[dev]"` 安装开发依赖。运行 `.venv\Scripts\python -m pytest -q` 进行回归验证。运行 `.venv\Scripts\python -m benchmarks --suite synthetic` 和 `.venv\Scripts\python -m benchmarks --suite transfer` 可生成测试资料并对比稀疏、稠密与混合检索。生成样例用于诊断和回归。评估先进性还需以独立公开数据集和相同预算下的实测对照为准。
 
 项目代码采用 [Apache-2.0](LICENSE) 许可证。模型和评测数据需遵循各自的授权条件。

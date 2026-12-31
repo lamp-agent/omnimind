@@ -228,7 +228,66 @@
         <div id="searchView">
           <div class="intro">
             <div class="signal"><img src="/static/logo.svg" width="60" height="60" alt="" /></div>
-            <h1 data-en="Search your knowledge base">搜索你的知识库</h1>
+            <h1 id="searchTitle" data-en="Search your knowledge base">搜索你的知识库</h1>
+            <section id="tour" hidden aria-labelledby="tourTitle">
+              <h1 id="tourTitle" data-en="Tide · A sound exhibit">「潮汐」声音展</h1>
+              <div class="tour-note">
+                <span class="tour-badge" data-en="Read-only demo">只读体验库</span>
+                <span data-en="A fictional exhibit. Demo files are removed when the server stops."
+                  >虚构展览，停止服务后自动清除体验资料。</span
+                >
+              </div>
+              <div class="tour-questions">
+                <button type="button" data-tour="attachments" aria-controls="output">
+                  <span class="tour-icon" data-icon="link"></span>
+                  <span>
+                    <b data-en="What’s linked to the exhibit guide?">展览说明里有哪些附件？</b>
+                    <small data-en="Open the poster, entrance chime and video"
+                      >打开关联的海报、入口提示音和视频</small
+                    >
+                  </span>
+                  <span data-icon="right"></span>
+                </button>
+                <button type="button" data-tour="pages" aria-controls="output">
+                  <span class="tour-icon" data-icon="pdf"></span>
+                  <span>
+                    <b data-en="When is last admission?">最晚几点可以入场？</b>
+                    <small data-en="Check the original PDF page">在 PDF 里查找“Last admission”</small>
+                  </span>
+                  <span data-icon="right"></span>
+                </button>
+                <button type="button" data-tour="quotes" aria-controls="output">
+                  <span class="tour-icon" data-icon="video"></span>
+                  <span>
+                    <b data-en="When do teal ripples appear?">青绿波纹出现在哪一幕？</b>
+                    <small data-en="Jump to the matching subtitle in the video"
+                      >根据内嵌字幕定位，回看视频</small
+                    >
+                  </span>
+                  <span data-icon="right"></span>
+                </button>
+                <button type="button" data-tour="ask" aria-controls="output">
+                  <span class="tour-icon" data-icon="chat"></span>
+                  <span>
+                    <b data-en="Where is the Tide sound exhibit?">潮汐声音展在哪里？</b>
+                    <small data-en="Read the answer and its sources">查看回答和引用的原文</small>
+                  </span>
+                  <span data-icon="right"></span>
+                </button>
+              </div>
+            </section>
+          </div>
+          <div id="tourReturn" hidden>
+            <button
+              id="tourBack"
+              class="button quiet"
+              type="button"
+              data-icon="arrow"
+              aria-controls="tour"
+            >
+              <span data-en="Back to the exhibit">返回体验引导</span>
+            </button>
+            <span class="tour-badge" data-en="Read-only demo">只读体验库</span>
           </div>
           <form id="search" class="composer" aria-label="知识检索" data-en-label="Knowledge search">
             <div id="attachment" hidden></div>
@@ -455,13 +514,16 @@
               ></button>
             </div>
             <p id="pageNotice" role="note" hidden></p>
-            <p
-              id="attachmentNotice"
-              role="note"
-              data-en="Search by text for up to five files and five attachments linked anywhere in the documents. Open a highlighted phrase to see its source."
-              hidden
-            >
-              最多返回 5 份资料和 5 个附件。附件可能关联其他段落，点击高亮文字回看原文。
+            <p id="attachmentNotice" role="note" hidden>
+              <span
+                id="attachmentBudget"
+                data-en="Search by text for up to five files and five attachments."
+                >最多返回 5 份资料和 5 个附件。</span
+              >
+              <span
+                data-en="An attachment can be linked to a different passage. Open a highlighted phrase to see its source."
+                >附件可能关联其他段落，点击高亮文字回看原文。</span
+              >
             </p>
             <div id="momentNotice" hidden>
               <span

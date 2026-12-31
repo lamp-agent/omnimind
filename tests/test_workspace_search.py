@@ -282,7 +282,7 @@ def test_real_ticket_and_subtitle_agree_with_the_browser(tmp_path, monkeypatch):
     run_ui(
         r"""
         const {params,found,conflict,hit,doc,pause} = payload;
-        const {validTicket,matchingWindow,timeRange,subtitleRanges} =
+        const {validTicket,matchingWindow,timeString,timeRange,subtitleRanges} =
           createScopedSearch({reviewMatchesSelection});
         assert(validTicket(params,found));
         assert(validTicket(params,conflict));
@@ -294,6 +294,11 @@ def test_real_ticket_and_subtitle_agree_with_the_browser(tmp_path, monkeypatch):
         assert(pause.normalized);
         assert.equal(subtitleRanges(pause,doc)[0].quote,'check, the inlet');
         assert.equal(timeRange(hit),'00:01.025 – 00:04.999');
+        assert.equal(timeString(4.8,true),'00:04.8');
+        assert.equal(timeString(4.25,true),'00:04.25');
+        assert.equal(timeString(60.002,true),'01:00.002');
+        assert.equal(timeString(3599.9999,true),'01:00:00');
+        assert.equal(timeString(4.8),'00:04.800');
         const [span]=subtitleRanges(hit,doc);
         assert.equal(Array.from(doc.text).slice(span.start,span.end).join(''),'重试');
         assert.deepEqual(subtitleRanges(hit,{...doc,text:'重试重试'}),[]);

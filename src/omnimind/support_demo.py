@@ -7,22 +7,15 @@ import os
 import subprocess
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 
-def run_demo() -> dict:
-    """Build and remove a sample library without borrowing the caller's OmniMind settings."""
-    # A fresh process isolates configuration without mutating os.environ in a running app.
-    # Include this package root explicitly for both an installed wheel and a src checkout.
-    package_root = Path(__file__).resolve().parents[1]
-    child = (
-        "import json, sys; sys.path.insert(0, sys.argv[1]); "
-        "from omnimind.support_demo import _scenario; print(json.dumps(_scenario()))"
-    )
+@contextmanager
+def _workspace(prefix: str):
     keep = {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "LANG", "LC_ALL"}
     env = {k: v for k, v in os.environ.items() if k.upper() in keep}
-    with tempfile.TemporaryDirectory(prefix="omnimind-demo-") as folder:
+    with tempfile.TemporaryDirectory(prefix=prefix) as folder:
         env.update(
             TEMP=folder,
             TMP=folder,
@@ -35,6 +28,19 @@ def run_demo() -> dict:
             OMP_NUM_THREADS="1",
             MKL_NUM_THREADS="1",
         )
+        yield folder, env
+
+
+def run_demo() -> dict:
+    """Build and remove a sample library without borrowing the caller's OmniMind settings."""
+    # A fresh process isolates configuration without mutating os.environ in a running app.
+    # Include this package root explicitly for both an installed wheel and a src checkout.
+    package_root = Path(__file__).resolve().parents[1]
+    child = (
+        "import json, sys; sys.path.insert(0, sys.argv[1]); "
+        "from omnimind.support_demo import _scenario; print(json.dumps(_scenario()))"
+    )
+    with _workspace("omnimind-demo-") as (folder, env):
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-c", child, str(package_root)],
             cwd=folder,

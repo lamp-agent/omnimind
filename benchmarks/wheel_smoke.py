@@ -44,7 +44,12 @@ def _expected(dist):
         if p.is_file()
     }
     _require({"index.html", "app.js", "app.css", "logo.svg"} <= assets.keys(), "Missing UI assets")
-    return {"version": version, "sha256": digest, "assets": assets}
+    exhibits = static.parent / "_tour" / "assets"
+    tour = {
+        name: hashlib.sha256((exhibits / name).read_bytes()).hexdigest()
+        for name in ("tide.txt", "guide.pdf", "poster.png", "chime.wav", "tide.webm")
+    }
+    return {"version": version, "sha256": digest, "assets": assets, "tour": tour}
 
 
 def _environment(work):
@@ -114,6 +119,13 @@ def _check_install(package, dist, expected):
         _require(
             resource.is_file() and hashlib.sha256(resource.read_bytes()).hexdigest() == checksum,
             f"Missing or changed static asset: {name}",
+        )
+    exhibits = resources.files(package).joinpath("_tour", "assets")
+    for name, checksum in expected["tour"].items():
+        resource = exhibits.joinpath(name)
+        _require(
+            resource.is_file() and hashlib.sha256(resource.read_bytes()).hexdigest() == checksum,
+            f"Missing or changed tour file: {name}",
         )
     points = {e.name: e for e in dist.entry_points if e.group == "console_scripts"}
     for name, target in _ENTRY_POINTS.items():
@@ -208,7 +220,27 @@ def _probe():
     expected = json.load(sys.stdin)
     _check_install(omnimind, metadata.distribution("lamp-omnimind"), expected)
     (work / "guide.txt").write_text(_TEXT, encoding="utf8")
-    # One real CLI cold start. Reopen its library in this process for search and citation checks.
+    tour = subprocess.run(
+        [str(_launcher("omnimind")), "tour", "--check"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        encoding="utf8",
+        check=True,
+        timeout=120,
+    )
+    result = json.loads(tour.stdout)
+    _require(
+        result.get("ok") is True
+        and result.get("modalities") == ["text", "pdf", "image", "audio", "video"]
+        and result.get("languages") == ["zh", "en"]
+        and result.get("attachments") == 3
+        and result.get("page") == 2
+        and result.get("subtitle_seconds") == [4.25, 7.75]
+        and not library.exists()
+        and not list(work.glob("omnimind-tour-*")),
+        "The isolated gallery failed verification",
+    )
+    # Reopen the CLI's persistent library for search and citation checks.
     ingest = subprocess.run(
         [
             str(_launcher("omnimind")),
@@ -239,7 +271,7 @@ def run(dist: Path) -> dict:
             check=True,
             cwd=work,
             env=_environment(work),
-            timeout=180,
+            timeout=300,
         )
     return {
         "ok": True,
@@ -247,6 +279,7 @@ def run(dist: Path) -> dict:
         "wheel_sha256": expected["sha256"],
         "entry_points": sorted(_ENTRY_POINTS),
         "static_files": len(expected["assets"]),
+        "multimodal_tour_verified": True,
         "citation_verified": True,
         "mcp_citation_verified": True,
         "mcp_read_only_tools": 14,

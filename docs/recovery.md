@@ -11,8 +11,7 @@ Use a private administrative shell on the host with direct access to the data vo
 Choose a new directory under an existing, private parent, outside the library and any synchronized folders. Leave space for the catalog, its temporary compaction copy and one copy of each retained original. In this example the live library, snapshot and recovery workspace are siblings.
 
 ~~~sh
-export OMNIMIND_HOME=/srv/omnimind/live
-omnimind backup /srv/omnimind/snapshot-01
+OMNIMIND_HOME=/srv/omnimind/live omnimind backup /srv/omnimind/snapshot-01
 ~~~
 
 The snapshot contains `manifest.json`, `snapshot.sqlite3` and `objects/`. Committed transactions in SQLite's write-ahead log are included. The compacted catalog retains document and evidence IDs, earlier versions, media bindings, vectors, previews and folder ownership. Only referenced originals are copied, once per digest and extension. Files such as grant lists, model weights, external configuration and disposable search indexes are excluded. Keep the matching encoder configuration and credentials separately in secure storage.
@@ -21,14 +20,19 @@ A snapshot contains the actual source material, including sensitive information 
 
 ## Rehearse recovery
 
+If the backup failed, stop here. Choose a fresh snapshot name and retry. An existing snapshot can belong to an earlier run.
+
 Restore to a **new** directory. Both commands refuse an existing destination, even an empty directory. Publishing uses an exclusive directory rename on [Windows](https://docs.python.org/3/library/os.html#os.rename), [Linux](https://man7.org/linux/man-pages/man2/rename.2.html) or [macOS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/stdio.h). Use a local filesystem and runtime that support the operation. Use local files with no symbolic links, junctions or hard links. The commands first build a private staging copy. Verification includes the catalog digest on restore, original file digests, SQLite integrity and foreign keys, and [full evidence checks](deployment.md#verify-a-restored-library) for each tenant. A complete directory appears under the requested name only after the checks pass.
 
 ~~~sh
-omnimind restore /srv/omnimind/snapshot-01 /srv/omnimind/recovered-01
-export OMNIMIND_HOME=/srv/omnimind/recovered-01
-export OMNIMIND_TENANT=helpdesk
-omnimind verify
-omnimind lookup E17 -c manuals
+(
+    set -e
+    omnimind restore /srv/omnimind/snapshot-01 /srv/omnimind/recovered-01
+    export OMNIMIND_HOME=/srv/omnimind/recovered-01
+    export OMNIMIND_TENANT=helpdesk
+    omnimind verify
+    omnimind lookup E17 -c manuals
+)
 ~~~
 
 Choose a tenant, collection and known query actually present in your library. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
@@ -45,10 +49,14 @@ Before switching traffic, select the original encoder, check representative answ
 export OMNIMIND_HOME=/srv/omnimind/rebuilt-01
 export OMNIMIND_TENANT=helpdesk
 omnimind sync-folder /srv/manuals -c manuals --dry-run
-# Check the file list before continuing.
-omnimind sync-folder /srv/manuals -c manuals
-omnimind verify --collection manuals
-omnimind lookup E17 -c manuals
+~~~
+
+Continue in the same terminal only after a successful preview with the expected files.
+
+~~~sh
+omnimind sync-folder /srv/manuals -c manuals &&
+    omnimind verify --collection manuals &&
+    omnimind lookup E17 -c manuals
 ~~~
 
 4. Compare counts, samples, originals and grants. A rebuild issues new document and evidence IDs. Keep the restored copy available separately for historical citations. For a shared library, account for every tenant, other sources and manual uploads before switching. Until then, keep serving the restored copy. Switch clients to only one library at a time, then start one watcher. Leave `--retire-missing` off until you have checked a new preview.
@@ -60,13 +68,27 @@ omnimind lookup E17 -c manuals
 以下示例假设 `D:\OmniMind` 已存在，`live` 为现有资料库。请替换为实际路径。备份与恢复的目标目录都必须尚未创建，放在同步范围和原库以外。目录和文件请使用本机普通路径，避开链接和目录联接。发布前后都不会替换已有目录。请使用支持原子无覆盖重命名的本地文件系统及运行环境。
 
 ~~~powershell
-$env:OMNIMIND_HOME = 'D:\OmniMind\live'
-omnimind backup D:\OmniMind\snapshot-01
-omnimind restore D:\OmniMind\snapshot-01 D:\OmniMind\recovered-01
-$env:OMNIMIND_HOME = 'D:\OmniMind\recovered-01'
-$env:OMNIMIND_TENANT = 'helpdesk'
-omnimind verify
-omnimind lookup E17 -c manuals
+& {
+    $ErrorActionPreference = 'Stop'
+    $previousHome = $env:OMNIMIND_HOME
+    $previousTenant = $env:OMNIMIND_TENANT
+    try {
+        $env:OMNIMIND_HOME = 'D:\OmniMind\live'
+        omnimind backup D:\OmniMind\snapshot-01
+        if ($LASTEXITCODE -ne 0) { throw '备份失败，已停止恢复' }
+        omnimind restore D:\OmniMind\snapshot-01 D:\OmniMind\recovered-01
+        if ($LASTEXITCODE -ne 0) { throw '恢复失败，已停止校验' }
+        $env:OMNIMIND_HOME = 'D:\OmniMind\recovered-01'
+        $env:OMNIMIND_TENANT = 'helpdesk'
+        omnimind verify
+        if ($LASTEXITCODE -ne 0) { throw '校验失败，已停止查询' }
+        omnimind lookup E17 -c manuals
+        if ($LASTEXITCODE -ne 0) { throw '查询失败' }
+    } finally {
+        $env:OMNIMIND_HOME = $previousHome
+        $env:OMNIMIND_TENANT = $previousTenant
+    }
+}
 ~~~
 
 - 备份期间仍可检索。复制数据库和所需原件时，发布、撤回与删除操作会等待写锁，等待超过 120 秒可能超时。建议在业务低峰操作。压缩和完整校验在备份副本中进行，不占用原库的写锁。
@@ -84,13 +106,46 @@ omnimind lookup E17 -c manuals
 $env:OMNIMIND_HOME = 'D:\OmniMind\rebuilt-01'
 $env:OMNIMIND_TENANT = 'helpdesk'
 omnimind sync-folder D:\Manuals -c manuals --dry-run
-# 核对预演清单后再继续
-omnimind sync-folder D:\Manuals -c manuals
-omnimind verify --collection manuals
-omnimind lookup E17 -c manuals
+~~~
+
+预演成功且清单符合预期后，在同一个窗口执行。
+
+~~~powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    omnimind sync-folder D:\Manuals -c manuals
+    if ($LASTEXITCODE -ne 0) { throw '同步失败' }
+    omnimind verify --collection manuals
+    if ($LASTEXITCODE -ne 0) { throw '校验失败' }
+    omnimind lookup E17 -c manuals
+    if ($LASTEXITCODE -ne 0) { throw '查询失败' }
+}
 ~~~
 
 4. 核对数量、抽样检索、原件和授权。重建会产生新的文档和证据编号，历史引用仍需单独回查恢复库。共享库有其他租户、来源或手工上传的资料时，先保留恢复库在线，确认所有资料均已妥善迁移后再切换。客户端每次只指向一个库，切换后只启动一个轮询进程。重新预演并核对待撤下清单后，再考虑启用 `--retire-missing`。
+
+## Upgrade an installation
+
+1. Keep the old environment and source checkout. Record the absolute data directory, tenant and encoder settings for each service. The Windows launcher may use a different profile from the CLI.
+2. Pause imports, folder watchers and writes. Stop the old servers and local MCP processes. Take a [pre-upgrade snapshot](#take-a-snapshot) before the new server opens the catalog. If the old version lacks `backup`, run the new owner CLI from a separate environment as in the [rehearsal](#rehearse-an-upgrade-and-rollback).
+3. In a separate checkout of the target release, create a fresh virtual environment or select the service's environment. From the checkout root run the commands below. Include your existing optional model extras when installing. When installing a wheel, replace `.` with that wheel's path.
+
+~~~sh
+python -m pip install --upgrade .
+python -m pip check
+python -c "import omnimind as m; print(m.__version__, m.__file__)"
+~~~
+
+4. Check the reported version and location. Pulling source changes alone leaves a regular pip installation unchanged. Point the CLI, service and MCP launchers to the intended environment. Start the Windows shortcut from the matching checkout.
+5. With the original library path and encoder settings, run `omnimind verify`. Check a known citation and the intended collections before restarting clients and watchers. Keep the pre-upgrade snapshot for rollback. The rehearsal below only touches sample data.
+
+### 升级现有安装
+
+1. 保留旧环境和旧源码，记下每个服务的资料库绝对路径、租户与编码器配置。Windows 快捷方式和命令行可能使用不同的目录。
+2. 暂停导入、文件夹轮询和写入，停掉旧服务和本地 MCP 进程。新版服务打开库之前，按[备份步骤](#中文说明)取得升级前快照。旧版没有 `backup` 时，可像下方演练那样，在独立环境中用新版管理命令备份。
+3. 在目标版本的源码目录里选择对应的 Python 环境，建议新建虚拟环境。执行上面的安装和核对命令，同时装回原先用到的可选依赖。使用 wheel 时把 `.` 改成对应文件的路径。
+4. 核对打印的版本和路径。普通安装后，只拉取新代码不会更新已安装的命令行和 MCP。请让各入口指向目标环境，Windows 快捷方式也要从同版源码目录启动。
+5. 沿用原库路径和编码器运行 `omnimind verify`。确认旧引用可以打开、资料集合正确，再接回客户端和轮询进程。保留升级前快照，以便回滚。下面的演练只处理临时样例。
 
 ## Rehearse an upgrade and rollback
 

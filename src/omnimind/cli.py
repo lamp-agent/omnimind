@@ -223,6 +223,21 @@ def demo():
     output(run_demo())
 
 
+@app.command()
+def tour(
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8766,
+    check: Annotated[
+        bool, typer.Option("--check", help="Check all five example formats and exit.")
+    ] = False,
+):
+    """Open a temporary, read-only workspace on loopback using only the bundled exhibits."""
+    from ._tour import launch
+
+    report = launch(port, check)
+    if report is not None:
+        output(report)
+
+
 @app.command("lookup")
 def lookup_code(
     code: str,

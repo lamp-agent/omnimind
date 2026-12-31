@@ -8,6 +8,7 @@ import os
 import re
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
+from dataclasses import replace
 from html import escape
 from ipaddress import ip_address
 from pathlib import Path
@@ -83,7 +84,10 @@ def _loopback(host: str | None) -> bool:
 class _Boundary:
     """Check authority before parsing multipart, including streamed requests."""
 
-    def __init__(self, app: ASGIApp, access: Access, max_bytes: int, usage: Usage):
+    def __init__(
+        self, app: ASGIApp, access: Access, max_bytes: int, usage: Usage, read_only: bool = False
+    ):
+        self.read_only = read_only
         self.usage = usage
         self.app = app
         self.access = access
@@ -112,6 +116,8 @@ class _Boundary:
                 who = await run_in_threadpool(self.access.authorize, token)
             except PermissionError:
                 return _error(401, "Missing or invalid bearer token")
+            if self.read_only:
+                who = replace(who, write=False)
             if not who.write and (
                 request.method == "DELETE"
                 or (request.method == "POST" and path == "/api/documents")
@@ -290,6 +296,10 @@ class Status(BaseModel):
     documents: int
     segments: int
     collections: int
+
+
+class TourStatus(Status):
+    tour: Literal[True] = True
 
 
 class Shelf(BaseModel):
@@ -471,9 +481,11 @@ def _errors(app: FastAPI) -> None:
         return _error(503, "Processing unavailable. Check index and model configuration")
 
 
-def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
+def create_app(kb: KnowledgeBase | None = None, *, tour: bool = False) -> FastAPI:
     """Construct the app once per worker. The data directory is never served statically."""
     access = Access()
+    if tour and (kb is None or not access.local):
+        raise ValueError("The local tour requires its own temporary catalog")
     max_bytes = int(os.getenv("OMNIMIND_MAX_UPLOAD_MB", "512")) * (1 << 20)
     if max_bytes < 1:
         raise ValueError("OMNIMIND_MAX_UPLOAD_MB must be positive")
@@ -501,7 +513,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         redoc_url=None,
         form_limits={"max_fields": 12, "max_files": 1, "max_part_size": 32 * 1024},
     )
-    app.add_middleware(_Boundary, access=access, max_bytes=max_bytes, usage=usage)
+    app.add_middleware(_Boundary, access=access, max_bytes=max_bytes, usage=usage, read_only=tour)
     _errors(app)
     api = APIRouter(prefix="/api", dependencies=[Depends(HTTPBearer(auto_error=False))])
 
@@ -515,7 +527,7 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
         """Current worker's counters for the authenticated scope. Polling is excluded."""
         return usage.view(who)
 
-    @api.get("/status", response_model=Status)
+    @api.get("/status", response_model=TourStatus if tour else Status)
     def status(who: Who):
         from .perception import is_configured
 
@@ -793,8 +805,8 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
             '<!doctype html><html lang="en"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<link rel="stylesheet" href="/api/docs.css">'
-            f"<title>OmniMind {__version__} 路 API</title><main><h1>OmniMind API</h1>"
-            '<p><a href="/">Knowledge desk</a> 路 <a href="/api/openapi.json">OpenAPI JSON</a></p>'
+            f"<title>OmniMind {__version__} · API</title><main><h1>OmniMind API</h1>"
+            '<p><a href="/">Knowledge desk</a> · <a href="/api/openapi.json">OpenAPI JSON</a></p>'
             "<p>Use <code>Authorization: Bearer &lt;token&gt;</code> with configured access. "
             "Local mode is loopback only. Expand a route to see its schema.</p>"
             + "".join(blocks)

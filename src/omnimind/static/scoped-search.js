@@ -105,15 +105,16 @@ function createScopedSearch({
     return { code, department, on, field, ...(collection ? { collection } : {}) };
   }
 
-  function timeString(value) {
+  function timeString(value, compact = false) {
     const millis = Math.round(value * 1000);
     const integer = Math.floor(millis / 1000);
     const parts = [Math.floor(integer / 60) % 60, integer % 60];
     if (integer >= 3600) parts.unshift(Math.floor(integer / 3600));
     const sub = millis % 1000;
+    const fraction = String(sub).padStart(3, '0');
     return (
       parts.map((n) => String(n).padStart(2, '0')).join(':') +
-      (sub ? '.' + String(sub).padStart(3, '0') : '')
+      (sub ? '.' + (compact ? fraction.replace(/0+$/, '') : fraction) : '')
     );
   }
 

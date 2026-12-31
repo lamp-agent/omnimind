@@ -49,11 +49,13 @@ def test_launch_drops_inherited_configuration_and_removes_sample(tmp_path, monke
         assert env["OMNIMIND_HOME"] == str(cwd / "library")
         assert env["OMNIMIND_ENCODER"] == "local" and env["HF_HUB_OFFLINE"] == "1"
         assert "index.html" in json.loads(input)["assets"]
+        assert len(json.loads(input)["tour"]) == 5
         (cwd / "library").mkdir()
 
     monkeypatch.setattr(smoke, "subprocess", SimpleNamespace(run=inspect))
     result = smoke.run(tmp_path)
     assert len(workspaces) == 1 and not workspaces[0].exists()
+    assert result["multimodal_tour_verified"]
     assert result["wheel_sha256"] == hashlib.sha256(b"sample").hexdigest()
     assert os.environ["OMNIMIND_HOME"] == "inherited-value"
 
@@ -68,6 +70,7 @@ def test_launch_drops_inherited_configuration_and_removes_sample(tmp_path, monke
         ("static", "static asset"),
         ("entry", "entry point"),
         ("script", "entry point"),
+        ("gallery", "tour file"),
     ],
 )
 def test_rejects_incomplete_or_stale_distribution(tmp_path, monkeypatch, change, message):
@@ -76,6 +79,9 @@ def test_rejects_incomplete_or_stale_distribution(tmp_path, monkeypatch, change,
     (package_dir / "static").mkdir(parents=True)
     asset = package_dir / "static" / "index.html"
     asset.write_bytes(b"index")
+    gallery = package_dir / "_tour" / "assets" / "tide.txt"
+    gallery.parent.mkdir(parents=True)
+    gallery.write_bytes(b"exhibit")
     package = SimpleNamespace(__file__=package_dir / "__init__.py", __version__="1.0.0")
     url = {
         "url": (tmp_path / "sample.whl").as_uri(),
@@ -99,6 +105,7 @@ def test_rejects_incomplete_or_stale_distribution(tmp_path, monkeypatch, change,
         version="1.0.0",
         sha256="a" * 64,
         assets={"index.html": hashlib.sha256(b"index").hexdigest()},
+        tour={"tide.txt": hashlib.sha256(b"exhibit").hexdigest()},
     )
     paths = SimpleNamespace(
         get_path=lambda key: tmp_path if key == "scripts" else package_dir.parent
@@ -117,6 +124,8 @@ def test_rejects_incomplete_or_stale_distribution(tmp_path, monkeypatch, change,
         url["dir_info"] = {"editable": True}
     elif change == "static":
         asset.write_bytes(b"changed")
+    elif change == "gallery":
+        gallery.unlink()
     elif change == "entry":
         points.pop()
     elif change == "script":

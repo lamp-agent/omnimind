@@ -4,6 +4,7 @@
 *.webp binary
 *.wav binary
 *.mp4 binary
+*.webm binary
 *.pdf binary
 *.ttf binary
 *.cmd text eol=crlf

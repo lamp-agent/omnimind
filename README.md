@@ -10,21 +10,28 @@ OmniMind is a self-hosted knowledge base for documents, images, audio and video.
 
 It runs on a laptop with no hosted services. The default CPU encoder compares lexical and measurable media features. For open-vocabulary cross-modal retrieval, use [EmbeddingGemma 2](docs/gemma.md), [E5-Omni-7B on CUDA](docs/e5.md), [both together](docs/e5.md#e5-with-embeddinggemma-2) or a [WeMM-Embedding-Omni server](docs/embeddings.md). No weights are bundled.
 
-![The bilingual local knowledge workspace](docs/assets/home-en.png)
+![The Tide example gallery in OmniMind, launched with omnimind tour](docs/assets/home-en.png)
 
 Open [Chat](docs/chat.md) in the sidebar or in its own window. Select the documents cited in a reply to ask about a different passage in those same sources. The last 20 turns stay in this tab and are cleared on refresh. To look up an omitted subject without restricting the search to a file, [select earlier user questions](docs/chat.md#search-with-earlier-questions). Check them before sending. Changing the subject? Start with the current question alone.
 
 ## Try it locally
 
-Use Python 3.11 or later and a recent SQLite build with FTS5. On Windows, install the dependencies and double-click [Start-OmniMind.cmd](docs/local.md). The shortcut keeps lightweight and neural libraries separate. See the [PowerShell quickstart](README.zh-CN.md) for Windows. On Linux or macOS, run the following in a shell.
+Use Python 3.11 or later and a recent SQLite build with FTS5 and JSON functions. On Windows, install the dependencies and double-click [Start-OmniMind.cmd](docs/local.md). The shortcut keeps lightweight and neural libraries separate. See the [PowerShell quickstart](README.zh-CN.md) for Windows. On Linux or macOS, run the following in a shell.
 
 ~~~sh
 git clone https://github.com/lamp-agent/omnimind.git
 cd omnimind
-python -m venv .venv
+python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install -e ".[dev]"
-omnimind demo
+python -m pip install .
+omnimind tour
+~~~
+
+Open [Tide](http://127.0.0.1:8766/) to [try all five formats](docs/tour.md) in a temporary, read-only library. Open the poster, listen to the chime, check the second page of the PDF or jump to a subtitle in the film. Press Ctrl+C to close the tour. For a quick check without a browser, run `omnimind tour --check`.
+
+To create a persistent library and import the example documents, run these commands in the same terminal.
+
+~~~sh
 omnimind ingest examples/library -c exhibit
 omnimind search "潮汐" -c exhibit
 omnimind ask "Where is the Tide sound exhibit?"
@@ -33,7 +40,9 @@ omnimind serve
 
 Open [the workspace](http://127.0.0.1:8765/) and try a photo or a short recording. Documents with the same source name in one collection publish new revisions. The [API reference](http://127.0.0.1:8765/api/docs) works offline. Stop the server with Ctrl+C.
 
-The CLI defaults to `.omnimind` under the current working directory. Set `OMNIMIND_HOME` for CLI, server or local MCP processes. The Windows launcher selects its own profile directory and accepts `-DataDirectory` to override it. Choose one encoder per index. Reimport the originals into a fresh directory when changing encoders. For multiple agents, [share a single service](docs/shared-library.md) with separate grants.
+For a folder you will keep editing, use [folder sync](docs/folder-sync.md) from the first import. `ingest` and `sync-folder` track separate sources. Using both on the same files can leave old copies in search results.
+
+The CLI defaults to `.omnimind` under the current working directory. Set `OMNIMIND_HOME` for CLI, server or local MCP processes. The Windows launcher selects its own profile directory and accepts `-DataDirectory` to override it. Choose one encoder per index. Reimport the originals into a fresh directory when changing encoders. For multiple agents, [share a single service](docs/shared-library.md) with separate grants. For an existing installation, [back up and upgrade](docs/recovery.md#upgrade-an-installation).
 
 For [local Gemma](docs/gemma.md#photo-input) or [E5](docs/e5.md), use `-RgbImages` in the [PowerShell launcher](docs/local.md) or set `OMNIMIND_IMAGE_INPUT=rgb` for the server. New photo imports and file queries bypass an extra JPEG encode. Existing images keep their embeddings until reimported. Check the counts in Settings.
 
@@ -42,6 +51,8 @@ For [local Gemma](docs/gemma.md#photo-input) or [E5](docs/e5.md), use `-RgbImage
 Run `omnimind demo` to see two manuals disagree about E17. After a correction, both passages support the same action. The example uses a temporary library and runs offline. For your own manuals, choose **Code lookup**, enter the model and firmware tags, then check a field across the selected passages. Open a citation to see the exact line.
 
 [Offline walkthrough](docs/support-demo.md) · [Lookup and review](docs/evidence-review.md) · [60 synthetic tickets](docs/support-benchmark.md) · [Repeated query performance](docs/query-cache.md)
+
+For business use, [check a ticket](docs/tickets.md) against the selected manuals or [resolve a policy](docs/policies.md) for a department and date. A [LampOS application](docs/lampos-tickets.md) can present the verified evidence directly. [Folder sync](docs/folder-sync.md) keeps the source collection up to date.
 
 ## What happens to a file?
 
@@ -108,6 +119,7 @@ The [LampOS Agent acceptance test](integrations/lampos/acceptance/README.md) exe
 ## Reproduce the evaluation
 
 ~~~sh
+python -m pip install -e ".[dev]"
 python -m pytest -q
 python -m benchmarks --suite synthetic --output work/development.json
 python -m benchmarks --suite transfer --output work/transfer.json

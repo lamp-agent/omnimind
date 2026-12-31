@@ -104,11 +104,7 @@ const count = (n) => (n || 0).toLocaleString(locale);
 const segmentCount = (n) => count(n) + t(' 个片段', n === 1 ? ' segment' : ' segments');
 const fileCount = (n) => count(n) + t(' 份文件', n === 1 ? ' file' : ' files');
 function clock(value) {
-  const seconds = Math.max(0, Number(value) || 0);
-  const parts = [Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60];
-  if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
-  const tenths = Math.floor((seconds % 1) * 10);
-  return parts.map((x) => String(x).padStart(2, '0')).join(':') + (tenths ? '.' + tenths : '');
+  return scopedSearch.timeString(Math.max(0, Number(value) || 0), true);
 }
 function where(hit) {
   if (hit.start != null) return clock(hit.start) + (hit.end != null ? ' – ' + clock(hit.end) : '');
@@ -137,6 +133,7 @@ const allowedCollections = () => {
   return Array.isArray(allowed) ? allowed : null;
 };
 const canWrite = () => !!state.status?.write && allowedCollections()?.length !== 0;
+const inTour = () => state.status?.tour === true && state.status.write === false;
 const restricted = () => !state.status;
 const scopeName = () => state.scope || t('全部知识库', 'All collections');
 const inScope = () => state.files.filter((file) => !state.scope || file.collection === state.scope);
@@ -262,6 +259,8 @@ document.addEventListener('keydown', (e) => {
 
 function navigation() {
   $('searchView').hidden = state.view !== 'explore';
+  $('searchTitle').hidden = inTour();
+  $('tour').hidden = $('tourReturn').hidden = !inTour();
   $('chatView').hidden = state.view !== 'chat';
   $('filesView').hidden = state.view !== 'library';
   updateReviewTray();
@@ -395,6 +394,47 @@ $('explore').onclick = () => changeView('explore');
 $('chat').onclick = () => changeView('chat');
 $('library').onclick = () => changeView('library');
 $('refresh').onclick = refresh;
+
+// The demo shares the ordinary search form. No example runs until the reader chooses it.
+for (const button of $('tour').querySelectorAll('[data-tour]')) {
+  button.onclick = () => {
+    if (!inTour() || state.view !== 'explore') return;
+    const example = button.dataset.tour;
+    const query = {
+      attachments: t('声音展览', 'Sound exhibition'),
+      pages: 'Last admission',
+      quotes: t('青绿波纹', 'Teal ripples'),
+      ask: t('潮汐声音展在哪里？', 'Where is the Tide sound exhibit?'),
+    }[example];
+    state.action = example === 'ask' ? 'ask' : 'find';
+    $('mode').value = example === 'ask' ? 'hybrid' : example;
+    $('query').value = query;
+    if (example === 'quotes') {
+      $('lookupTags').value = '';
+      $('quoteChannel').value = 'subtitle';
+      $('quoteWords').checked = false;
+    }
+    setMedia(null);
+    submit('', example);
+    $('tourBack').focus({ preventScroll: true });
+  };
+}
+$('tourBack').onclick = () => {
+  if (!inTour()) return;
+  const example = $('tourBack').dataset.example;
+  if (example) {
+    state.action = 'find';
+    $('mode').value = 'hybrid';
+    $('query').value = '';
+    if (example === 'quotes') $('quoteChannel').value = 'any';
+    setMedia(null);
+  }
+  home();
+  const origin =
+    $('tour').querySelector('[data-tour="' + example + '"]') || $('tour').querySelector('button');
+  origin.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+};
 
 function dialogHeader(modal, title) {
   return div(
@@ -1026,6 +1066,7 @@ function job() {
 }
 function resetSearch() {
   lastResults = null;
+  delete $('tourBack').dataset.example;
   if (!$('pageNotice').hidden) updatePageNotice();
   searchJob?.abort();
   $('output').replaceChildren();
@@ -1151,6 +1192,7 @@ function setMedia(file, related = null) {
   $('attach').hidden = textOnly || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
   $('attachmentNotice').hidden = !withAttachments;
+  $('attachmentBudget').hidden = inTour();
   $('pageNotice').hidden = !pages;
   $('momentScore').disabled = $('momentNotice').hidden = !moments;
   if (lookup) {
@@ -1365,7 +1407,7 @@ function scopedFilters() {
   }
   return { ...collArg(), ...(tags.length ? { required_tags: tags } : {}) };
 }
-async function submit(filter = '') {
+async function submit(filter = '', example = '') {
   const query = $('query').value.trim();
   const { action, media, related } = state;
   const reviewing = action === 'perceive';
@@ -1419,8 +1461,9 @@ async function submit(filter = '') {
     $('query').focus();
     return;
   }
-  const run = () => submit(filter);
+  const run = () => submit(filter, example);
   resetSearch();
+  if (example) $('tourBack').dataset.example = example;
   const task = (searchJob = job());
   $('searchView').classList.add('active');
   window.scrollTo(0, 0);
@@ -1467,7 +1510,10 @@ async function submit(filter = '') {
     else if (withAttachments)
       result = await api('/api/search/attachments', {
         ...req,
-        json: { ...args, attachment_limit: 5 },
+        json:
+          example === 'attachments' && inTour()
+            ? { ...args, limit: 1, attachment_limit: 3 }
+            : { ...args, attachment_limit: 5 },
       });
     else if (action === 'ask') result = await api('/api/answer', { ...req, json: args });
     else if (media) {
@@ -2837,9 +2883,10 @@ function renderResults(results, task) {
     );
     heading.append(type);
   }
-  heading.append(
-    btn(t('返回', 'Back'), t('返回检索首页', 'Back to search'), 'close', home, 'button quiet'),
-  );
+  if (!inTour())
+    heading.append(
+      btn(t('返回', 'Back'), t('返回检索首页', 'Back to search'), 'close', home, 'button quiet'),
+    );
   output.append(heading);
   if (!hits.length) {
     if (pages) {
