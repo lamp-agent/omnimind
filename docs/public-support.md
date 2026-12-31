@@ -125,3 +125,26 @@ python -m benchmarks.public_support --compare-rerank models/reranker --output wo
 ~~~
 
 小样本保留了所选 128 题的全部标注正例，候选帖子缩减到 2,048 条。Gemma 混合检索的首位命中从关键词的 54 题升到 75 题。本地特征配合重排也有改善，但单线程 CPU 中位耗时从 37 毫秒增加到约 4.76 秒。对延迟敏感的应用可以先试 Gemma。选型时请在实际语料规模下复测，尤其不能用这组成绩替代全量结果。
+
+## Search latency on 68,184 posts · 全量检索耗时
+
+These comparisons keep the data, access grant, encoder and result limit fixed. They time a local `kb.search` call returning the top ten documents. They exclude HTTP, ingestion and the subsequent citation check. Each comparison alternates which plan runs first, after one warm-up per mode and plan. The runner fails if a single pair differs in result order, text, scores or citation metadata.
+
+Each row below covers all 2,906 questions, with 29,060 identical hits between the two plans for that mode. Times are wall-clock milliseconds on a shared Core i9-13900KF, Ubuntu 24.04 under WSL, Python 3.12.3, SQLite 3.45.1, the local-v2 encoder and a 1,024 MiB vector cache. The intervals are paired 95% bootstrap intervals for the **mean** difference over questions (10,000 resamples). The reports also include CPU times. Compare within a row. The runs took place at different times under varying system load.
+
+### Lexical candidate selection
+
+[0.27.0 source](https://github.com/lamp-agent/omnimind/tree/bde356c62d14c7769bca6cf8480d0bb05a2f1a87) · [Full comparison](../benchmarks/results/tex/full-fts.json) · [128-question subset](../benchmarks/results/tex/128-fts.json)
+
+| Mode | Join every match P50 / P95 | Rank postings first P50 / P95 | Mean change [95% interval] |
+| --- | ---: | ---: | ---: |
+| Lexical | 175 / 369 | 57 / 113 | −129 [−133, −126] |
+| Hybrid | 446 / 735 | 325 / 509 | −128 [−133, −124] |
+
+The second plan ranks full-text matches before reading catalog metadata. It checks the entire access predicate in SQL and uses the full join if the initial window may have missed authorized rows. The TeX panel searches a single readable collection. More selective grants may require the full join more often.
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --compare-fts --output work/public-support/fts.json
+~~~
+
+同一问题交替运行两种方案，逐条比对前十名的原文、顺序、分数和引用。先对全文索引中的匹配项打分，再按权限查询目录，关键词检索 P95 从 369 降到 113 毫秒，混合检索从 735 降到 509 毫秒。若筛选后可能漏掉可读记录，系统会改用完整查询。实验只查一个可读集合。权限范围很窄时，提速幅度可能不同。延迟按本地调用计时，未计入网络和单独回查原文的时间。

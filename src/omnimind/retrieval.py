@@ -189,7 +189,11 @@ class Retriever:
         self.candidate_cache.close()
         self._cache.close()
 
-    def _dense(self, db, where, params, queries, k, *, signed=False, ann="exact"):
+    def _dense(self, db, where, params, queries, k, *, signed=False, ann=None):
+        # Search passes its pinned plan. Standalone scoring tools read the same
+        # setting here when they do not already have a plan.
+        if ann is None:
+            ann = os.getenv("OMNIMIND_ANN", "exact")
         measure = getattr(self.kb.encoder, "similarities", None)
 
         def score(block):
