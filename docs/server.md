@@ -129,6 +129,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
 | `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
 | `GET /usage` | [Per-grant counts and latency](usage.md) for this worker |
+| `POST /policy` | [Policy check](policies.md) by `code`, `department`, `on` (YYYY-MM-DD) and `field`. Optionally narrow by `collection` and `required_tags`. Only `consistent` contains an answer. |
 | `POST /ticket` | [Support decision](tickets.md) from a `question` with optional `collection`, `required_tags`, `code`, `field` and `expected` |
 | `POST /search/quotes` | [Timed quote](moment-quotes.md) in a transcript or subtitle. Send `phrase` and optional `channel`, `match`, `collection`, `required_tags`, `evidence_ids` and `limit` |
 | `POST /evidence/{evidence_id}/regions` | [Locate text on a preview](regions.md) using `quote` and optional `quote_start` and `quote_end` |
@@ -186,7 +187,7 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 
 ## 中文说明
 
-[工单核对](tickets.md)使用 `POST /api/ticket`。[逐字定位](moment-quotes.md)使用 `POST /api/search/quotes`，[图片和 PDF 引文位置](regions.md)使用 `POST /api/evidence/{evidence_id}/regions`。使用同一身份请求 [`GET /api/usage`](usage.md) 可查看当前进程的调用情况。收到 429 时按响应头 `Retry-After` 建议的秒数等待。
+[制度核对](policies.md)使用 `POST /api/policy`，按制度编号、适用部门、业务日期和字段核对有效条款。[工单核对](tickets.md)使用 `POST /api/ticket`。[逐字定位](moment-quotes.md)使用 `POST /api/search/quotes`，[图片和 PDF 引文位置](regions.md)使用 `POST /api/evidence/{evidence_id}/regions`。使用同一身份请求 [`GET /api/usage`](usage.md) 可查看当前进程的调用情况。收到 429 时按响应头 `Retry-After` 建议的秒数等待。
 
 用 [`POST /api/lookup` 和 `POST /api/review`](evidence-review.md) 按完整编号、型号和固件标签查找并核对当前资料。传入字段名时只比对原文。传入问题时会把选中的原件样本发给配置的媒体模型。
 

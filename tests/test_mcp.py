@@ -670,6 +670,7 @@ async def test_mcp_stdio_round_trip(tmp_path, monkeypatch, live_service, remote)
             "kb_collections",
             "kb_lookup",
             "kb_ticket",
+            "kb_policy",
             "kb_quotes",
             "kb_regions",
             "kb_review",
@@ -956,6 +957,25 @@ async def _check_lookup_review(client, request, home, tmp_path, forbidden, forei
         assert answer.structuredContent["answer"] == "打开帮助页"
         assert answer.structuredContent["citations"][0]["evidence_id"] == eid
         assert "internal-path" not in answer.content[0].text
+        policy = tmp_path / "policy.txt"
+        policy.write_text(
+            "Policy ID: TR-7\nDepartment: Office\nEffective from: 2024-01-01\n"
+            "Effective through: 2026-12-31\nDestination: North\n",
+            encoding="utf8",
+        )
+        kb.ingest(owner, policy, "manuals", source="internal-path-policy")
+        query = dict(code="TR-7", department="Office", field="Destination", on="2026-12-31")
+        receipt = await request("kb_policy", collection="manuals", **query)
+        assert receipt.structuredContent["answer"] == "North"
+        assert "internal-path" not in receipt.content[0].text
+        [row] = receipt.structuredContent["citations"]
+        origin = await request("kb_evidence", evidence_id=row["evidence_id"])
+        for item in (row, *row["scope"].values()):
+            assert (
+                origin.structuredContent["text"][item["quote_start"] : item["quote_end"]]
+                == item["quote"]
+            )
+        assert (await client.call_tool("kb_policy", {**query, "collection": "private"})).isError
         cues = tmp_path / "clip.srt"
         cues.write_text(
             "1\n00:00:01,250 --> 00:00:02,750\nPress the blue control.\n", encoding="utf8"

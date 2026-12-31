@@ -34,6 +34,8 @@ function localizeControls() {
   $('filter').placeholder = t('筛选文件名、标签…', 'Filter by file name or tag…');
   $('lookupTags').placeholder = t('例如 Model-X, v2', 'e.g. Model-X, v2');
   $('ticketField').placeholder = t('默认查处理办法', 'e.g. Remedy');
+  $('policyDepartment').placeholder = t('研发部', 'Engineering');
+  $('policyField').placeholder = t('住宿上限', 'Lodging limit');
   $('firstEvent').placeholder = t('例如，红色画面', 'e.g. red scene');
   $('thenEvent').placeholder = t('例如，蓝色画面', 'e.g. blue scene');
   $('groupControl').title = t(
@@ -437,6 +439,8 @@ function connect() {
       state.scope = $('query').value = $('lookupTags').value = '';
       $('ticketCode').value = $('ticketField').value = $('ticketExpected').value = '';
       $('ticketOptions').open = false;
+      for (const input of $('policyFields').querySelectorAll('input')) input.value = '';
+      $('policyExample').open = false;
       $('quoteChannel').value = 'any';
       $('quoteWords').checked = false;
       clearFileFilters();
@@ -1035,8 +1039,11 @@ const isPages = () => state.action === 'find' && $('mode').value === 'pages';
 const isLookup = () => state.action === 'find' && $('mode').value === 'lookup';
 const isQuotes = () => state.action === 'find' && $('mode').value === 'quotes';
 const isTicket = () => state.action === 'find' && $('mode').value === 'ticket';
-const scopedMode = () => isLookup() || isQuotes() || isTicket();
-const scopedResults = () => lastResults?.lookup || lastResults?.quotes || lastResults?.ticket;
+const isPolicy = () => state.action === 'find' && $('mode').value === 'policy';
+const taggedMode = () => isLookup() || isQuotes() || isTicket();
+const scopedMode = () => taggedMode() || isPolicy();
+const scopedResults = () =>
+  lastResults?.lookup || lastResults?.quotes || lastResults?.ticket || lastResults?.policy;
 
 function updatePageNotice() {
   const scores = lastResults?.pages ? lastResults.result[0]?.scores : null;
@@ -1081,7 +1088,7 @@ function updateTicketSummary() {
   $('ticketOverrides').textContent = values.length ? ' · ' + values.join(' · ') : '';
 }
 function focusQuery() {
-  $(isSequence() ? 'firstEvent' : 'query').focus();
+  $(isSequence() ? 'firstEvent' : isPolicy() ? 'policyCode' : 'query').focus();
 }
 // Review is opt-in. Only an explicit submission can send raw evidence to the selected model.
 function setMedia(file, related = null) {
@@ -1113,6 +1120,7 @@ function setMedia(file, related = null) {
     'lookup',
     'quotes',
     'ticket',
+    'policy',
     'pages',
     'attachments',
     'sequence',
@@ -1121,13 +1129,15 @@ function setMedia(file, related = null) {
     $(mode).disabled = attached;
   if (attached && $('mode').selectedOptions[0].disabled) $('mode').value = 'hybrid';
   const sequence = isSequence();
+  const policy = isPolicy();
   const moments = isMoments();
   const withAttachments = isAttachments();
   const pages = isPages();
   const lookup = isLookup();
   const textOnly = sequence || moments || withAttachments || pages || scopedMode();
   $('groupControl').hidden = textOnly || state.action !== 'find';
-  $('lookupControl').hidden = $('lookupTags').disabled = !scopedMode();
+  $('lookupControl').hidden = $('lookupTags').disabled = !taggedMode();
+  $('policyFields').hidden = $('policyFields').disabled = !policy;
   $('quoteOptions').hidden = $('quoteChannel').disabled = $('quoteWords').disabled = !isQuotes();
   $('ticketControls').hidden = $('ticketFields').disabled = !isTicket();
   updateTicketSummary();
@@ -1136,8 +1146,8 @@ function setMedia(file, related = null) {
     button.setAttribute('aria-pressed', button.dataset.mode === $('mode').value ? 'true' : 'false');
   }
   $('events').disabled = $('events').hidden = !sequence;
-  $('query').hidden = sequence;
-  $('search').noValidate = sequence || moments;
+  $('query').hidden = sequence || policy;
+  $('search').noValidate = sequence || moments || policy;
   $('attach').hidden = textOnly || state.action === 'ask' || (reviewing && !!related);
   $('mediaNotice').hidden = !reviewing;
   $('attachmentNotice').hidden = !withAttachments;
@@ -1219,13 +1229,15 @@ $('mode').onchange = () => {
   const hadScope = !$('lookupControl').hidden;
   const wasTicket = !$('ticketControls').hidden;
   const wasQuotes = !$('quoteOptions').hidden;
+  const wasPolicy = !$('policyFields').hidden;
   setMedia(state.media, state.related);
   if (
     isSequence() !== wasSequence ||
     isMoments() !== wasMoments ||
     isAttachments() !== hadAttachments ||
     isPages() !== wasPages ||
-    scopedMode() !== hadScope ||
+    taggedMode() !== hadScope ||
+    wasPolicy !== isPolicy() ||
     wasTicket !== isTicket() ||
     wasQuotes !== isQuotes()
   ) {
@@ -1287,6 +1299,7 @@ for (const input of [
   $('ticketCode'),
   $('ticketField'),
   $('ticketExpected'),
+  ...$('policyFields').querySelectorAll('input'),
 ]) {
   input.addEventListener('input', () => {
     if (isTicket()) updateTicketSummary();
@@ -1371,7 +1384,8 @@ async function submit(filter = '') {
   const lookup = isLookup() ? lookupQuery(query) : null;
   const quotes = isQuotes() ? scopedSearch.quoteRequest(query, scopedFilters()) : null;
   const ticket = isTicket() ? scopedSearch.ticketRequest(query, scopedFilters()) : null;
-  if (scopedMode() && !lookup && !quotes && !ticket) {
+  const policy = isPolicy() ? scopedSearch.policyRequest(collArg()) : null;
+  if (scopedMode() && !lookup && !quotes && !ticket && !policy) {
     home();
     return;
   }
@@ -1400,7 +1414,7 @@ async function submit(filter = '') {
     home();
     return;
   }
-  if (!sequence && !query && !media && !related) {
+  if (!sequence && !policy && !query && !media && !related) {
     home();
     $('query').focus();
     return;
@@ -1446,6 +1460,7 @@ async function submit(filter = '') {
     if (lookup) result = await api('/api/lookup', { ...req, json: lookup });
     else if (quotes) result = await api('/api/search/quotes', { ...req, json: quotes });
     else if (ticket) result = await api('/api/ticket', { ...req, json: ticket });
+    else if (policy) result = await api('/api/policy', { ...req, json: policy });
     else if (sequence) result = await api('/api/search/sequence', { ...req, json: sequence });
     else if (moments) result = await api('/api/search/moments', { ...req, json: args });
     else if (pages) result = await api('/api/search/pages', { ...req, json: { query, ...collArg() } });
@@ -1482,6 +1497,7 @@ async function submit(filter = '') {
       lookup,
       quotes,
       ticket,
+      policy,
       check: lookup ? { selected: new Set(), field: '', expected: '', question: '' } : null,
       filter,
       reviewing,
@@ -2501,7 +2517,7 @@ function openLookupSource(hit) {
   details({ ...hit, id: hit.evidence_id }, true, ranges);
 }
 
-function lookupSource(hit, caption) {
+function lookupSource(hit, caption, showQuote = true) {
   const codeOnly = hit.match_source && hit.code;
   const position =
     where(hit) ||
@@ -2533,7 +2549,9 @@ function lookupSource(hit, caption) {
         ? small(
             t('修订入库时间 ', 'Revision added ') +
               added.toLocaleString(locale) +
-              t(' · 生效时间请查原件', ' · Check the source for its effective date'),
+              (hit.scope?.effective_from
+                ? ''
+                : t(' · 生效时间请查原件', ' · Check the source for its effective date')),
           )
         : null,
       header
@@ -2549,7 +2567,7 @@ function lookupSource(hit, caption) {
         : null,
       reviewed.length ? small(reviewed.join(' · ')) : null,
       caption ? el('strong', {}, caption) : null,
-      hit.quote && !(header && caption) ? el('p', {}, hit.quote) : null,
+      showQuote && hit.quote && !(header && caption) ? el('p', {}, hit.quote) : null,
     ),
     t('查看原文 ', 'Open source ') + hit.title + ' · ' + origin,
     'right',
@@ -2770,6 +2788,7 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
 function renderResults(results, task) {
   if (results.quotes) return scopedSearch.quoteResults(results.quotes, results.result);
   if (results.ticket) return scopedSearch.ticketResults(results.ticket, results.result);
+  if (results.policy) return scopedSearch.policyResults(results.policy, results.result);
   if (results.lookup) return renderLookup(results, task);
   const {
     result,

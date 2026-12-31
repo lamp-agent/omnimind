@@ -273,6 +273,31 @@ def review_selected(
     output(review_evidence(Catalog(home()), who, request))
 
 
+@app.command("policy")
+def policy(
+    code: Annotated[str, typer.Argument()],
+    department: Annotated[str, typer.Option("--department")],
+    on: Annotated[str, typer.Option("--on", help="Business date YYYY-MM-DD")],
+    field: Annotated[str, typer.Option("--field")],
+    collection: Library = None,
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+):
+    """Check an explicitly dated policy for one department, citing the relevant lines."""
+    from .policy import PolicyRequest, resolve_policy
+    from .storage import Catalog
+
+    request = PolicyRequest(
+        code=code,
+        department=department,
+        on=on,
+        field=field,
+        collection=collection,
+        required_tags=tag,
+    )
+    who = _who()
+    output(resolve_policy(Catalog(home()), who, request))
+
+
 @app.command("ticket")
 def ticket(
     question: Annotated[str, typer.Argument()],

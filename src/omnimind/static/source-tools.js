@@ -47,9 +47,7 @@ function createSourceTools({
       quad.length === 4 &&
       quad.every(
         (p) =>
-          Array.isArray(p) &&
-          p.length === 2 &&
-          p.every((v) => Number.isFinite(v) && v >= 0 && v <= 1),
+          Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v) && v >= 0 && v <= 1),
       ) &&
       quad.every(([x, y], i) => {
         const [a, b] = quad[(i + 3) % 4],
@@ -73,7 +71,15 @@ function createSourceTools({
 
   // A field or a line can already include a scope value. Highlight it only once.
   function addScopeRanges(hit, ranges) {
-    for (const key of ['model', 'version']) {
+    for (const key of [
+      'model',
+      'version',
+      'code',
+      'department',
+      'effective_from',
+      'effective_through',
+      'expires_on',
+    ]) {
       const range = citationRange(hit.scope?.[key] ?? hit.table?.scope?.[key]);
       if (range && ranges.every(({ start, end }) => range.end <= start || end <= range.start))
         ranges.push(range);
@@ -288,10 +294,7 @@ function createSourceTools({
         if (signal.aborted) return;
         const { status, regions } = checkedRegions(doc, range, result);
         if (status === 'changed') {
-          message.textContent = t(
-            '资料已更新，请重新查看。',
-            'Source changed. Reopen this passage.',
-          );
+          message.textContent = t('资料已更新，请重新查看。', 'Source changed. Reopen this passage.');
           return;
         }
         if (status !== 'located') {

@@ -305,6 +305,66 @@
                 </fieldset>
               </details>
             </div>
+            <fieldset id="policyFields" hidden disabled>
+              <legend
+                data-en="Use the exact department and field from a .txt policy. Enter the date of the event."
+              >
+                按纯文本制度（.txt）填写部门和字段名，日期选业务发生当天。
+              </legend>
+              <label>
+                <span data-en="Policy ID">制度编号</span>
+                <input id="policyCode" required autocomplete="off" maxlength="64" placeholder="TR-7" />
+              </label>
+              <label>
+                <span data-en="Department">适用部门</span>
+                <input
+                  id="policyDepartment"
+                  required
+                  autocomplete="off"
+                  maxlength="80"
+                  placeholder="研发部"
+                />
+              </label>
+              <label>
+                <span data-en="Event date">业务日期</span>
+                <input
+                  id="policyOn"
+                  type="date"
+                  min="0001-01-01"
+                  max="9999-12-31"
+                  required
+                  autocomplete="off"
+                />
+              </label>
+              <label>
+                <span data-en="Field name">字段名</span>
+                <input
+                  id="policyField"
+                  required
+                  autocomplete="off"
+                  maxlength="64"
+                  placeholder="住宿上限"
+                />
+              </label>
+              <details id="policyExample">
+                <summary data-en="Example policy record (.txt)">制度原文示例（.txt）</summary>
+                <pre
+                  id="policySample"
+                  data-en="Policy ID: TR-7&#10;Department: Engineering&#10;Effective from: 2026-10-01&#10;Effective through: 2026-10-31&#10;Lodging limit: CNY 500"
+                >
+制度编号: TR-7
+适用部门: 研发部
+生效日期: 2026-10-01
+有效期至: 2026-10-31
+住宿上限: 500 元</pre
+                >
+                <p
+                  data-en="Keep one record per file. Effective through includes the last day, or use open-ended. Expires on excludes that day."
+                >
+                  建议每个文件只写一条制度。「有效期至」包含当天，也可填「长期有效」。改用「失效日期」时，当天已失效。
+                </p>
+              </details>
+            </fieldset>
             <fieldset id="events" hidden disabled>
               <legend data-en="Find two segments in order in the same audio or video file.">
                 在同一音频或视频中，按先后顺序查找两个片段。
@@ -368,6 +428,7 @@
                   <option id="lexical" value="lexical" data-en="Keyword">关键词检索</option>
                   <option id="lookup" value="lookup" data-en="Code lookup">查编号</option>
                   <option id="ticket" value="ticket" data-en="Check ticket">工单核对</option>
+                  <option id="policy" value="policy" data-en="Policy check">制度核对</option>
                   <option id="quotes" value="quotes" data-en="Find quote">逐字定位</option>
                   <option value="dense" data-en="Vector">向量检索</option>
                   <option id="pages" value="pages" data-en="PDF pages">PDF 页面</option>
@@ -452,6 +513,9 @@
             </button>
             <button type="button" data-mode="ticket" data-icon="check">
               <span data-en="Check ticket">工单核对</span>
+            </button>
+            <button type="button" data-mode="policy" data-icon="books">
+              <span data-en="Policy check">制度核对</span>
             </button>
           </div>
           <div id="output" aria-live="polite"></div>

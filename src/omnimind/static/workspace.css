@@ -314,7 +314,8 @@
 #quoteHint {
   flex-basis: 100%;
 }
-#ticketOptions summary {
+#ticketOptions summary,
+#policyExample summary {
   cursor: pointer;
   padding: 6px 0;
   color: var(--teal);
@@ -326,7 +327,8 @@
 #ticketOptions[open] #ticketOverrides {
   display: none;
 }
-#ticketFields {
+#ticketFields,
+#policyFields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px 12px;
@@ -335,14 +337,42 @@
   padding: 3px 0;
   margin: 0;
 }
-#ticketFields label {
+#ticketFields label,
+#policyFields label {
   display: grid;
   gap: 5px;
   min-width: 0;
 }
-#ticketFields input {
+#ticketFields input,
+#policyFields input {
   width: 100%;
+  min-width: 0;
   color: var(--ink);
+}
+#policyFields {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(165px, 1fr) minmax(0, 1fr);
+  color: var(--soft);
+  font-size: 13px;
+  margin: 0 5px 8px;
+}
+#policyFields legend {
+  margin-bottom: 8px;
+}
+#policyFields input {
+  font-size: 14px;
+}
+#policyExample {
+  grid-column: 1 / -1;
+}
+#policyExample pre {
+  color: var(--ink);
+  background: var(--wash);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+  margin: 4px 0 8px;
 }
 #ticketHint,
 #quoteHint,
@@ -383,6 +413,16 @@
   font-weight: 600;
   margin-top: 6px;
 }
+@container (max-width:625px) {
+  #policyFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:370px) {
+  #policyFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @container (max-width:520px) {
   #ticketFields {
     grid-template-columns: 1fr 1fr;
@@ -403,8 +443,10 @@
     max-width: 130px;
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   #modeShortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 146px));
     gap: 3px;
   }
   #modeShortcuts button {

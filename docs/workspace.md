@@ -13,7 +13,24 @@
 
 工单引文里的「修订入库时间」表示该版本加入知识库的时间，生效日期请查原件。遇到 PDF 表格，橙框标出当前引文，绿框同时标出关联的表头或单元格，便于核对编号与字段值是否同行。如果原文明确列出了对应的型号或固件，打开引文也能看到这些位置。
 
-「查编号」「工单核对」和「逐字定位」使用已有索引。单独选择「查看原始音画或页面」并提交问题时，会把问题和所选样本发送给配置的[媒体复核模型](perception.md)。
+「查编号」「工单核对」「制度核对」和「逐字定位」使用已有索引。单独选择「查看原始音画或页面」并提交问题时，会把问题和所选样本发送给配置的[媒体复核模型](perception.md)。
+
+## 按业务日期核对制度
+
+选择「制度核对」，展开「制度原文示例」可以复制一份示例。将下面五行保存为 `.txt` 文件并上传。建议一份短文件只放一条记录，确保编号、适用范围和字段保留在同一个片段里。
+
+```text
+制度编号: TR-7
+适用部门: 研发部
+生效日期: 2026-10-01
+有效期至: 2026-10-31
+住宿上限: 500 元
+```
+
+分别填入 `TR-7`、`研发部`、`2026-10-08` 和 `住宿上限`。部门和字段名须与原文一致。「业务日期」是事件发生当天，引用中的「修订入库时间」记录文件何时加入知识库。
+
+- 「有效期至」包含当天，示例在 10 月 31 日仍适用。改成「失效日期」后，10 月 31 日当天已失效。无截止日期时写 `有效期至: 长期有效`。
+- 核对范围是当前有权读取的资料。仅一条记录适用时显示字段值。多条记录同时适用时，即使金额相同，也需要逐条查看引文。无法确认适用记录时，可打开另列的编号匹配资料自行核查。
 
 ## 在原件上找位置
 
@@ -43,6 +60,12 @@ Tag both manuals with `Model-X` and `v2`. Keep `Code: E17` and `Remedy: Open Hel
 **Revision added** shows when that revision entered the library. Check the original for its effective date. In PDF tables, follow the highlights from the header to the code and value in the same row. The viewer also marks the exact model and firmware passages when available.
 
 These searches use indexed text. Selecting **Review original media or pages** and submitting a question sends it and the selected samples to the [configured media reviewer](perception.md).
+
+### Check a policy by event date
+
+Select **Policy check** and expand **Example policy record (.txt)**. Save the example as a short `.txt` file and upload it. Keep each record in one segment, ideally one per file. Enter `TR-7`, `Engineering`, `2026-10-08` and `Lodging limit`. Copy the department and field names exactly. The event date determines which rule applies. **Revision added** shows when the file entered the library.
+
+**Effective through** includes the final day and accepts `open-ended`. **Expires on** excludes that day. The check uses the current files you can access. It shows a value only for a single applicable record. If several apply, open each citation even when their values agree. If the check is inconclusive, review any sources listed under the matching policy ID.
 
 ### Trace a citation
 

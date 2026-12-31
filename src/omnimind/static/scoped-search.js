@@ -1,6 +1,6 @@
 'use strict';
 
-// Timed text and tickets use indexed sources. Only explicit search submissions make these requests.
+// Only explicit search submissions send these requests, all against indexed sources.
 function createScopedSearch({
   $,
   t,
@@ -19,6 +19,10 @@ function createScopedSearch({
     if (id.startsWith('ticket')) $('ticketOptions').open = true;
     $(id).focus();
     return null;
+  }
+
+  function validCode(code) {
+    return code.length >= 2 && code.length <= 64 && /^[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/.test(code);
   }
 
   function quoteRequest(phrase, scope) {
@@ -53,10 +57,7 @@ function createScopedSearch({
     const code = $('ticketCode').value.trim();
     const field = $('ticketField').value.trim();
     const expected = $('ticketExpected').value.trim();
-    if (
-      code &&
-      (code.length < 2 || code.length > 64 || !/^[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/.test(code))
-    )
+    if (code && !validCode(code))
       return invalid(
         'ticketCode',
         t('请检查编号，如 E17 或 SKU-209。', 'Check the code, e.g. E17 or SKU-209.'),
@@ -70,6 +71,38 @@ function createScopedSearch({
       ...(field ? { field } : {}),
       ...(expected ? { expected } : {}),
     };
+  }
+
+  // Keep policy dates as calendar days. Never infer a date from a local clock or a file upload.
+  function calendarDay(value) {
+    if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
+  }
+
+  function policyRequest({ collection }) {
+    const code = $('policyCode').value.trim();
+    const department = $('policyDepartment').value.trim();
+    const on = $('policyOn').value;
+    const field = $('policyField').value.trim();
+    if (!validCode(code))
+      return invalid(
+        'policyCode',
+        t('请输入完整的制度编号，如 TR-7。', 'Enter the full policy ID, e.g. TR-7.'),
+      );
+    if (!department || Array.from(department).length > 80)
+      return invalid(
+        'policyDepartment',
+        t('请填写适用部门，最多 80 字。', 'Enter a department of up to 80 characters.'),
+      );
+    if (!calendarDay(on))
+      return invalid('policyOn', t('请选择业务发生的日期。', 'Choose the date of the event.'));
+    if (!field || Array.from(field).length > 64 || /[:：=＝]/.test(field))
+      return invalid(
+        'policyField',
+        t('请填原文中的字段名，最多 64 字。', 'Enter the exact field name, up to 64 characters.'),
+      );
+    return { code, department, on, field, ...(collection ? { collection } : {}) };
   }
 
   function timeString(value) {
@@ -331,9 +364,138 @@ function createScopedSearch({
     output.replaceChildren(panel);
   }
 
+  // The server decides applicability. Display the cited boundary without converting dates to local time.
+  function policyPeriod(scope) {
+    const label = t('生效日期 ', 'Effective from ') + scope.effective_from.value + ' · ';
+    if (scope.expires_on)
+      return (
+        label +
+        t('失效日期 ', 'Expires on ') +
+        scope.expires_on.value +
+        t('（不含当天）', ' (exclusive)')
+      );
+    const through = scope.effective_through.value;
+    if (through === '长期有效' || through.toLowerCase() === 'open-ended')
+      return label + t('长期有效', 'Open-ended');
+    return label + t('有效期至 ', 'Effective through ') + through + t('（含当天）', ' (inclusive)');
+  }
+
+  function validPolicy(request, result) {
+    const { status, reason, answer, citations, candidates = [] } = result;
+    if (
+      !Array.isArray(citations) ||
+      !Array.isArray(candidates) ||
+      Object.entries(request).some(([key, value]) => result[key] !== value)
+    )
+      return false;
+    const sameSource = (hit, code) =>
+      hit?.evidence_id &&
+      hit.document_id &&
+      (!request.collection || request.collection === hit.collection) &&
+      typeof code === 'string' &&
+      code.toLowerCase() === request.code.toLowerCase();
+    if (
+      !candidates.every((hit) => sameSource(hit, hit?.code)) ||
+      !citations.every(
+        (hit) =>
+          sameSource(hit, hit?.scope?.code?.value) &&
+          hit.modality === 'text' &&
+          hit.scope.department?.value === request.department &&
+          typeof hit.scope.effective_from?.value === 'string' &&
+          typeof (hit.scope.effective_through?.value ?? hit.scope.expires_on?.value) === 'string' &&
+          typeof hit.value === 'string' &&
+          hit.value &&
+          typeof hit.quote === 'string' &&
+          hit.quote.includes(hit.value),
+      )
+    )
+      return false;
+    if (status === 'insufficient') return true;
+    if (status !== reason || candidates.length) return false;
+    if (status === 'consistent') return citations.length === 1 && citations[0].value === answer;
+    return status === 'conflict' && citations.length > 1;
+  }
+
+  function policyResults(request, result) {
+    const output = $('output');
+    if (!validPolicy(request, result)) {
+      output.replaceChildren(
+        div(
+          'placeholder',
+          small(
+            t(
+              '引文与核对条件不符，请重新查询。',
+              'The sources do not match the policy check. Search again.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    const { status, reason, answer, citations, candidates = [] } = result;
+    const ok = status === 'consistent';
+    const conflict = status === 'conflict';
+    const guidance = {
+      conflict: t(
+        '同一业务日期有不同的字段值，请逐条核实原文。',
+        'The values disagree for this date. Compare the original records.',
+      ),
+      truncated: t(
+        '匹配记录过多，请选择具体知识库后再查。',
+        'Too many records. Choose a specific collection and try again.',
+      ),
+      invalid_record: t(
+        '请核对 .txt 原文和字段格式。每份文件须能完整读作一个片段，可参考上方示例。',
+        'Check the .txt format and field names above. Each file must fit in one segment.',
+      ),
+      not_applicable: t(
+        '没有适用于该部门和业务日期的记录。',
+        'No record applies to this department and event date.',
+      ),
+      ambiguous: t(
+        '有多条适用记录，字段值相同。请核实当日应使用哪一条。',
+        'Several applicable records have the same value. Verify which record to use.',
+      ),
+      not_found: t(
+        '未找到对应制度，请核对编号和当前知识库。',
+        'No matching policy. Check the policy ID and collection.',
+      ),
+    };
+    const heading = ok
+      ? t('当日适用的字段值', 'Value on the event date')
+      : conflict
+        ? t('制度条款有冲突', 'Conflicting policy records')
+        : t('证据不足', 'Insufficient evidence');
+    const panel = div(
+      'lookup-outcome ticket-result policy-result',
+      el('h2', { class: ok ? 'lookup-ok' : 'danger' }, heading),
+      small(
+        [
+          request.code,
+          request.department,
+          t('业务日期 ', 'Event date ') + request.on,
+          request.field,
+        ].join(' · '),
+      ),
+    );
+    if (ok) panel.append(el('p', { class: 'ticket-answer' }, answer));
+    else if (Object.hasOwn(guidance, reason))
+      panel.append(el('p', { class: 'ticket-guide' }, guidance[reason]));
+    for (const hit of citations) panel.append(lookupSource(hit, policyPeriod(hit.scope)));
+    if (status === 'insufficient' && candidates.length) {
+      panel.append(
+        small(t('含该编号的资料，供人工核查', 'Sources containing this ID for manual review')),
+      );
+      for (const hit of candidates) panel.append(lookupSource(hit, null, false));
+    }
+    output.replaceChildren(panel);
+  }
+
   return {
     quoteRequest,
     ticketRequest,
+    policyRequest,
+    policyResults,
     timeRange,
     timeString,
     matchingWindow,

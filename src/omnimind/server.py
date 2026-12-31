@@ -31,6 +31,7 @@ from .config import Access
 from .config import home as data_home
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .moment_quotes import MomentQuoteRequest, locate_quotes
+from .policy import PolicyRequest, resolve_policy
 from .regions import RegionRequest, locate_regions
 from .ticket import TicketRequest, resolve_ticket
 from .types import Principal
@@ -617,6 +618,11 @@ def create_app(kb: KnowledgeBase | None = None) -> FastAPI:
     def regions(who: Who, evidence_id: str, body: RegionRequest) -> dict:
         """Locate a literal quotation on a PDF or OCR preview."""
         return observed(locate_regions(kb, who, evidence_id, body))
+
+    @api.post("/policy")
+    def policy(who: Who, body: PolicyRequest) -> dict:
+        """Check a field against an explicit policy ID, department and calendar date."""
+        return observed(resolve_policy(kb, who, body))
 
     @api.post("/ticket")
     def ticket(who: Who, body: TicketRequest) -> dict:

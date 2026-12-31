@@ -26,6 +26,7 @@ from . import __version__
 from .config import Access, home
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .moment_quotes import MomentQuoteRequest, locate_quotes
+from .policy import PolicyRequest, resolve_policy
 from .regions import RegionRequest, locate_regions
 from .storage import check_collection
 from .ticket import TicketRequest, resolve_ticket
@@ -226,6 +227,12 @@ class _Regions(RegionRequest):
 
 
 _TOOLS = {
+    "kb_policy": (
+        PolicyRequest,
+        "Check a policy field in current text records for an explicit code, department and "
+        "business date (on, YYYY-MM-DD). Only use answer when status is consistent. "
+        "Cite the date bounds, department and value. Never infer dates from the upload time.",
+    ),
     "kb_ticket": (
         TicketRequest,
         "Check one support ticket against a model, version and exact identifier. "
@@ -445,7 +452,13 @@ def _related_citation(hit: dict, *, include_anchor: bool = False) -> dict:
 def _invoke(
     kb: KnowledgeBase,
     who: Principal,
-    args: _Args | LookupRequest | ReviewRequest | TicketRequest | MomentQuoteRequest | _Regions,
+    args: _Args
+    | LookupRequest
+    | ReviewRequest
+    | TicketRequest
+    | PolicyRequest
+    | MomentQuoteRequest
+    | _Regions,
 ) -> tuple[list, dict]:
     if isinstance(
         args,
@@ -456,11 +469,14 @@ def _invoke(
             LookupRequest,
             ReviewRequest,
             TicketRequest,
+            PolicyRequest,
             MomentQuoteRequest,
         ),
     ):
         if args.collection is not None and args.collection not in who.collections:
             raise PermissionError
+    if isinstance(args, PolicyRequest):
+        return [], resolve_policy(kb, who, args)
     if isinstance(args, TicketRequest):
         return [], resolve_ticket(kb, who, args)
     if isinstance(args, MomentQuoteRequest):
