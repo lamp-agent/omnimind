@@ -347,31 +347,71 @@ def _compare_fts(kb, panel, allowed):
     """Alternate both SQL paths on the same queries. Keep only aggregate timings."""
     from omnimind import retrieval
 
-    modes = ("lexical", "hybrid")
-    plans = ("join_first", "score_first")
     normal = retrieval._lexical
-    samples = {mode: {plan: [] for plan in plans} for mode in modes}
-    matched = Counter()
-    hits = Counter()
-    attempts = Counter()
 
     def search(query, mode, plan):
+        attempts = 0
+
         def route(*args, window=True):
-            if window:
-                attempts[mode, plan] += 1
+            nonlocal attempts
+            attempts += window
             return normal(*args, window=window and plan == "score_first")
 
         capture = {}
         with patch.object(retrieval, "_lexical", route):
             ids, wall = _rank(kb, allowed, query, mode, capture=capture)
+        if attempts != 1:
+            raise RuntimeError("Expected one initial FTS window per search")
         return ids, capture["hits"], (wall, capture["cpu"])
 
+    return _paired_search(
+        panel, search, "fts", ("lexical", "hybrid"), ("join_first", "score_first")
+    )
+
+
+def _compare_channels(kb, panel, allowed):
+    """Compare full projection and exact channel selection with the same local vectors."""
+    from omnimind._embeddings.local import _TEXT, LocalEncoder
+
+    normal = kb.encoder.similarities
+    pure = Counter()
+
+    def search(query, mode, plan):
+        first = None
+        measure = LocalEncoder._all_channels if plan == "full" else normal
+
+        def track(rows, probes):
+            nonlocal first
+            if first is None:
+                first = not probes[:, _TEXT:].any()
+            return measure(rows, probes)
+
+        capture = {}
+        with patch.object(kb.encoder, "similarities", track):
+            ids, wall = _rank(kb, allowed, query, mode, capture=capture)
+        if first is None:
+            raise RuntimeError("Expected local similarity scores")
+        if plan == "selected" and first:
+            pure[mode] += 1
+        return ids, capture["hits"], (wall, capture["cpu"])
+
+    return _paired_search(
+        panel, search, "channels", ("dense", "hybrid"), ("full", "selected"), pure=pure
+    )
+
+
+def _paired_search(panel, search, label, modes, plans, *, pure=None):
+    left, right = plans
+    samples = {mode: {plan: [] for plan in plans} for mode in modes}
+    matched = Counter()
+    hits = Counter()
     # Prime vector blocks and SQLite's file cache without charging the first arm.
     warm = next(iter(panel.questions.values()))
     for mode in modes:
         for plan in plans:
             search(warm, mode, plan)
-    attempts.clear()
+    if pure is not None:
+        pure.clear()
     for i, query in enumerate(panel.questions.values()):
         for mode in modes if i % 4 < 2 else modes[::-1]:
             observed = []
@@ -380,29 +420,30 @@ def _compare_fts(kb, panel, allowed):
                 observed.append((ids, evidence))
                 samples[mode][plan].append(pair)
             if observed[0] != observed[1]:
-                raise RuntimeError("SQL paths returned different ordered evidence or scores")
+                raise RuntimeError("Search paths returned different ordered evidence or scores")
             matched[mode] += 1
             hits[mode] += len(ids)
         if (i + 1) % 16 == 0:
-            print(f"Paired FTS {i + 1}/{len(panel.questions)}", file=sys.stderr, flush=True)
+            print(
+                f"Paired {label.upper()} {i + 1}/{len(panel.questions)}",
+                file=sys.stderr,
+                flush=True,
+            )
     report = {}
     for mode in modes:
-        if any(attempts[mode, p] != matched[mode] for p in plans):
-            raise RuntimeError("Expected one initial FTS window per search")
         result = {"equal_rankings": matched[mode], "equal_hits": hits[mode]}
+        if pure is not None:
+            result["text_only_queries"] = pure[mode]
         for col, measure in enumerate(("wall", "cpu")):
             times = {p: [x[col] for x in samples[mode][p]] for p in plans}
-            deltas = [
-                (b - a) / 1e6
-                for a, b in zip(times["join_first"], times["score_first"], strict=True)
-            ]
+            deltas = [(b - a) / 1e6 for a, b in zip(times[left], times[right], strict=True)]
             result[measure] = {
                 **{p: _latency(times[p]) for p in plans},
-                "score_first_minus_join_first_ms": _paired(deltas),
+                f"{right}_minus_{left}_ms": _paired(deltas),
             }
         report[mode] = result
     return {
-        "protocol": "omnimind-beir-tex-fts-v1",
+        "protocol": f"omnimind-beir-tex-{label}-v1",
         "paired_search": report,
         "warmup_per_mode_and_plan": 1,
     }
@@ -423,6 +464,7 @@ def evaluate(
     cache_mb=256,
     compare_rerank=None,
     compare_fts=False,
+    compare_channels=False,
 ):
     if max_new is not None and (not index_only or max_new < 1):
         raise ValueError("Use --max-new with --index-only and a positive count")
@@ -430,6 +472,10 @@ def evaluate(
         raise ValueError("Expected a vector cache in 0..65536 MiB")
     config = _configuration(encoder, gemma_path, device, dtype)
     config["OMNIMIND_CACHE_MB"] = str(cache_mb)
+    if compare_channels and (
+        index_only or check_data or compare_rerank is not None or compare_fts or encoder != "local"
+    ):
+        raise ValueError("Channel comparison requires local retrieval on the scored queries")
     if compare_fts and (
         index_only or check_data or compare_rerank is not None or encoder != "local"
     ):
@@ -473,7 +519,9 @@ def evaluate(
             if index_only:
                 return report
             report["access"] = _grants(kb, panel, allowed)
-            if compare_fts:
+            if compare_channels:
+                report.update(_compare_channels(kb, panel, allowed))
+            elif compare_fts:
                 report.update(_compare_fts(kb, panel, allowed))
             elif compare_rerank is None:
                 report.update(_measure(kb, panel, allowed))
@@ -504,6 +552,11 @@ def main():
         "--compare-fts",
         action="store_true",
         help="Time both lexical query plans and require identical ordered search results",
+    )
+    mode.add_argument(
+        "--compare-channels",
+        action="store_true",
+        help="Time local vector projection with and without skipping unused media channels",
     )
     mode.add_argument("--index-only", action="store_true")
     mode.add_argument("--check-data", action="store_true")

@@ -308,3 +308,43 @@ def test_fts_comparison_rejects_conflicting_modes(tmp_path):
         with pytest.raises(ValueError, match="FTS comparison"):
             run.evaluate(data=tmp_path, compare_fts=True, **options)
     assert not (tmp_path / "indexes").exists()
+
+
+def test_channel_comparison_alternates_both_arms_and_rejects_drift(tiny, monkeypatch):
+    from omnimind._embeddings.local import LocalEncoder
+
+    directory, _ = tiny
+    opts = dict(data=directory, corpus="full", queries="all", compare_channels=True)
+    report = run.evaluate(**opts)
+    assert report["protocol"] == "omnimind-beir-tex-channels-v1"
+    for mode in ("dense", "hybrid"):
+        result = report["paired_search"][mode]
+        # The orange pencil query requests a visual channel. Warm-ups do not count.
+        assert result["text_only_queries"] == 2
+        assert result["equal_rankings"] == 3 and result["equal_hits"] >= 3
+        for measure in ("cpu", "wall"):
+            for arm in ("full", "selected"):
+                assert result[measure][arm]["calls"] == 3
+            assert result[measure]["selected_minus_full_ms"]["resamples"] == 10000
+    assert "Private title" not in json.dumps(report) and str(directory) not in json.dumps(report)
+
+    original = LocalEncoder.similarities
+
+    def drift(rows, probes):
+        return original(rows, probes) / 2
+
+    monkeypatch.setattr(LocalEncoder, "similarities", staticmethod(drift))
+    with pytest.raises(RuntimeError, match="different ordered evidence"):
+        run.evaluate(**opts)
+
+
+def test_channel_comparison_rejects_conflicting_modes(tmp_path):
+    for options in (
+        {"compare_rerank": tmp_path},
+        {"index_only": True},
+        {"check_data": True},
+        {"compare_fts": True},
+    ):
+        with pytest.raises(ValueError, match="Channel comparison"):
+            run.evaluate(data=tmp_path, compare_channels=True, **options)
+    assert not (tmp_path / "indexes").exists()

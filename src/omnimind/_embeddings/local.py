@@ -404,6 +404,19 @@ class LocalEncoder:
     def similarities(rows: np.ndarray, queries: np.ndarray) -> np.ndarray:
         """Cosine on requested channels. An extra soundtrack mustn't bury a frame hit."""
 
+        # A typed query may carry a colour, pitch or sound feature. Only
+        # discard trailing channels when *all* their coefficients are zero.
+        if queries[:, _TEXT:].any():
+            return LocalEncoder._all_channels(rows, queries)
+
+        text, probes = rows[:, :_TEXT], queries[:, :_TEXT]
+        requested = np.einsum("ij,ij->i", probes, probes) > 1e-9
+        projected = np.einsum("ij,ij->i", text, text)[:, None] * requested
+        dots = np.einsum("ij,kj->ik", text, probes, optimize=False)
+        return dots / np.sqrt(np.maximum(0.25, projected))
+
+    @staticmethod
+    def _all_channels(rows: np.ndarray, queries: np.ndarray) -> np.ndarray:
         def energy(matrix):
             def squared(index):
                 return np.einsum("ij,ij->i", matrix[:, index], matrix[:, index])
