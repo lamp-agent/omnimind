@@ -1,0 +1,217 @@
+"""Local owner commands tested through the installed Typer argument contract."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+import pytest
+from typer.testing import CliRunner
+
+from omnimind import cli, folder_sync
+
+SYNC = ("sync-folder", "./manuals", "-c", "support", "--tag", "Model-X", "--tag", "v2")
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    for name in tuple(os.environ):
+        if name.startswith("OMNIMIND_"):
+            monkeypatch.delenv(name)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OMNIMIND_HOME", str(tmp_path / "live"))
+    monkeypatch.setenv("OMNIMIND_TENANT", "helpdesk")
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    source = tmp_path / "manuals"
+    source.mkdir()
+    (source / "指引.txt").write_text("故障码: E17\n处理办法: 打开帮助页", encoding="utf8")
+    return source
+
+
+def _result(*args):
+    return CliRunner().invoke(cli.app, list(args))
+
+
+def _report(*args, status=0):
+    result = _result(*args)
+    assert result.exit_code == status, result.exception
+    return json.loads(result.stdout)
+
+
+def _grant(workspace, monkeypatch, *, write):
+    token = "local-ops-fixture"
+    entry = {
+        "tenant": "helpdesk",
+        "subject": "operator",
+        "collections": ["support"],
+        "sha256": hashlib.sha256(token.encode()).hexdigest(),
+        "write": write,
+    }
+    access = workspace.parent / "grants.json"
+    access.write_text(json.dumps({"tokens": [entry]}), encoding="utf8")
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(access))
+    monkeypatch.setenv("OMNIMIND_TOKEN", token)
+    return access
+
+
+def test_preview_import_lookup_and_retire(workspace):
+    keep = workspace / "other.txt"
+    keep.write_text("故障码: E170", encoding="utf8")
+    plan = _report(*SYNC, "--dry-run")
+    assert plan["ok"] and plan["dry_run"] and plan["counts"]["added"] == 2
+    assert _report(*SYNC)["counts"]["added"] == 2
+    assert _report(*SYNC)["counts"]["unchanged"] == 2
+
+    query = ("lookup", "E17", "-c", "support", "--tag", "Model-X", "--tag", "v2")
+    [hit] = _report(*query)["hits"]
+    assert hit["version"] == 1 and "打开帮助页" in hit["quote"]
+    (workspace / "指引.txt").unlink()
+    assert _report(*SYNC)["counts"]["missing"] == 1
+    assert _report(*SYNC, "--retire-missing", "--dry-run")["counts"]["retired"] == 1
+    assert _report(*query)["hits"] == [hit]
+    assert _report(*SYNC, "--retire-missing")["counts"]["retired"] == 1
+    assert not _report(*query)["hits"]
+
+    keep.unlink()
+    guarded = _report(*SYNC, "--retire-missing", status=1)
+    assert not guarded["ok"] and guarded["counts"]["retired"] == 0
+    applied = _report(*SYNC, "--retire-missing", "--allow-empty")
+    assert applied["ok"] and applied["counts"]["retired"] == 1
+    assert _report("verify")["revisions"] == 2
+
+
+def test_backup_restore_verify_and_resume_sync(workspace, monkeypatch):
+    sync = ("sync-folder", "./manuals", "--collection", "manuals")
+    _report(*sync)
+    query = ("lookup", "E17", "-c", "manuals")
+    [original] = _report(*query)["hits"]
+    snap = "snapshot-01"
+    target = "recovered-01"
+    monkeypatch.setenv("OMNIMIND_ENCODER", "unavailable")
+    saved = _report("backup", snap)
+    assert saved["ok"] and saved["tenants"] == saved["objects"] == saved["revisions"] == 1
+    assert _report("restore", snap, target) == saved
+    for args in (("backup", snap), ("restore", snap, target)):
+        assert isinstance(_result(*args).exception, FileExistsError)
+
+    monkeypatch.setenv("OMNIMIND_HOME", str(workspace.parent / target))
+    assert _report("verify")["ok"]
+    assert _report(*query)["hits"] == [original]
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    assert _report(*sync)["counts"]["unchanged"] == 1
+    (workspace / "指引.txt").write_text("故障码: E17\n处理办法: 重试", encoding="utf8")
+    assert _report(*sync)["counts"]["updated"] == 1
+    assert _report(*query)["hits"][0]["version"] == 2
+    monkeypatch.setenv("OMNIMIND_HOME", str(workspace.parent / "live"))
+    assert _report(*query)["hits"] == [original]
+
+
+@pytest.mark.parametrize("option", ["OMNIMIND_ACCESS_FILE", "OMNIMIND_TOKEN", "OMNIMIND_MCP_TOKEN"])
+def test_non_owner_environment_cannot_copy_an_entire_library(workspace, monkeypatch, option):
+    monkeypatch.setenv(option, "client-only")
+    for args in (("backup", "snapshot"), ("restore", "snapshot", "copy")):
+        result = _result(*args)
+        assert isinstance(result.exception, PermissionError)
+        assert not (workspace.parent / args[-1]).exists()
+
+
+def test_owner_command_reports_a_safe_error_to_the_shell(workspace, monkeypatch, capsys):
+    monkeypatch.setenv("OMNIMIND_MCP_TOKEN", "private-ops-fixture")
+    monkeypatch.setattr(sys, "argv", ["omnimind", "backup", "snapshot-01"])
+    with pytest.raises(SystemExit) as exit_status:
+        cli.main()
+    assert exit_status.value.code == 1
+    output = capsys.readouterr()
+    assert "local owner" in output.err
+    assert "private-ops-fixture" not in output.err and not output.out
+    assert not (workspace.parent / "snapshot-01").exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("sync-folder", "./manuals"),
+        (*SYNC, "--watch", "0"),
+        (*SYNC, "--watch", "30", "--dry-run"),
+        (*SYNC, "--allow-empty"),
+    ],
+)
+def test_invalid_sync_options_do_not_initialize_catalog(workspace, args):
+    assert _result(*args).exit_code == 2
+    assert not (workspace.parent / "live").exists()
+
+
+def test_read_and_wrong_collection_rejected_before_initialization(workspace, monkeypatch):
+    _grant(workspace, monkeypatch, write=False)
+    assert isinstance(_result(*SYNC, "--dry-run").exception, PermissionError)
+    _grant(workspace, monkeypatch, write=True)
+    assert isinstance(
+        _result("sync-folder", "./manuals", "-c", "private").exception, PermissionError
+    )
+    assert not (workspace.parent / "live").exists()
+
+
+def test_watch_runs_immediately_then_stops_on_revocation(workspace, monkeypatch):
+    access = _grant(workspace, monkeypatch, write=True)
+    waits = []
+
+    def revoke(interval):
+        assert len(waits) < 2, "polling continued after revocation"
+        waits.append(interval)
+        if len(waits) == 1:
+            (workspace / "new.txt").write_text("E44", encoding="utf8")
+        else:
+            (workspace / "unauthorized.txt").write_text("E45", encoding="utf8")
+            access.write_text('{"tokens":[]}', encoding="utf8")
+
+    monkeypatch.setattr(folder_sync, "time", SimpleNamespace(sleep=revoke))
+    result = _result(*SYNC, "--watch", "30")
+    assert isinstance(result.exception, PermissionError)
+    assert waits == [30, 30]
+    first, second = (json.loads(line) for line in result.stdout.splitlines())
+    assert first["counts"]["added"] == second["counts"]["added"] == 1
+    assert second["counts"]["unchanged"] == 1
+    _grant(workspace, monkeypatch, write=True)
+    assert _report("verify")["revisions"] == 2
+
+
+def test_early_grant_change_does_not_switch_watched_tenant(workspace, monkeypatch):
+    original = cli._kb
+
+    def change_during_initialization():
+        kb = original()
+        monkeypatch.setenv("OMNIMIND_TENANT", "other")
+        return kb
+
+    monkeypatch.setattr(cli, "_kb", change_during_initialization)
+    monkeypatch.setattr(
+        folder_sync,
+        "time",
+        SimpleNamespace(
+            sleep=lambda _: pytest.fail("The watcher should reject a changed initial grant")
+        ),
+    )
+    result = _result(*SYNC, "--watch", "30")
+    assert isinstance(result.exception, PermissionError)
+    assert _report("verify")["revisions"] == 0
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+def test_no_catalog_written_inside_sync_source(workspace, monkeypatch, args):
+    home = workspace / "nested"
+    monkeypatch.setenv("OMNIMIND_HOME", str(home))
+    result = _result(*SYNC, *args)
+    assert result.exit_code != 0
+    assert not home.exists()
+
+
+def test_sync_reports_partial_failures_and_nonzero_status(workspace):
+    broken = workspace / "broken.pdf"
+    broken.write_text("incomplete", encoding="utf8")
+    failed = _report(*SYNC, status=1)
+    assert not failed["ok"] and failed["counts"]["added"] == failed["counts"]["errors"] == 1
+    broken.unlink()
+    assert _report(*SYNC)["counts"]["unchanged"] == 1

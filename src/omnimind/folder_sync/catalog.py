@@ -1,0 +1,115 @@
+"""Per-revision sync ownership and historical, scoped retirement."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from ..types import Principal
+from .files import Changed
+
+if TYPE_CHECKING:
+    from ..core import KnowledgeBase
+
+
+# An ordinary upload with the same source name must never acquire ownership.
+# The link disappears automatically when the whole source is explicitly deleted.
+_SCHEMA = """CREATE TABLE IF NOT EXISTS folder_revisions (
+    doc TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL,
+    identity TEXT NOT NULL
+) WITHOUT ROWID"""
+
+
+class Conflict(Exception):
+    """Another publisher owns this source or changed it since our scan."""
+
+
+@dataclass(frozen=True)
+class CatalogView:
+    kb: KnowledgeBase
+    who: Principal
+    collection: str
+    folder: str
+
+    @classmethod
+    def for_folder(cls, kb, who, collection, root: Path):
+        name = os.path.normcase(str(root))
+        raw = json.dumps([who.tenant, collection, name], ensure_ascii=True).encode()
+        return cls(kb, who, collection, hashlib.sha256(raw).hexdigest()[:32])
+
+    @property
+    def prefix(self):
+        return "folder/" + self.folder + "/"
+
+    def latest(self, identity):
+        """Include retired heads so a returning file can publish its next version."""
+        with self.kb.connection() as db:
+            has_owners = db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='folder_revisions'"
+            ).fetchone()
+            ownership = "f.folder, f.identity" if has_owners else "NULL AS folder, NULL AS identity"
+            join = "LEFT JOIN folder_revisions f ON f.doc=d.id" if has_owners else ""
+            rows = db.execute(
+                f"""SELECT d.id,d.version,d.source,d.title,d.tags,d.digest,d.size,d.extractor,
+                    d.retired_at,{ownership} FROM documents d {join}
+                    WHERE d.tenant=? AND d.collection=? AND d.source GLOB ?
+                    AND NOT EXISTS (SELECT 1 FROM documents later WHERE later.tenant=d.tenant
+                    AND later.collection=d.collection AND later.source=d.source
+                    AND later.version>d.version)""",
+                (self.who.tenant, self.collection, self.prefix + "*"),
+            )
+            heads = {}
+            for row in rows:
+                if row["folder"] == self.folder and row["identity"] != identity:
+                    raise Changed
+                heads[row["source"][len(self.prefix) :]] = row
+            return heads
+
+    def claim(self, db, old, doc, key, expected, identity):
+        """Called in ingest's publication transaction, before committing any changes."""
+        current = expected if expected and not expected["retired_at"] else None
+        if (old and old["id"]) != (current and current["id"]):
+            raise Conflict
+        previous = db.execute(
+            """SELECT id FROM documents WHERE tenant=? AND collection=? AND source=?
+               AND id<>? ORDER BY version DESC LIMIT 1""",
+            (self.who.tenant, self.collection, self.prefix + key, doc),
+        ).fetchone()
+        if (previous and previous["id"]) != (expected and expected["id"]):
+            raise Conflict
+        db.execute(_SCHEMA)
+        db.execute("INSERT INTO folder_revisions VALUES(?,?,?)", (doc, self.folder, identity))
+
+    def retire(self, tree, missing, check_grant):
+        """All retirements use one transaction. They preserve evidence and original bytes."""
+        with self.kb._writer, self.kb.connection(write=True) as db:
+            now = datetime.now(UTC).isoformat(timespec="microseconds")
+            for key, row in missing.items():
+                tree.check_missing(key)
+                changed = db.execute(
+                    """UPDATE documents SET retired_at=? WHERE tenant=? AND collection=?
+                       AND source=? AND id=? AND retired_at IS NULL AND created_at < ?
+                       AND EXISTS (SELECT 1 FROM folder_revisions f WHERE f.doc=documents.id
+                           AND f.folder=? AND f.identity=?)""",
+                    (
+                        now,
+                        self.who.tenant,
+                        self.collection,
+                        self.prefix + key,
+                        row["id"],
+                        now,
+                        self.folder,
+                        tree.identity,
+                    ),
+                )
+                if changed.rowcount != 1:
+                    raise Conflict
+            tree.check_directory(tree.root)
+            check_grant()
+            db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='epoch'")

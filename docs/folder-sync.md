@@ -1,0 +1,68 @@
+# Sync a local folder · 本地文件夹同步
+
+[中文说明](#同步本地文件夹) · [File types](media.md) · [Permissions](server.md) · [Shared service](shared-library.md)
+
+Keep manuals, photos and recordings in a source folder. Run the CLI on the machine that owns the library. Use the same `OMNIMIND_HOME`, encoder and enrichment settings as your service. The source folder and the index must be separate directories, neither inside the other. Choose a directory containing only material that readers of this collection may see.
+
+## Preview and publish
+
+For example, put two documents in `./manuals` and run these commands from its parent directory. Use a write grant for the target collection, including previews. The default local encoder works offline.
+
+~~~sh
+omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --dry-run
+omnimind sync-folder ./manuals -c support --tag Model-X --tag v2
+omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --watch 30
+~~~
+
+- A preview reads file contents to compare hashes. It skips parsing, encoding, publication and retirement. A format error may therefore surface on the first real import.
+- The first two commands make one pass each. The third runs immediately and waits 30 seconds between passes until you press **Ctrl+C**. Use a polling interval of at least one second and run previews separately. Allow time for reading every file. Use one watcher per folder and collection. A separate neural watcher may load another copy of the model.
+- Unchanged files keep the same document and evidence IDs. Each pass compares bytes by SHA-256, even when the modification timestamp is unchanged. Changing the label set or extraction settings can publish new revisions. Supply all desired tags on every run. Omitting them clears existing sync tags.
+- The CLI follows the configured ingestion pipeline. Processing a file can involve an external encoder if you configured one. Sync never writes into the source tree.
+- A file being replaced during import can be retried on the next pass. Successful files stay published when another file fails.
+
+## Missing, renamed and restored files
+
+By default, a missing file stays searchable and appears under `missing`. To withdraw missing documents from current results, preview and apply the following commands.
+
+~~~sh
+omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --retire-missing --dry-run
+omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --retire-missing
+~~~
+
+A rename creates a new source at the new relative path. The old one follows the missing-file policy. Retirement preserves originals, history and old citations. If the old name returns, it receives the next revision number. Use the separate document deletion operation only to remove an entire revision history.
+
+Sync limits retirement to revisions it published in this folder, tenant and collection. It repeats the scan, checks the missing paths and retires them together. A partial scan, failed import, changed file during the scan or conflicting publication blocks retirement. If there are no eligible files, inspect the folder and mount first. Only add `--allow-empty` to `--retire-missing` when you intend to withdraw every missing document from this source. This option still requires access to the original folder.
+
+Keep the root directory in place. A missing root or changed device or directory identity stops processing for that pass. If a mount disappears, restore it at its original path and check a fresh preview. Moving the entire folder to a new path starts a different source. Different tenants and collections have independent histories. A direct upload with a sync source name can create a conflict. Use a different source name for manually maintained documents.
+
+## Read the report
+
+A single pass prints one JSON report and exits with code 1 if any item failed. The watcher prints one complete JSON object per line. It retries failed files on the next pass. A changed or revoked grant stops the watcher. Use a [backup](recovery.md) to preserve both document history and sync ownership.
+
+Each pass includes a UTC start time, collection, opaque folder ID, counts and relative paths. Keep the report private if filenames are sensitive. The source name in the catalog uses `folder/<folder_id>/<relative path>`, with path case normalized on Windows. The absolute local path stays out of the report and source name.
+
+| Count | Meaning |
+| --- | --- |
+| `added`, `updated` | New or revised sources. With `--dry-run`, these are planned changes |
+| `unchanged` | Same bytes and indexing metadata. No model run |
+| `missing` | Absent or excluded source kept current |
+| `retired` | Withdrawn from current search, or planned withdrawal in a preview |
+| `skipped` | Count only. Includes unsupported files, hidden entries, temporary Office files, hard links, symlinks and junctions |
+| `errors` | Review the affected relative paths and reasons under `items`. Retry after resolving the issue |
+
+## 同步本地文件夹
+
+把需要共享的手册、图片、录音和视频放在单独的资料夹中。从能够直接访问资料库的机器运行命令，沿用服务的 `OMNIMIND_HOME`、编码器和提取配置。原始资料夹和索引目录不能互相包含。同步和预演都需要目标知识库的写权限。默认轻量模式可离线使用。
+
+1. 参考[预演与发布](#preview-and-publish)，先加 `--dry-run` 对照文件内容和标签。预演只检查路径、文件可读性、散列值和入库配置。实际发布时才解析并编码内容。
+2. 去掉 `--dry-run` 执行一次同步。每次传入完整标签，省略标签会清除同步文件已有的标签。内容和相关配置没变时，无需重新编码，文档与证据编号保持不变。
+3. 如需持续更新，使用 `--watch 30` 立即同步，此后每轮完成后等待 30 秒。间隔最短为 1 秒。预演与轮询要分开执行。按 Ctrl+C 停止。每轮会读取文件以核对内容。神经模型模式下请为独立同步进程预留内存和显存。
+4. 检查每轮的 `ok`、`counts` 和 `items`。报告只记录资料夹标识、相对路径、处理结果和版本等信息。若文件名敏感，请妥善保存。某一份文件失败时，其他已成功的文件保持可用。修正问题后重跑即可，轮询模式会自动重试。权限变更或撤销会停止轮询。
+
+单次运行输出一份 JSON 报告，有条目失败时退出码为 1。轮询模式每轮输出一行完整的 JSON，便于收集运行记录。[备份和恢复](recovery.md)可以同时保留历史版本与同步归属。
+
+**默认保留缺失文件。** 删除本地文件后，报告会标记 `missing`，当前知识库仍能查到它。改名按新路径入库，旧路径沿用缺失处理规则。需要从当前检索结果撤下旧文件时，先用 `--retire-missing --dry-run` 查看待撤下的清单，再去掉 `--dry-run`。原件、历史版本和旧引用仍可回查。原路径重新出现时，以新版本继续发布。
+
+只有本资料夹在当前租户和集合中同步发布的版本才能撤下。扫描不完整、文件在处理期间变化、入库失败或发布冲突时，本轮不会撤下任何资料。如果没有找到可导入文件，先确认目录与挂载状态。确实要撤下这个来源的全部缺失文件时，才同时指定 `--retire-missing --allow-empty`。
+
+请保持资料夹根目录不变。根目录不可用或设备、目录身份变化时，本轮暂停处理。挂载恢复后重新预演。整个资料夹改到新路径会被识别为新来源。隐藏项目、临时 Office 文件、硬链接、符号链接和目录联接均跳过。手工维护的文件请使用不同的来源名，避免与同步文件冲突。

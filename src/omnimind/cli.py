@@ -92,6 +92,81 @@ def verify(collection: Library = None, quick: bool = False):
         raise typer.Exit(2)
 
 
+@app.command("sync-folder")
+def sync_directory(
+    folder: Annotated[Path, typer.Argument(help="Source directory. Symbolic links are excluded.")],
+    collection: Annotated[str, typer.Option("--collection", "-c")],
+    tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Preview changes without publishing.")
+    ] = False,
+    watch: Annotated[
+        float | None, typer.Option("--watch", min=1, help="Seconds to wait between passes.")
+    ] = None,
+    retire_missing: Annotated[
+        bool, typer.Option("--retire-missing", help="Withdraw missing files, keeping history.")
+    ] = False,
+    allow_empty: Annotated[
+        bool, typer.Option("--allow-empty", help="Allow withdrawal when the source is empty.")
+    ] = False,
+):
+    """Publish changed files in one folder. Missing files stay current by default."""
+    from contextlib import closing
+
+    from .folder_sync import sync_folder, watch_folder
+    from .storage import scope
+
+    if dry_run and watch is not None:
+        raise typer.BadParameter("Choose --dry-run or --watch")
+    if allow_empty and not retire_missing:
+        raise typer.BadParameter("--allow-empty requires --retire-missing")
+    who = _who()
+    if not who.write:
+        raise PermissionError("Read-only grant")
+    scope(who, collection)
+    root = folder.resolve()
+    data = home().resolve()
+    if root.is_relative_to(data) or data.is_relative_to(root):
+        raise ValueError("Keep the source folder and index in separate directory trees")
+
+    def reauthorize():
+        active = _who()
+        if active != who:
+            raise PermissionError("Folder sync grant changed")
+        return active
+
+    options = dict(tags=tag, retire_missing=retire_missing, allow_empty=allow_empty)
+    with closing(_kb()) as kb:
+        if watch is None:
+            report = sync_folder(
+                kb, who, folder, collection, dry_run=dry_run, authorize=reauthorize, **options
+            )
+            output(report)
+            if not report["ok"]:
+                raise typer.Exit(1)
+        else:
+            for report in watch_folder(
+                kb, reauthorize, folder, collection, interval=watch, **options
+            ):
+                typer.echo(json.dumps(report, ensure_ascii=False, allow_nan=False))
+
+
+@app.command()
+def backup(destination: Path):
+    """Create a verified snapshot of the entire local library in a new directory."""
+    from .recovery import backup as snapshot
+
+    output(snapshot(home(), destination))
+
+
+@app.command()
+def restore(snapshot: Path, destination: Path):
+    """Restore a trusted snapshot into a new directory without changing the active library."""
+    from .recovery import restore as recover
+
+    output(recover(snapshot, destination))
+
+
 @app.command()
 def ingest(
     paths: Annotated[list[Path], typer.Argument(exists=True)],
