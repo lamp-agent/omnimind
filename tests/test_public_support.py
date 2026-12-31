@@ -249,7 +249,7 @@ def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypa
     assert report["reranked_minus_hybrid_ndcg_at_10"]["mean_delta"] < 0
     assert os.environ["OMNIMIND_RERANK_MODEL"] == "must-not-be-used"
     assert str(directory) not in json.dumps(report)
-    monkeypatch.setattr(rerank, "rerank", lambda q, h: h)
+    monkeypatch.setattr(rerank, "rerank", lambda q, h, **_: h)
     with pytest.raises(RuntimeError, match="cross-encoder scores"):
         run.evaluate(**opts)
 

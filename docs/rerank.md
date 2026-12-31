@@ -103,3 +103,19 @@ The [paired bootstrap](../benchmarks/results/scifact-reranked-vs-hybrid.json) us
 可选的本地交叉编码器把问题和候选段落放在一起评分。完成上面的模型下载与校验后，指定 `OMNIMIND_RERANK_MODEL` 并重新启动服务即可，无需重新入库。默认关闭。CPU 推理默认使用两个线程。
 
 此功能仅用于文字查询的混合检索。前 24 个位置中，有正文、转录、OCR 或描述的候选可以重新排序。纯媒体保留原始位置和分数。用附件或证据 ID 查询时跳过文字重排。建议在同一套真实问题上同时对比排序质量与响应时间，再决定是否启用。
+
+## Repeating a text search
+
+A long-running service can reuse **only the raw reranker scores**. Set `OMNIMIND_RERANK_CACHE_ENTRIES=256` before opening the library. The default is 0 (off), the maximum is 4,096 entries per library. `OMNIMIND_QUERY_CACHE_TTL` sets the lifetime in seconds, from 0 to 86,400, default 300. Zero disables reuse. The [embedding cache](query-cache.md) has a separate memory budget. You can use score reuse with the lightweight encoder.
+
+The service checks permissions, retrieves candidates and fuses the scores on every request. Reuse requires the same library, model instance, principal and grants, collection, modality filter, grouping, trimmed question and entire ordered scoring window. A changed title or passage in the input, another evidence ID, a revised document or even a different neighbor can require a fresh pass. This preserves the original batching of the quantized model. Concurrent identical requests can share one evaluation. Historical, follow-up, PDF page and attachment searches bypass reuse.
+
+Each entry contains a keyed digest, an absolute expiry and up to 24 numeric scores. The cache retains no question, passage, hits or permissions. Treat the scores as sensitive. Expired entries leave on access or eviction, hits never extend their lifetime, and the least recently used entry goes first. Restart the service after changing models or settings.
+
+To measure this on the [eight office cues](encoder-latency.md), run `python -m benchmarks.rerank_latency --model "$OMNIMIND_RERANK_MODEL" --output work/rerank-latency.json`. The probe verifies the pinned files above, warms two readers on the same index and checks complete results, including scores and source IDs. It alternates the readers on 32 repeats, synchronizes four clients on a new question, then checks a second revision. Use [a separate retrieval evaluation](public-support.md) to judge relevance.
+
+## 重复提问
+
+运行服务前设置 `OMNIMIND_RERANK_CACHE_ENTRIES=256`，允许每个库在进程内保留 256 组重排分数。默认关闭，最多 4,096 组。有效期与向量缓存共用 `OMNIMIND_QUERY_CACHE_TTL`，默认 300 秒，设为 0 关闭复用。向量缓存的容量单独配置。轻量编码器也可以使用重排缓存。
+
+每次检索照常检查权限、读取目录并融合当前分数。只有调用身份、授权、筛选范围、分组方式、问题、模型实例和整组待打分内容与顺序一致，才会复用打分。这样可以保留量化模型原来的分批方式。不同文档版本会重新打分，历史查询、追问、PDF 页面检索和附件扩展跳过复用。缓存中只留带密钥的摘要、到期时间和至多 24 个数值。替换模型或变更配置后请重启服务。

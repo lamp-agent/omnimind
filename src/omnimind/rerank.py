@@ -6,17 +6,58 @@ positions as well as their scores. No remote downloads occur at query time.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import os
-from functools import lru_cache
+from collections import OrderedDict
+from functools import lru_cache, partial
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 
 import numpy as np
+
+from .query_cache import _authority, _setting
+from .types import Principal
 
 _WINDOW = 24
 _BATCH = 4
 _LOCK = Lock()
+
+
+class LogitCache:
+    """Keep whole, ordered inference batches. Access only under the model lock."""
+
+    def __init__(self, ttl_seconds: int):
+        self.capacity = _setting("OMNIMIND_RERANK_CACHE_ENTRIES", 0, 4096)
+        self.ttl = ttl_seconds
+        self._salt = os.urandom(32)
+        self._entries: OrderedDict[bytes, tuple[float, tuple[float, ...]]] = OrderedDict()
+
+    def scorer(self, who, collection, modalities, grouped):
+        if not self.capacity or not self.ttl or type(who) is not Principal:
+            return None
+        scope = (_authority(who, collection), sorted(modalities or ()), grouped)
+        return partial(self._score, scope)
+
+    def _score(self, scope, model, query, documents, hits, slots):
+        # Dynamic quantization and padding can depend on the neighboring pairs.
+        # Include every model input in order, even when only one result is requested.
+        identity = [(i, hits[i]["id"], hits[i]["document_id"], hits[i]["version"]) for i in slots]
+        raw = json.dumps((model.generation, scope, query, identity, documents)).encode()
+        key = hashlib.blake2b(raw, key=self._salt, digest_size=32).digest()
+        entry = self._entries.pop(key, None)
+        if entry is not None and entry[0] > monotonic():
+            self._entries[key] = entry
+            return entry[1]
+        logits = tuple(model.score(query, documents))
+        if len(logits) != len(documents) or not all(math.isfinite(v) for v in logits):
+            raise RuntimeError("Expected one finite relevance logit per text pair")
+        if len(self._entries) >= self.capacity:
+            self._entries.popitem(last=False)
+        self._entries[key] = (monotonic() + self.ttl, logits)
+        return logits
 
 
 class _CrossEncoder:
@@ -51,6 +92,7 @@ class _CrossEncoder:
         except Exception as exc:
             raise RuntimeError("Cannot load the configured local reranker") from exc
 
+        self.generation = os.urandom(16).hex()
         pad = self.tokenizer.token_to_id("<pad>")
         self.pad = pad if pad is not None else self.tokenizer.token_to_id("[PAD]")
         inputs = self.session.get_inputs()
@@ -100,7 +142,7 @@ def _load_model(directory: Path) -> _CrossEncoder:
     return _CrossEncoder(directory)
 
 
-def rerank(query: str, hits: list[dict]) -> list[dict]:
+def rerank(query: str, hits: list[dict], *, scorer=None) -> list[dict]:
     """Fuse text relevance with retrieval, treating media-only slots as fixed anchors."""
     directory = os.getenv("OMNIMIND_RERANK_MODEL", "").strip()
     if not directory or not query.strip():
@@ -119,7 +161,11 @@ def rerank(query: str, hits: list[dict]) -> list[dict]:
     with _LOCK:
         model = _load_model(Path(directory).expanduser().resolve())
         try:
-            logits = model.score(query, documents)
+            logits = (
+                model.score(query, documents)
+                if scorer is None
+                else scorer(model, query, documents, hits, slots)
+            )
         except Exception as exc:
             raise RuntimeError("Local text reranking failed") from exc
 

@@ -123,7 +123,7 @@ def test_reranker_is_pinned_and_optional(tmp_path, fixture_data, monkeypatch):
     with pytest.raises(ValueError, match="SHA-256"):
         pages.rank(tmp_path / "hr", run, tmp_path)
     monkeypatch.setattr(pages, "RERANKER", {"model.onnx": hashlib.sha256(b"fixture").hexdigest()})
-    monkeypatch.setattr(rerank, "rerank", lambda _query, hits: list(reversed(hits)))
+    monkeypatch.setattr(rerank, "rerank", lambda _query, hits, **_: list(reversed(hits)))
     manifest = pages.rank(tmp_path / "hr", run, tmp_path)
     assert manifest["reranker_sha256"] == pages.RERANKER
     base = json.loads((run / "hybrid-ranks.json").read_bytes())

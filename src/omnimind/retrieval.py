@@ -13,6 +13,7 @@ import numpy as np
 from . import lexical
 from .embeddings import is_e5
 from .query_cache import QueryCache
+from .rerank import LogitCache
 from .storage import FIELDS, JOIN, hit_view, scope
 from .types import Segment
 from .vector_cache import VectorBlocks
@@ -135,6 +136,7 @@ class Retriever:
     def __init__(self, kb):
         self.kb = kb
         self.query_cache = QueryCache(kb.encoder)
+        self.logit_cache = LogitCache(self.query_cache.ttl_seconds)
         self._cache = VectorBlocks(getattr(kb, "root", None))
         self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
 
@@ -437,6 +439,16 @@ class Retriever:
                   WHERE {where} AND c.seq IN (SELECT value FROM json_each(?)) ORDER BY c.seq""",
                 [*params, json.dumps(candidates)],
             )
+            scorer = None
+            if (
+                mode == "hybrid"
+                and file is None
+                and not evidence_id
+                and as_of is None
+                and snapshot is None
+                and encoded is None
+            ):
+                scorer = self.logit_cache.scorer(who, collection, modalities, grouped)
             return _rank(
                 evidence,
                 query,
@@ -450,6 +462,7 @@ class Retriever:
                 sound,
                 grouped,
                 pdf_pages,
+                scorer=scorer,
             )
 
 
@@ -474,6 +487,8 @@ def _rank(
     sound=None,
     grouped=False,
     pdf_pages=False,
+    *,
+    scorer=None,
 ):
     dr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(dense)}
     sr = {seq: 1 / (1 + rank / 16) for rank, seq in enumerate(sparse)}
@@ -534,7 +549,7 @@ def _rank(
     if query and not by_media and os.getenv("OMNIMIND_RERANK_MODEL"):
         from .rerank import rerank
 
-        ranked = rerank(query, ranked)
+        ranked = rerank(query, ranked, scorer=scorer)
     if grouped:
         return ranked[:limit]
     # Only suppress near-duplicates from the same source. Another document is independent evidence.

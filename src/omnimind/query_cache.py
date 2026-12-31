@@ -25,6 +25,10 @@ def _setting(name, default, limit, minimum=0):
     return int(raw)
 
 
+def _authority(who, collection):
+    return (who.tenant, who.subject, sorted(who.collections), who.write, collection)
+
+
 def _stamp(path):
     s = path.stat()
     return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns
@@ -153,7 +157,7 @@ class QueryCache:
             or self._encoder is not kb.encoder
         ):
             return compute()
-        scope = (who.tenant, who.subject, sorted(who.collections), who.write, collection)
+        scope = _authority(who, collection)
         raw = json.dumps((kb.encoder.name, scope, query)).encode("utf8")
         key = hashlib.blake2b(raw, key=self._salt, digest_size=32).digest()
         cached = self._lookup(key)
