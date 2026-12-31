@@ -31,21 +31,21 @@ def _lexical(db, expression, where, params, k, *, window=True):
         # Avoid fetching two catalog rows for every matching posting. The fixed
         # prefix has the same order as a full search. Apply the entire scope in
         # SQL, before any ID or score reaches Python. Equal costs use the PK.
-        width = 2 * k
+        # Bind k once so grants retain the full query's variable budget.
         hits = dict(
             db.execute(
-                f"""WITH best AS (
+                f"""WITH take(n) AS (VALUES (?)), best AS (
                        SELECT rowid AS seq, bm25(words,1.75,1.0) AS cost
                        FROM words WHERE words MATCH ?
-                       ORDER BY cost, rowid LIMIT ?
+                       ORDER BY cost, rowid LIMIT (SELECT 2*n FROM take)
                    )
                    SELECT c.seq, -best.cost
                    FROM best CROSS JOIN chunks c ON c.seq=best.seq
                    CROSS JOIN documents d ON d.id=c.doc
                    WHERE {where}
-                   UNION ALL SELECT NULL, NULL WHERE (SELECT count(*) FROM best)=?
-                   ORDER BY 2 DESC, 1 ASC LIMIT ?""",
-                [expression, width, *params, width, k],
+                   UNION ALL SELECT NULL, NULL FROM take WHERE (SELECT count(*) FROM best)=2*n
+                   ORDER BY 2 DESC, 1 ASC LIMIT (SELECT n FROM take)""",
+                [k, expression, *params],
             )
         )
         # The NULL marker sorts last. It survives only when a full prefix
