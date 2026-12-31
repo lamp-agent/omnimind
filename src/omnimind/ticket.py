@@ -264,11 +264,15 @@ def _resolve(kb, db, who, request, bind_code):
         item["created_at"] = published[item["evidence_id"]]
     status = review["status"]
     answer = ""
-    if status in ("matched", "mismatch", "consistent"):
+    reason = status
+    if status == "insufficient":
+        # A manual can cover the requested version but list this code only for another.
+        reason = "missing_field" if review["missing_ids"] else "no_match"
+    elif status in ("matched", "mismatch", "consistent"):
         answer = review["citations"][0]["value"]
     return {
         **output,
         **review,
         "answer": answer,
-        "reason": "missing_field" if status == "insufficient" else status,
+        "reason": reason,
     }

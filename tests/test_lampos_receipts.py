@@ -345,3 +345,124 @@ def test_ticket_filters_survive_an_insufficient_result(wire):
     _result(wire, status="insufficient", reason="no_match", answer="", citations=[])
     with pytest.raises(ValueError):
         turn.card(**wire)
+
+
+# A document tag can match while every individual occurrence lies outside the requested version.
+@pytest.mark.parametrize(
+    ("other", "detail", "expected"),
+    [
+        ("v6", "处理办法: 更换滤芯", "no_match"),
+        ("v6", "现象: 黄灯", "no_match"),
+        ("v5", "现象: 黄灯", "missing_field"),
+    ],
+)
+def test_ticket_card_distinguishes_scope_from_missing_remedy(
+    wire, tmp_path, monkeypatch, other, detail, expected
+):
+    from contextlib import closing
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.ticket import TicketRequest, resolve_ticket
+    from omnimind.types import Principal
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    turn = _filtered(wire, collection="guides")
+    person = Principal("team", frozenset({"guides"}), True)
+    path = tmp_path / "manual.txt"
+    path.write_text(
+        "型号: Cedar-K\n固件版本: v5\n故障码: F40\n处理办法: 重启\n\n"
+        f"型号: Cedar-K\n固件版本: {other}\n故障码: F41\n{detail}\n",
+        encoding="utf8",
+    )
+    with closing(KnowledgeBase(tmp_path / "library")) as kb:
+        kb.ingest(person, path, "guides", tags=["Model:Cedar-K", "v5", "v6"])
+        result = resolve_ticket(kb, person, TicketRequest(question=QUESTION, collection="guides"))
+    assert result["status"] == "insufficient" and result["citations"] == []
+    wire["events"][2]["tool"]["Parts"][0]["Text"] = json.dumps(result)
+    card = turn.card(**wire)
+    assert card["reason"] == expected and not card["answer"]
+    assert bool(result["missing_ids"]) == (expected == "missing_field")
+
+
+def test_printed_firmware_stays_with_the_remedy(wire, tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.ticket import TicketRequest, resolve_ticket
+    from omnimind.types import Principal
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    person = Principal("team", frozenset({"guides"}), True)
+    path = tmp_path / "manual.txt"
+    path.write_text(
+        f"型号: Cedar-K\n固件版本: v5\n故障码: F41\n处理办法: {REMEDY}\n\n"
+        "型号: Cedar-K\n固件版本: v6\n故障码: F41\n处理办法: 查看日志",
+        encoding="utf8",
+    )
+    with closing(KnowledgeBase(tmp_path / "library")) as kb:
+        kb.ingest(person, path, "guides", tags=["Model:Cedar-K", "v5", "v6"])
+        result = resolve_ticket(kb, person, TicketRequest(question=QUESTION))
+    assert result["status"] == "consistent" and result["answer"] == REMEDY
+    raw = result["citations"][0]["scope"]
+    _result(wire, **result)
+    row = _turn().card(**wire)["citations"][0]
+    assert row["scope"] == raw and raw["version"]["quote"] == "固件版本: v5"
+    raw["version"]["value"] = "v6"
+    _result(wire, **result)
+    with pytest.raises(ValueError):
+        _turn().card(**wire)
+    raw["version"]["quote"] = "固件版本: v6"
+    _result(wire, **result)
+    with pytest.raises(ValueError):
+        _turn().card(**wire)
+
+
+def test_card_keeps_the_pdf_row_and_drops_unrelated_metadata(wire, tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.ticket import TicketRequest, resolve_ticket
+    from omnimind.types import Principal
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_OCR", "0")
+    person = Principal("team", frozenset({"guides"}), True)
+    path = tmp_path / "manual.pdf"
+    pdf = Canvas(str(path), pagesize=(660, 300))
+    for i, cells in enumerate(
+        [
+            ["Model", "Firmware", "Code", "Remedy"],
+            ["Cedar-K", "v6", "F41", "Wait"],
+            ["Cedar-K", "v5", "F41", "Check cable"],
+        ]
+    ):
+        for j, value in enumerate(cells):
+            pdf.drawString(22 + j * 165, 255 - i * 33, value)
+    pdf.save()
+    options = dict(collection="guides", field="Remedy")
+    turn = _filtered(wire, **options)
+    with closing(KnowledgeBase(tmp_path / "library")) as kb:
+        kb.ingest(person, path, "guides", tags=["Cedar-K", "v5", "v6"])
+        result = resolve_ticket(kb, person, TicketRequest(question=QUESTION, **options))
+    assert result["answer"] == "Check cable"
+    raw = result["citations"][0]
+    _result(wire, **result)
+    card = turn.card(**wire)
+    row = card["citations"][0]
+    assert row["table"] == raw["table"] and row["scope"] == raw["scope"]
+    assert row["scope"]["version"]["value"] == "v5" and row["page"] == 1
+    raw["scope"]["version"]["header"]["unused"] = "extra"
+    raw["table"]["unused"] = "extra"
+    _result(wire, **result)
+    assert turn.card(**wire) == card
+    raw["scope"]["version"]["header"]["quote"] = "Location"
+    _result(wire, **result)
+    with pytest.raises(ValueError):
+        turn.card(**wire)
+    raw["scope"]["version"]["header"]["quote"] = "Firmware"
+    raw["table"]["value_quad"][0][1] = 7
+    _result(wire, **result)
+    with pytest.raises(ValueError):
+        turn.card(**wire)

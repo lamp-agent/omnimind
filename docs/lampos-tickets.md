@@ -50,6 +50,10 @@ Set the client's `X-Lamp-App-Key` and use your own app and Agent IDs. The exampl
 | 其他 `insufficient` | 请用户补充条件或转交人工，保留 `reason`。Clarify the scope or escalate. |
 | `ValueError` 或 HTTP 错误 | 不展示自动处理建议。检查身份、调用记录和运行是否完整。Withhold the card and check the run before any retry. |
 
+手册里另一个固件下出现同一故障码时，先判断该条目是否适用。没有适用条目会返回 `no_match`。条目适用但缺少所问字段时，返回 `missing_field`。工单引用若有 `scope`，可展示型号和版本各自的原文。若有 `table`，可用 `header.quad`、`code_quad` 和 `value_quad` 在[对应 PDF 页](pdf-tables.md)定位列名、编号和值。页码从 1 开始，坐标相对于整页宽高归一化。
+
+A code printed only for a different firmware can yield `no_match`. Use `missing_field` to request missing or unclear information. When available, the card preserves the quoted product and firmware labels in `scope`. For a PDF table, use `table.header.quad`, `table.code_quad` and `table.value_quad` on the cited page. Each coordinate is a fraction of the page width or height.
+
 ## 适用边界 · Scope
 
 只处理新会话里连续的四个事件，即用户问题、一次工具提议、对应回执和 Agent 最终消息。工具结果是展示依据。即使模型遗漏、改写或编造编号，后端也只使用回执里的引用。模型的回答可单独展示。授权变化时应重新检查当前权限。历史卡片记录当时的结果。

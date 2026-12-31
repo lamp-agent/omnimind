@@ -11,7 +11,8 @@ import json
 import re
 from dataclasses import dataclass
 
-from .record_fields import CODE_PATTERN
+from .record_fields import CODE_PATTERN, Span
+from .record_scope import RecordScope
 
 _ID = re.compile("[a-f0-9]{32}")
 _REASONS = {
@@ -304,7 +305,63 @@ class PolicyTurn(_Turn):
         return policy_card(tool, arguments)
 
 
-def _citation(row, code, field, collection):
+def _span(row, name="quote"):
+    a, b = row[name + "_start"], row[name + "_end"]
+    _need(
+        _text(row[name]) and type(a) is type(b) is int and 0 <= a < b and b - a == len(row[name]),
+        "offsets",
+    )
+    return Span(a, row[name])
+
+
+def _quad(points):
+    _need(
+        isinstance(points, list)
+        and len(points) == 4
+        and all(
+            isinstance(p, list)
+            and len(p) == 2
+            and all(type(x) in (int, float) and 0 <= x <= 1 for x in p)
+            for p in points
+        ),
+        "page coordinates",
+    )
+    return [p.copy() for p in points]
+
+
+def _location(row, *, pdf):
+    line = _span(row)
+    result = dict(quote=line.text, quote_start=line.start, quote_end=line.end)
+    if pdf:
+        result["quad"] = _quad(row["quad"])
+    return result
+
+
+def _scope_details(row, tags, code, *, table):
+    # Keep just the printed declarations, with positions in this revision.
+    source = row["scope"]
+    _need(isinstance(source, dict) and source and source.keys() <= {"model", "version"}, "scope")
+    selector = RecordScope(tags, tags)
+    details = {}
+    for kind, item in source.items():
+        saved = _location(item, pdf=table)
+        value = item["value"]
+        _need(_text(value), "scope value")
+        if table:
+            saved["header"] = _location(item["header"], pdf=True)
+            _need(
+                saved["quote"] == value and selector.classify(saved["header"]["quote"]) == kind,
+                "scope column",
+            )
+        else:
+            label = selector.declaration(_span(item), code)
+            _need(label and label.kind == kind and label.value == value, "scope declaration")
+        details[kind] = dict(saved, value=value)
+    _need(selector.accepts(**{k: v["value"] for k, v in details.items()}), "scope tags")
+    return details
+
+
+def _citation(row, code, field, collection, tags):
     _need(
         all(_ID.fullmatch(row[key]) for key in ("document_id", "evidence_id"))
         and all(
@@ -317,12 +374,13 @@ def _citation(row, code, field, collection):
         and (collection is None or row["collection"] == collection),
         "citation",
     )
-    for name in ("code", "quote"):
-        a, b = row[name + "_start"], row[name + "_end"]
-        _need(type(a) is type(b) is int and 0 <= a < b and b - a == len(row[name]), "offsets")
-    if row.get("table"):
+    _span(row, "code")
+    _span(row)
+    if "table" in row:
         _need(
             row["modality"] == "pdf"
+            and type(row["page"]) is int
+            and row["page"] > 0
             and row["quote"] == row["value"]
             and row["table"]["header"]["quote"].strip() == field,
             "table value",
@@ -330,7 +388,7 @@ def _citation(row, code, field, collection):
     else:
         match = re.fullmatch(rf"\s*{re.escape(field)}\s*[:：=]\s*(.+?)\s*", row["quote"])
         _need(match and match[1] == row["value"], "quoted value")
-    return {
+    result = {
         k: row[k]
         for k in (
             "document_id",
@@ -350,6 +408,16 @@ def _citation(row, code, field, collection):
             "code_end",
         )
     }
+    if "table" in row:
+        grid = row["table"]
+        result["table"] = dict(
+            header=_location(grid["header"], pdf=True),
+            code_quad=_quad(grid["code_quad"]),
+            value_quad=_quad(grid["value_quad"]),
+        )
+    if "scope" in row:
+        result["scope"] = _scope_details(row, tags, code, table="table" in row)
+    return result
 
 
 def _card(tool, arguments):
@@ -390,7 +458,7 @@ def _card(tool, arguments):
         and reason == status,
         "ticket scope",
     )
-    citations = [_citation(row, code, field, filters.get("collection")) for row in rows]
+    citations = [_citation(row, code, field, filters.get("collection"), tags) for row in rows]
     values = {row["value"] for row in citations}
     _need(
         (status == "consistent" and _text(answer) and not missing and values == {answer})

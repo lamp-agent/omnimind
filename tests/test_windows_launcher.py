@@ -5,12 +5,13 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import sysconfig
 import venv
 import wave
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -62,7 +63,9 @@ def library(home):
     return kb
 
 
-def launch(home, *, check=False, audio=False, gemma=False, rgb=False):
+def launch(
+    home, *, check=False, audio=False, gemma=False, rgb=False, pages=True, require_existing=False
+):
     # Exercise the exact embedded Python also on Linux CI. Port 0 is a temporary
     # bind probe only. Stop at the server boundary without starting a listener.
     body = SCRIPT.read_text(encoding="utf8").split("@'\n", 1)[1].split("\n'@ |", 1)[0]
@@ -81,9 +84,11 @@ def launch(home, *, check=False, audio=False, gemma=False, rgb=False):
         "-",
         "yes" if audio and not check else "no",
         "-",
-        "yes",
+        "yes" if pages else "no",
         "rgb" if rgb else "jpeg",
     ]
+    if require_existing:
+        args.append("--require-existing")
     with (
         patch.dict(os.environ),
         patch.object(sys, "path", sys.path.copy()),
@@ -102,6 +107,70 @@ def launch(home, *, check=False, audio=False, gemma=False, rgb=False):
 
 def snapshot(home):
     return {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()}
+
+
+@pytest.mark.parametrize("check", [True, False])
+@pytest.mark.parametrize(
+    "case", ["missing-root", "missing-file", "directory", "zero-byte", "other-db"]
+)
+def test_require_existing_rejects_missing_or_invalid_catalog(tmp_path, case, check):
+    home = tmp_path / "previous library"
+    db = home / "catalog.sqlite3"
+    if case != "missing-root":
+        home.mkdir()
+    error = "non-empty catalog.sqlite3"
+    if case == "directory":
+        db.mkdir()
+    elif case == "zero-byte":
+        db.touch()
+    elif case == "other-db":
+        # A readable settings table alone must not make an unrelated database eligible.
+        with closing(sqlite3.connect(db)) as conn:
+            conn.executescript("PRAGMA user_version=1; CREATE TABLE settings(key, value);")
+        error = "Unrecognized catalog layout"
+    before = snapshot(home) if home.exists() else None
+    with patch("omnimind.core.KnowledgeBase") as create, pytest.raises(SystemExit, match=error):
+        launch(home, check=check, pages=False, require_existing=True)
+    create.assert_not_called()
+    assert (snapshot(home) if home.exists() else None) == before
+    assert not (home / "objects").exists()
+
+
+def test_require_existing_accepts_initialized_catalog_with_no_documents(tmp_path):
+    home = tmp_path / "empty library"
+    with patch("omnimind.server.create_app", side_effect=lambda kb: kb):
+        # Without the switch, a normal first launch still initializes the library.
+        with closing(launch(home, pages=False)) as kb:
+            assert kb.documents(OWNER) == []
+        before = snapshot(home)
+        with pytest.raises(SystemExit) as status:
+            launch(home, pages=False, require_existing=True, check=True)
+        assert status.value.code == 0 and snapshot(home) == before
+        with closing(launch(home, pages=False, require_existing=True)) as kb:
+            assert kb.root == home.resolve() and kb.documents(OWNER) == []
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_require_existing_rechecks_catalog_after_preflight(tmp_path, replace):
+    home = tmp_path / "upgraded"
+    KnowledgeBase(home).close()
+    db = home / "catalog.sqlite3"
+    moved = tmp_path / "saved.sqlite3"
+
+    def move_during_probe(*_):
+        db.rename(moved)
+        if replace:
+            shutil.copyfile(moved, db)
+
+    error = "catalog changed during startup" if replace else "non-empty catalog.sqlite3"
+    with (
+        patch("socket.socket.bind", side_effect=move_during_probe),
+        patch("omnimind.core.KnowledgeBase") as create,
+        pytest.raises(SystemExit, match=error),
+    ):
+        launch(home, pages=False, require_existing=True)
+    create.assert_not_called()
+    assert moved.is_file() and db.exists() == replace
 
 
 def test_rgb_input_only_reaches_opted_in_gemma_preflight(tmp_path, monkeypatch, capsys):
@@ -286,6 +355,44 @@ def windows_checkout(tmp_path, env_name):
         sysconfig.get_path("purelib") + "\n", encoding="utf8"
     )
     return root
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows launchers")
+def test_windows_require_existing_needs_an_explicit_directory(tmp_path, monkeypatch):
+    root = windows_checkout(tmp_path, ".venv")
+    # Neither a valid default profile nor an inherited CLI setting selects the upgrade target.
+    default = root / ".omnimind-local"
+    KnowledgeBase(default).close()
+    monkeypatch.setenv("OMNIMIND_HOME", str(default))
+
+    def run(*options):
+        return subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                str(root / "scripts" / SCRIPT.name),
+                "-RequireExisting",
+                "-CheckOnly",
+                *options,
+            ],
+            cwd=root,
+            capture_output=True,
+            timeout=120,
+        )
+
+    implicit = run()
+    assert implicit.returncode != 0 and b"explicit -DataDirectory" in implicit.stderr
+    home = tmp_path / "older checkout" / ".omnimind-local"
+    missing = run("-DataDirectory", str(home))
+    assert missing.returncode != 0 and b"non-empty catalog.sqlite3" in missing.stderr
+    assert not home.exists()
+    KnowledgeBase(home).close()
+    before = snapshot(home)
+    checked = run("-DataDirectory", str(home))
+    assert checked.returncode == 0, checked.stderr
+    assert b"older checkout" in checked.stdout and snapshot(home) == before
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows launchers")

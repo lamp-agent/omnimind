@@ -41,9 +41,20 @@ Before switching traffic, select the original encoder, check representative answ
 
 ### After replacing the source drive
 
-1. Stop the watcher. Keep the verified restored library and snapshot intact. If you can mount the **original directory** at its original path, run `omnimind sync-folder /srv/manuals -c manuals --dry-run` against the restored library with your usual tags. Resume without retirement only after checking the report. If the directory identity changed, even a preview can return `folder_unavailable_or_replaced`. Check the mount and permissions first.
-2. A copy at the same path on a new drive cannot take over the original sync history. Changing the path in the restored library can make two copies searchable. Do not edit the catalog or use `--allow-empty` to force a switch. Keep using the restored library for reads while you verify that the replacement folder has all expected files.
-3. To start a new history, use a **separate new library**. The example assumes one folder provides the entire collection and the library serves only that collection. Use the actual tenant, tags, encoder and extraction settings. Check the preview before running the import. Stop on any failure.
+Stop the watcher and keep the verified restored library and its snapshot. If the **original directory** is mounted at its original path, preview against the restored library. The previous shell block restored your environment on exit. Set the path and tenant explicitly and add the same tags and encoder settings as before.
+
+~~~sh
+(
+    set -e
+    export OMNIMIND_HOME=/srv/omnimind/recovered-01
+    export OMNIMIND_TENANT=helpdesk
+    omnimind sync-folder /srv/manuals -c manuals --resume --dry-run
+)
+~~~
+
+- `--resume` requires previous folder publications in this tenant and collection. If the catalog is missing or you see `sync_history_not_found`, check the library, tenant, collection and source path. A changed directory identity can cause `folder_unavailable_or_replaced` even during a preview. Check the mount and permissions. Resume without retirement only after checking the report.
+- A copy at the same path on a new drive cannot take over the original sync history. Importing another path in the same library can make both copies searchable. Keep the restored library available for reads while verifying the replacement. Avoid editing the catalog or using `--allow-empty` to force a switch.
+- To start a new history, use a **separate new library**. This example assumes one folder provides the entire collection and the library serves only that collection. Use the actual tenant, tags, encoder and extraction settings. Check the preview before running the import. Stop on any failure.
 
 ~~~sh
 export OMNIMIND_HOME=/srv/omnimind/rebuilt-01
@@ -59,7 +70,7 @@ omnimind sync-folder /srv/manuals -c manuals &&
     omnimind lookup E17 -c manuals
 ~~~
 
-4. Compare counts, samples, originals and grants. A rebuild issues new document and evidence IDs. Keep the restored copy available separately for historical citations. For a shared library, account for every tenant, other sources and manual uploads before switching. Until then, keep serving the restored copy. Switch clients to only one library at a time, then start one watcher. Leave `--retire-missing` off until you have checked a new preview.
+Compare counts, samples, originals and grants. A rebuild issues new document and evidence IDs. Keep the restored copy available separately for historical citations. For a shared library, account for every tenant, other sources and manual uploads before switching. Until then, keep serving the restored copy. Switch clients to only one library at a time, then start one watcher. Leave `--retire-missing` off until you have checked a new preview.
 
 ## 中文说明
 
@@ -99,9 +110,28 @@ omnimind sync-folder /srv/manuals -c manuals &&
 
 ### 源盘更换后如何恢复同步
 
-1. 先停止轮询，保留已验证的恢复库和快照。若能把**原资料夹**重新挂载到原路径，先对恢复库执行 `omnimind sync-folder D:\Manuals -c manuals --dry-run`，补齐原来的标签。核对结果后再恢复同步，暂不开启撤下。若出现 `folder_unavailable_or_replaced`，先排查挂载与读取权限。
-2. 恢复库保留了原设备和目录身份。换盘后，即使路径相同，新建资料夹也无法接续旧来源，预演同样会停止。改路径后直接向恢复库导入，又可能让读者同时查到两份资料。请勿修改数据库或使用 `--allow-empty` 强行切换。先用恢复库提供查询，对照原清单核实新盘资料是否完整。
-3. 如需建立新的同步历史，选用**独立的新库目录**。下面假设库里只有一个集合，资料全部来自同一文件夹。沿用原租户、编码器和提取配置，每次都传全原有标签。先核对预演清单，再继续导入。任一步失败都应暂停切换。
+停止轮询，保留已验证的恢复库和快照。若能把**原资料夹**重新挂载到原路径，可用下面的命令预演。上一段脚本结束后已经还原环境变量，这里重新指定恢复库和租户。按原配置选用编码器，补齐标签。
+
+~~~powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $previousHome = $env:OMNIMIND_HOME
+    $previousTenant = $env:OMNIMIND_TENANT
+    try {
+        $env:OMNIMIND_HOME = 'D:\OmniMind\recovered-01'
+        $env:OMNIMIND_TENANT = 'helpdesk'
+        omnimind sync-folder D:\Manuals -c manuals --resume --dry-run
+        if ($LASTEXITCODE -ne 0) { throw '未能接续同步，请核对目录和租户' }
+    } finally {
+        $env:OMNIMIND_HOME = $previousHome
+        $env:OMNIMIND_TENANT = $previousTenant
+    }
+}
+~~~
+
+- `--resume` 要求该目录在指定租户和集合下有同步记录。若找不到库或出现 `sync_history_not_found`，请核对库路径、租户、集合和来源目录。若出现 `folder_unavailable_or_replaced`，先排查挂载和读取权限。预演正确后再恢复同步，暂不开启撤下。
+- 换盘后，即使路径相同，新资料夹也无法接续旧来源。改路径后直接导入恢复库，又可能让读者同时查到两份资料。请勿修改数据库或使用 `--allow-empty` 强行切换。先用恢复库提供查询，对照原清单核实新盘资料是否完整。
+- 如需建立新的同步历史，选用**独立的新库目录**。下面假设库里只有一个集合，资料全部来自同一文件夹。沿用原租户、编码器和提取配置，每次都传全原有标签。先核对预演清单，再继续导入。任一步失败都应暂停切换。
 
 ~~~powershell
 $env:OMNIMIND_HOME = 'D:\OmniMind\rebuilt-01'
@@ -123,30 +153,45 @@ omnimind sync-folder D:\Manuals -c manuals --dry-run
 }
 ~~~
 
-4. 核对数量、抽样检索、原件和授权。重建会产生新的文档和证据编号，历史引用仍需单独回查恢复库。共享库有其他租户、来源或手工上传的资料时，先保留恢复库在线，确认所有资料均已妥善迁移后再切换。客户端每次只指向一个库，切换后只启动一个轮询进程。重新预演并核对待撤下清单后，再考虑启用 `--retire-missing`。
+核对数量、抽样检索、原件和授权。重建会产生新的文档和证据编号，历史引用仍需单独回查恢复库。共享库有其他租户、来源或手工上传的资料时，先保留恢复库在线，确认所有资料均已妥善迁移后再切换。客户端每次只指向一个库，切换后只启动一个轮询进程。重新预演并核对待撤下清单后，再考虑启用 `--retire-missing`。
 
 ## Upgrade an installation
 
-1. Keep the old environment and source checkout. Record the absolute data directory, tenant and encoder settings for each service. The Windows launcher may use a different profile from the CLI.
-2. Pause imports, folder watchers and writes. Stop the old servers and local MCP processes. Take a [pre-upgrade snapshot](#take-a-snapshot) before the new server opens the catalog. If the old version lacks `backup`, run the new owner CLI from a separate environment as in the [rehearsal](#rehearse-an-upgrade-and-rollback).
-3. In a separate checkout of the target release, create a fresh virtual environment or select the service's environment. From the checkout root run the commands below. Include your existing optional model extras when installing. When installing a wheel, replace `.` with that wheel's path.
+1. Record each service's absolute library path, tenant, grants, encoder and model settings. Keep the old checkout and Python environment intact for rollback.
+2. In a **separate checkout** of the target release, create and activate a **new environment** using the [installation instructions](../README.md#try-it-locally). Stop at installation, before running the demo or starting a service. Install your existing model extras there too. For a wheel, use its file path in place of `.`. Check that the executable and the imported module belong to this environment.
 
 ~~~sh
-python -m pip install --upgrade .
 python -m pip check
 python -c "import omnimind as m; print(m.__version__, m.__file__)"
+omnimind --version
 ~~~
 
-4. Check the reported version and location. Pulling source changes alone leaves a regular pip installation unchanged. Point the CLI, service and MCP launchers to the intended environment. Start the Windows shortcut from the matching checkout.
-5. With the original library path and encoder settings, run `omnimind verify`. Check a known citation and the intended collections before restarting clients and watchers. Keep the pre-upgrade snapshot for rollback. The rehearsal below only touches sample data.
+3. Pause ingestion, watchers and writes. Stop the old servers and local MCP processes. Take a [pre-upgrade snapshot](#take-a-snapshot) of the original directory **before** opening it with the new server. Use the new owner CLI for older releases without `backup`.
+4. Set the original library path, tenant and encoder. Run `omnimind verify` and check known citations and collections. Point the service, CLI and MCP clients to the new installation and the same library. On Windows use the [explicit launcher](#windows) below. Resume one watcher per source after checking the preview. Keep the original environment and snapshot until rollback is no longer needed.
 
 ### 升级现有安装
 
-1. 保留旧环境和旧源码，记下每个服务的资料库绝对路径、租户与编码器配置。Windows 快捷方式和命令行可能使用不同的目录。
-2. 暂停导入、文件夹轮询和写入，停掉旧服务和本地 MCP 进程。新版服务打开库之前，按[备份步骤](#中文说明)取得升级前快照。旧版没有 `backup` 时，可像下方演练那样，在独立环境中用新版管理命令备份。
-3. 在目标版本的源码目录里选择对应的 Python 环境，建议新建虚拟环境。执行上面的安装和核对命令，同时装回原先用到的可选依赖。使用 wheel 时把 `.` 改成对应文件的路径。
-4. 核对打印的版本和路径。普通安装后，只拉取新代码不会更新已安装的命令行和 MCP。请让各入口指向目标环境，Windows 快捷方式也要从同版源码目录启动。
-5. 沿用原库路径和编码器运行 `omnimind verify`。确认旧引用可以打开、资料集合正确，再接回客户端和轮询进程。保留升级前快照，以便回滚。下面的演练只处理临时样例。
+1. 记下各服务的资料库绝对路径、租户、授权和模型配置。保留旧源码和旧 Python 环境，方便回滚。
+2. 在目标版本的**独立源码目录**中按[安装说明](../README.zh-CN.md#在本机运行)新建虚拟环境。装好程序和原有的可选依赖就停下，暂不启动服务。安装 wheel 时把 `.` 换成文件路径。在新环境中运行上面三条命令，核对依赖、程序路径和版本。
+3. 暂停导入、文件夹轮询和写入，停掉旧服务和本地 MCP 进程。新版服务打开原库前，按[备份步骤](#中文说明)取得升级前快照。旧版没有 `backup` 命令时，可用新环境中的管理命令备份。
+4. 指定原库绝对路径、租户和编码器，运行 `omnimind verify`。确认旧引用可以打开、资料集合正确，再让命令行、服务和 MCP 客户端连接新版并沿用原库。先对已有同步记录执行 `--resume --dry-run`，核对通过后，每个来源只恢复一份轮询。保留旧环境和升级前快照，便于回滚。
+
+### Windows
+
+The shortcut selects a library relative to its checkout and profile. A new checkout can open an empty library even when `OMNIMIND_HOME` points elsewhere. Run the PowerShell script from the new checkout with the original absolute path. `-RequireExisting` checks for an existing catalog at that path. A valid library may still be the wrong one, so confirm the contents in step 4.
+
+Windows 快捷方式按源码目录和配置选择资料库。即使设置了 `OMNIMIND_HOME`，在新版源码目录双击快捷方式也可能打开新库。升级时从新目录运行下方脚本，显式指定原库。`-RequireExisting` 会检查已有目录和数据库。仍需在第 4 步核对库中资料。示例使用本地编码器和新目录中的 `.venv`。其他配置需补回原模型、授权和服务参数。
+
+~~~powershell
+$env:OMNIMIND_TENANT = 'helpdesk'
+.\scripts\start-local.ps1 -DataDirectory 'D:\OmniMind\live' -RequireExisting -CheckOnly
+~~~
+
+After successful preflight, run the following command in the same terminal. 预检通过后，在同一个窗口启动。
+
+~~~powershell
+.\scripts\start-local.ps1 -DataDirectory 'D:\OmniMind\live' -RequireExisting -OpenBrowser
+~~~
 
 ## Rehearse an upgrade and rollback
 

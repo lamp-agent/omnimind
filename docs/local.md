@@ -5,6 +5,10 @@ Windows PowerShell 5.1 or PowerShell 7. The launcher runs one foreground server
 at [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Press **Ctrl+C** in that
 terminal to stop it. The catalog and the original files remain on disk.
 
+For an [existing installation](recovery.md#windows), use `-RequireExisting -DataDirectory 'D:\OmniMind\live'` with the actual library path. Run `-CheckOnly` before starting the service. Keep the same tenant and encoder.
+
+[升级或迁移](recovery.md#升级现有安装)时请用 `-RequireExisting -DataDirectory 'D:\OmniMind\live'` 明确指定原库，路径换成自己的绝对路径。沿用原租户和编码器，先用 `-CheckOnly` 预检。快捷方式会根据当前源码目录选择默认库。
+
 ## One-click profiles · 双击启动
 
 After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.cmd) in the repository root. Run `.\Start-OmniMind.cmd --check` in PowerShell to check prerequisites without starting the server. The shortcut does not install packages, download models or contact an inference service. Run the PowerShell script directly to choose explicit locations or an alternative port.

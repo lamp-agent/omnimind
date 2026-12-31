@@ -146,7 +146,8 @@ def test_backup_restore_verify_and_resume_sync(workspace, monkeypatch):
     assert _report("verify")["ok"]
     assert _report(*query)["hits"] == [original]
     monkeypatch.setenv("OMNIMIND_ENCODER", "local")
-    assert _report(*sync)["counts"]["unchanged"] == 1
+    assert _report(*sync, "--resume", "--dry-run")["counts"]["unchanged"] == 1
+    assert _report(*sync, "--resume")["counts"]["unchanged"] == 1
     (workspace / "指引.txt").write_text("故障码: E17\n处理办法: 重试", encoding="utf8")
     assert _report(*sync)["counts"]["updated"] == 1
     assert _report(*query)["hits"][0]["version"] == 2
@@ -279,3 +280,32 @@ def test_status_and_version_identify_the_same_release(workspace):
 
     assert _report("status")["version"] == __version__
     assert (cli.home() / "catalog.sqlite3").is_file()
+
+
+def test_resume_does_not_bootstrap_a_missing_library(workspace):
+    for args in ((), ("--dry-run",), ("--watch", "1")):
+        result = _result(*SYNC, "--resume", *args)
+        assert isinstance(result.exception, ValueError)
+        assert "Library not found" in str(result.exception)
+        assert not (workspace.parent / "live").exists()
+
+
+def test_resume_requires_same_source_collection_and_tenant(workspace, monkeypatch):
+    _report(*SYNC)
+    sibling = workspace.parent / "manuals-copy"
+    sibling.mkdir()
+    (sibling / "manual.txt").write_text("Other data", encoding="utf8")
+    for tenant, folder, collection in (
+        ("different", "./manuals", "support"),
+        ("helpdesk", "./manuals", "other"),
+        ("helpdesk", "./manuals-copy", "support"),
+    ):
+        monkeypatch.setenv("OMNIMIND_TENANT", tenant)
+        for args in ((), ("--dry-run",)):
+            report = _report("sync-folder", folder, "-c", collection, "--resume", *args, status=1)
+            assert not report["ok"] and report["counts"]["added"] == 0
+            assert report["items"] == [
+                {"path": ".", "action": "errors", "reason": "sync_history_not_found"}
+            ]
+    assert _report(*SYNC, "--resume")["counts"]["unchanged"] == 1
+    assert _report("verify")["revisions"] == 1

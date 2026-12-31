@@ -131,7 +131,7 @@ Version 1.3.1 adds an optional `min_query_score` to `omnimind_moments`. Omit it 
 
 **A similar clip can be returned even when the requested event never occurred.** The score ranks candidates. It gives no probability that the event happened. Review the original segment or a reliable transcript before confirming an event. If verification is unavailable, identify the clip as a possible match and cite its time range.
 
-Each hit and expanded evidence response includes `version`, `is_current` and `retired_at`. Search returns the current revision. A saved reference still resolves to the version that was cited. If `is_current` is false, identify it as historical and search again for current guidance.
+Hits from `omnimind_search` and evidence expanded with `omnimind_evidence` include `version`, `is_current` and `retired_at`. For a saved ticket, policy or review citation, call `omnimind_evidence` with its `evidence_id` to check the revision. Search returns the current revision. A saved reference still resolves to the version that was cited. If `is_current` is false, identify it as historical and search again for current guidance.
 
 These tools search indexed media by text or an authorized reference segment and return citable segments. A video can have a useful time range but no transcript. Audio descriptions, OCR, and cross-modal relevance depend on the configured enrichment and encoder. The bridge accepts no filesystem paths, arbitrary URLs, writes or uploads. Source paths, unfiltered metadata, and original bytes stay out of tool responses.
 

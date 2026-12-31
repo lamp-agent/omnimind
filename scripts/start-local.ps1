@@ -81,11 +81,16 @@ param(
     [string] $MaxInflight,
     [ValidatePattern('\A[0-9]+\z')]
     [string] $MaxUploadMB,
-    [switch] $Audit
+    [switch] $Audit,
+    [switch] $RequireExisting
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($RequireExisting -and (-not $PSBoundParameters.ContainsKey('DataDirectory') -or
+        [string]::IsNullOrWhiteSpace($DataDirectory))) {
+    throw '-RequireExisting requires an explicit -DataDirectory.'
+}
 $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $source = Join-Path $root 'src'
 if (-not $Environment) { $Environment = Join-Path $root '.venv' }
@@ -183,6 +188,7 @@ if ($PSBoundParameters.ContainsKey('RequestsPerMinute')) { $parameters += "--req
 if ($PSBoundParameters.ContainsKey('MaxInflight')) { $parameters += "--max-inflight=$MaxInflight" }
 if ($PSBoundParameters.ContainsKey('MaxUploadMB')) { $parameters += "--max-upload-mb=$MaxUploadMB" }
 if ($Audit) { $parameters += '--audit' }
+if ($RequireExisting) { $parameters += '--require-existing' }
 @'
 import os
 import re
@@ -234,7 +240,7 @@ for option in options:
         if not re.fullmatch(r"[0-9]+", value):
             sys.exit("-MaxUploadMB requires a positive integer.")
         parsed[name] = value
-    elif not separator and name in {"--fact-reader", "--e5-stream", "--audit"}:
+    elif not separator and name in {"--fact-reader", "--e5-stream", "--audit", "--require-existing"}:
         parsed[name] = True
     else:
         sys.exit("Unexpected launcher options.")
@@ -252,6 +258,7 @@ spill_mb = parsed.get("--vector-spill-mb", 0)
 rate = parsed.get("--requests-per-minute", 0)
 inflight = parsed.get("--max-inflight", 0)
 audit = "--audit" in parsed
+require_existing = "--require-existing" in parsed
 # Keep the existing upload setting when no explicit override was supplied.
 # Reject invalid values before opening the catalog, even during preflight.
 try:
@@ -323,6 +330,12 @@ if span != "-":
     os.environ.update(OMNIMIND_ANSWER_READER="span", OMNIMIND_SPAN_PATH=span)
 elif fact:
     os.environ["OMNIMIND_ANSWER_READER"] = "fact"
+
+
+def existing_catalog_identity(db):
+    if not db.is_file() or not (info := db.stat()).st_size:
+        sys.exit("-RequireExisting needs a non-empty catalog.sqlite3 in -DataDirectory.")
+    return info.st_dev, info.st_ino
 
 
 def require_packages(*names):
@@ -398,6 +411,9 @@ class IndexingCatalog:
 host = "127.0.0.1"
 url = f"http://{host}:{port}/"
 try:
+    db = Path(data, "catalog.sqlite3")
+    if require_existing:
+        original_catalog = existing_catalog_identity(db)
     import uvicorn
     from omnimind.config import Access
     from omnimind.core import KnowledgeBase
@@ -515,7 +531,6 @@ try:
         print(f"Chinese sound queries: OPUS-MT | {_verified_directory()}", flush=True)
 
     missing = False
-    db = Path(data, "catalog.sqlite3")
     if indexing and not db.is_file():
         sys.exit(f"{' '.join(flags)} requires an existing catalog. Check -DataDirectory.")
     if who is not None:
@@ -528,7 +543,7 @@ try:
                   f"write={who.write}", flush=True)
             if not db.is_file():
                 print("No catalog yet. Import PDFs before running -IndexPages.", flush=True)
-    if db.is_file():
+    if require_existing or db.is_file():
         uri = db.as_uri() + "?mode=ro"
         if action == "check":
             # mode=ro alone can create WAL sidecars. Immutable reads ignore pending changes.
@@ -539,6 +554,10 @@ try:
             uri += "&immutable=1"
         conn = sqlite3.connect(uri, uri=True)
         try:
+            if require_existing:
+                # Use the same read-only layout checks as a pre-upgrade backup.
+                from omnimind.recovery import _schema
+                _schema(conn)
             row = conn.execute("SELECT value FROM settings WHERE key='encoder'").fetchone()
             if row and row[0] != encoder_name:
                 sys.exit("Encoder mismatch. Choose a fresh -DataDirectory and re-ingest.")
@@ -566,6 +585,9 @@ try:
         probe.bind((host, int(port)))
     if indexing:
         check_scope()
+    # A directory may have been unmounted during model checks or the port probe.
+    if require_existing and existing_catalog_identity(db) != original_catalog:
+        sys.exit("The selected catalog changed during startup. Check -DataDirectory and retry.")
     kb = KnowledgeBase(Path(data), encoder=model, enricher=enrichment)
     if indexing:
         catalog = IndexingCatalog(kb)

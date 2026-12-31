@@ -127,6 +127,7 @@ def sync_folder(
     dry_run: bool = False,
     retire_missing: bool = False,
     allow_empty: bool = False,
+    resume: bool = False,
     authorize: Callable[[], Principal] | None = None,
 ) -> dict:
     """Sync once. A bare library path is only valid for a first preview without a catalog."""
@@ -146,7 +147,7 @@ def sync_folder(
         raise ValueError("Choose one collection")
     scope(who, collection)
     check_grant()
-    if not all(type(flag) is bool for flag in (dry_run, retire_missing, allow_empty)):
+    if not all(type(flag) is bool for flag in (dry_run, retire_missing, allow_empty, resume)):
         raise ValueError("Expected boolean sync options")
     if allow_empty and not retire_missing:
         raise ValueError("--allow-empty requires --retire-missing")
@@ -192,6 +193,10 @@ def sync_folder(
     try:
         tree = scan(root)
         heads = catalog.latest(tree.identity) if kb is not None else {}
+        # Retired revisions still establish sync ownership after a restore.
+        if resume and not any(row["folder"] == catalog.folder for row in heads.values()):
+            record(".", "errors", reason="sync_history_not_found")
+            return report
         if kb is not None and dry_run:
             other_sources = catalog.other_sources(
                 root.name, (path for path, _ in tree.files.values())
@@ -300,6 +305,7 @@ def watch_folder(
     tags: list[str] | None = None,
     retire_missing: bool = False,
     allow_empty: bool = False,
+    resume: bool = False,
     interval: float = 30,
 ) -> Iterator[dict]:
     """Run immediately, then wait between scans. Never switch grants during polling."""
@@ -315,6 +321,7 @@ def watch_folder(
             tags=tags,
             retire_missing=retire_missing,
             allow_empty=allow_empty,
+            resume=resume,
             authorize=authorize,
         )
         time.sleep(interval)

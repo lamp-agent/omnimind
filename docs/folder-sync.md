@@ -20,6 +20,8 @@ omnimind sync-folder ./manuals -c support --tag Model-X --tag v2
 omnimind sync-folder ./manuals -c support --tag Model-X --tag v2 --watch 30
 ~~~
 
+When continuing an existing sync, add `--resume` to any of these commands. This checks for a prior publication from the same source folder in the selected tenant and collection, including a retired revision. A missing library stops the command. A folder with no matching history reports `sync_history_not_found` without importing anything. In watch mode the check runs on every pass. An empty first scan or a one-off upload cannot establish this history. Check the source location, library and tenant before retrying.
+
 - A preview reads file contents to compare hashes. It skips parsing, encoding, publication and retirement. A format error may therefore surface on the first real import.
 - With no `catalog.sqlite3` in `OMNIMIND_HOME`, the first preview leaves the destination untouched. It checks the grant, source paths, tags and file contents without initializing an encoder. Choose your encoder before opening the library or importing files. An existing catalog uses the normal library startup and checks the encoder and extraction settings. If another process creates the catalog during the preview, repeat the preview.
 - The first two commands make one pass each. The third runs immediately and waits 30 seconds between passes until you press **Ctrl+C**. Use a polling interval of at least one second and run previews separately. Allow time for reading every file. Use one watcher per folder and collection. A separate neural watcher may load another copy of the model.
@@ -79,6 +81,8 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 4. 检查每轮的 `ok`、`counts` 和 `items`。报告只记录资料夹标识、相对路径、处理结果和版本等信息。若文件名敏感，请妥善保存。某一份文件失败时，其他已成功的文件保持可用。修正问题后重跑即可，轮询模式会自动重试。权限变更或撤销会停止轮询。
 
 单次运行输出一份 JSON 报告，有条目失败时退出码为 1。轮询模式每轮输出一行完整的 JSON，便于收集运行记录。[备份和恢复](recovery.md)可以同时保留历史版本与同步归属。
+
+**接续原有同步时可以加 `--resume`。** 预演、实际同步和每轮轮询都会检查这个目录在指定租户和集合下是否发布过文档，已撤下的版本也算。若库不存在，命令会停止。若目录没有对应的记录，本轮会报告 `sync_history_not_found`，不会把文件当成首次导入。空目录的首次扫描和一次性上传都不会建立这段历史。请先核对路径、租户和集合，再按[恢复步骤](recovery.md#源盘更换后如何恢复同步)处理。
 
 **默认保留缺失文件。** 删除本地文件后，报告会标记 `missing`，当前知识库仍能查到它。改名按新路径入库，旧路径沿用缺失处理规则。需要从当前检索结果撤下旧文件时，先用 `--retire-missing --dry-run` 查看待撤下的清单，再去掉 `--dry-run`。原件、历史版本和旧引用仍可回查。原路径重新出现时，以新版本继续发布。
 

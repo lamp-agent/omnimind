@@ -783,3 +783,23 @@ def test_reject_missing_writes_and_index_overlap(kb, folder):
     for bad in (kb.root, kb.root.parent, kb.objects):
         with pytest.raises(ValueError):
             run(kb, bad)
+
+
+def test_resume_watch_runs_only_for_a_known_source_even_if_all_files_are_retired(
+    kb, folder, monkeypatch
+):
+    monkeypatch.setattr(folder_sync.time, "sleep", lambda _: None)
+    path = put(folder)
+    before = epoch(kb)
+    watch = watch_folder(kb, lambda: OWNER, folder, "manuals", resume=True)
+    assert next(watch)["items"][0]["reason"] == "sync_history_not_found"
+    assert epoch(kb) == before
+    assert run(kb, folder)["counts"]["added"] == 1
+    assert next(watch)["counts"]["unchanged"] == 1
+    path.unlink()
+    assert (
+        run(kb, folder, resume=True, retire_missing=True, allow_empty=True)["counts"]["retired"]
+        == 1
+    )
+    put(folder, "another.txt")
+    assert next(watch)["counts"]["added"] == 1

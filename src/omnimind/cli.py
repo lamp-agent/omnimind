@@ -122,6 +122,10 @@ def sync_directory(
     allow_empty: Annotated[
         bool, typer.Option("--allow-empty", help="Allow withdrawal when the source is empty.")
     ] = False,
+    resume: Annotated[
+        bool,
+        typer.Option("--resume", help="Require prior sync of this folder, tenant and collection."),
+    ] = False,
 ):
     """Publish changed files in one folder. Missing files stay current by default."""
     from contextlib import closing, nullcontext
@@ -148,10 +152,10 @@ def sync_directory(
             raise PermissionError("Folder sync grant changed")
         return active
 
-    options = dict(tags=tag, retire_missing=retire_missing, allow_empty=allow_empty)
+    options = dict(tags=tag, retire_missing=retire_missing, allow_empty=allow_empty, resume=resume)
     # Opening a writable KnowledgeBase binds even an empty catalog to its encoder.
-    first_preview = dry_run and not catalog_exists(data)
-    with nullcontext(data) if first_preview else closing(_kb(create=True)) as kb:
+    first_preview = dry_run and not resume and not catalog_exists(data)
+    with nullcontext(data) if first_preview else closing(_kb(create=not resume)) as kb:
         if watch is None:
             report = sync_folder(
                 kb, who, folder, collection, dry_run=dry_run, authorize=reauthorize, **options
