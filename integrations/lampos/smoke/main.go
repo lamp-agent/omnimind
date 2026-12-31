@@ -22,6 +22,7 @@ import (
 
 	"github.com/lamp-agent/lampos/api"
 	"github.com/lamp-agent/lampos/harness/tools/remote"
+	"github.com/lamp-agent/lampos/pkg/fault"
 	"github.com/lamp-agent/lampos/pkg/identity"
 	"github.com/lamp-agent/lampos/pkg/plugin/extension"
 )
@@ -298,6 +299,102 @@ func checkHistory(call func(string, map[string]any) []byte, manual result) {
 	fmt.Println("PASS prior questions preserved both current leaders and added a ranked authorized manual")
 }
 
+type signedCall func(string, map[string]any) (json.RawMessage, error)
+
+func (send signedCall) call(name string, args map[string]any) []byte {
+	data, err := send(name, args)
+	check(err)
+	return data
+}
+
+func (send signedCall) denied(name string, args map[string]any) {
+	data, err := send(name, args)
+	if err == nil || fault.Classify(err).Category() != fault.PolicyViolation || len(data) != 0 {
+		panic("expected a policy denial without data for " + name)
+	}
+}
+
+type decisionCitation struct {
+	result
+	Code, Quote, Value string
+	Scope              map[string]struct{ Value string }
+}
+
+func (send signedCall) decide(name string, args map[string]any, reason, answer string) []decisionCitation {
+	var reply struct {
+		Status, Reason string
+		Answer         *string
+		Citations      []decisionCitation
+		Candidates     []result
+	}
+	check(json.Unmarshal(send.call(name, args), &reply))
+	status, count := "insufficient", 0
+	switch reason {
+	case "consistent":
+		status, count = reason, 1
+	case "conflict":
+		status, count = reason, 2
+	}
+	if reply.Status != status || reply.Reason != reason || reply.Answer == nil ||
+		*reply.Answer != answer || len(reply.Citations) != count {
+		panic("unexpected " + name + " result for " + reason)
+	}
+	for _, c := range reply.Citations {
+		if c.Collection != "published-decisions" || c.EvidenceID == "" || c.DocumentID == "" ||
+			c.Value == "" || !strings.Contains(c.Quote, c.Value) || (count == 1 && c.Value != answer) {
+			panic("invalid decision citation")
+		}
+	}
+	if count == 2 && reply.Citations[0].Value == reply.Citations[1].Value {
+		panic("expected two distinct conflicting values")
+	}
+	for _, candidate := range reply.Candidates {
+		if candidate.Collection != "published-decisions" || candidate.EvidenceID == "" {
+			panic("unexpected policy candidate")
+		}
+	}
+	return reply.Citations
+}
+
+func checkDecisions(legacy, explicit signedCall) {
+	ticket := func(version, code string) map[string]any {
+		return map[string]any{"question": "Finch " + version + " " + code + " 怎么处理？"}
+	}
+	policy := func(code, day string) map[string]any {
+		return map[string]any{"code": code, "department": "售后", "on": "2028-" + day, "field": "时限"}
+	}
+	for name, args := range map[string]map[string]any{"ticket": ticket("v4", "XR9"), "policy": policy("P-14", "02-29")} {
+		legacy.denied(name, args)
+		args["collection"] = "internal"
+		explicit.denied(name, args)
+	}
+	explicit.denied("search", map[string]any{"query": "XR9"})
+	fmt.Println("PASS the default grant denied both new tools and the explicit grant enforced its tools and collection")
+
+	for version, value := range map[string]string{"v3": "复位", "v4": "等待"} {
+		c := explicit.decide("ticket", ticket(version, "XR9"), "consistent", value)[0]
+		if c.Code != "XR9" || c.Scope["model"].Value != "Finch" || c.Scope["version"].Value != version {
+			panic("ticket lost its product or firmware citation")
+		}
+	}
+	fmt.Println("PASS the same ticket code returned distinct cited remedies for two firmware versions")
+	explicit.decide("ticket", ticket("v4", "XR8"), "conflict", "")
+	explicit.decide("ticket", ticket("v4", "XR7"), "truncated", "")
+	fmt.Println("PASS conflicting remedies and seven matching manuals produced no ticket answer")
+
+	before := explicit.decide("policy", policy("P-14", "02-28"), "consistent", "1 天")[0]
+	after := explicit.decide("policy", policy("P-14", "02-29"), "consistent", "2 天")[0]
+	if before.Scope["department"].Value != "售后" || after.Scope["department"].Value != "售后" ||
+		before.Scope["expires_on"].Value != "2028-02-29" || after.Scope["effective_from"].Value != "2028-02-29" {
+		panic("wrong policy department or date boundary")
+	}
+	fmt.Println("PASS the policy retained the department and switched on the cited leap-day boundary")
+	explicit.decide("policy", policy("P-14", "03-31"), "conflict", "")
+	explicit.decide("policy", policy("P-14", "04-01"), "not_applicable", "")
+	explicit.decide("policy", policy("P-15", "02-29"), "truncated", "")
+	fmt.Println("PASS conflicting, expired and excessive policy records produced no answer")
+}
+
 // Start the fixture with test-only material sent over an anonymous pipe.
 // The only stdout reply is the ephemeral TCP port. EOF requests shutdown.
 func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac string) (string, func()) {
@@ -371,8 +468,8 @@ func main() {
 		scopes = append(scopes, "tool:"+tool.Name)
 		specs[tool.Name] = tool.RemoteToolSpec
 	}
-	if len(specs) != 6 {
-		panic("expected the six example tools")
+	if manifest.Version != "1.12.0" || len(specs) != 8 {
+		panic("expected the eight tools in version 1.12.0")
 	}
 	bridge, err := remote.New(remote.Config{AllowedEndpoints: endpoints, ResolveSecret: func(dest, ref string) (string, bool) {
 		return mac, ref == "OMNIMIND"
@@ -380,42 +477,43 @@ func main() {
 	check(err)
 	defer bridge.Close()
 
-	// Simulate one active business turn. LampOS creates the run credential
-	// and delegates each individual tool call to its own endpoint.
+	// Give both runtimes the full manifest. The Python bridge must still
+	// enforce each Agent's own tool and collection grant.
 	owner := api.Scope{TenantID: "app.support", UserID: "customer-42"}
 	speaker := api.Participant{ActorID: owner.UserID, ActorType: "HUMAN", DisplayName: "Synthetic"}
 	ctx = api.WithInitiatingParticipant(ctx, speaker)
-	spec := identity.DelegationSpec{
-		AgentID: "manual-expert", AgentVersion: 1, SessionID: "session-fixture",
-		RunID: "run-fixture", DotID: "test-dot", Scopes: scopes, LeaseEpoch: 1,
-	}
-	parent, err := identity.AgentRootGrant(owner, spec.DotID, spec.SessionID, spec.AgentID, spec.AgentVersion, scopes, 0)
-	check(err)
-	active, done, err := runtime.BindAgentPassport(ctx, parent, spec, func(c context.Context, target api.Scope, act identity.Actor) error {
-		if target != owner || act.SessionID != spec.SessionID || act.RunID != spec.RunID ||
-			act.DotID != spec.DotID || act.LeaseEpoch != spec.LeaseEpoch || act.AgentID != spec.AgentID || act.AgentVersion != spec.AgentVersion {
-			return api.ErrForbidden
+	bind := func(agent string) (signedCall, context.CancelFunc) {
+		spec := identity.DelegationSpec{
+			AgentID: agent, AgentVersion: 1, SessionID: "session-" + agent,
+			RunID: "run-" + agent, DotID: "test-dot", Scopes: scopes, LeaseEpoch: 1,
 		}
-		return c.Err()
-	})
-	check(err)
-	defer done()
-
-	sequence := 0
-	call := func(name string, body map[string]any) []byte {
-		sequence++
-		tool := specs["omnimind_"+name]
-		audience, err := remote.Endpoint(tool)
+		parent, err := identity.AgentRootGrant(owner, spec.DotID, spec.SessionID, spec.AgentID, spec.AgentVersion, scopes, 0)
 		check(err)
-		token, err := runtime.MintRemotePassport(active, owner, spec.SessionID, "support", spec.AgentID, spec.AgentVersion, tool.Name, audience)
+		active, done, err := runtime.BindAgentPassport(ctx, parent, spec, func(c context.Context, target api.Scope, act identity.Actor) error {
+			if target != owner || act.SessionID != spec.SessionID || act.RunID != spec.RunID ||
+				act.DotID != spec.DotID || act.LeaseEpoch != spec.LeaseEpoch || act.AgentID != spec.AgentID || act.AgentVersion != spec.AgentVersion {
+				return api.ErrForbidden
+			}
+			return c.Err()
+		})
 		check(err)
-		raw, err := json.Marshal(body)
-		check(err)
-		key := api.ToolIdempotencyKey(spec.RunID, sequence, "reading")
-		data, err := bridge.Invoke(active, tool, raw, token, key)
-		check(err)
-		return data
+		sequence := 0
+		return func(name string, body map[string]any) (json.RawMessage, error) {
+			sequence++
+			tool := specs["omnimind_"+name]
+			audience, err := remote.Endpoint(tool)
+			check(err)
+			token, err := runtime.MintRemotePassport(active, owner, spec.SessionID, "support", spec.AgentID, spec.AgentVersion, tool.Name, audience)
+			check(err)
+			raw, err := json.Marshal(body)
+			check(err)
+			key := api.ToolIdempotencyKey(spec.RunID, sequence, "reading")
+			return bridge.Invoke(active, tool, raw, token, key)
+		}, done
 	}
+	legacy, done := bind("manual-expert")
+	defer done()
+	call := legacy.call
 	search := func(body map[string]any) result {
 		var response struct{ Hits []result }
 		check(json.Unmarshal(call("search", body), &response))
@@ -522,4 +620,8 @@ func main() {
 		panic("moment lost its original time span or supporting evidence")
 	}
 	fmt.Println("PASS moment candidate retained the original span and both evidence IDs")
+
+	explicit, release := bind("decision-expert")
+	defer release()
+	checkDecisions(legacy, explicit)
 }

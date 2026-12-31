@@ -1,0 +1,63 @@
+{
+  "protocol": "omnimind-lampos-support-v1",
+  "synthetic": true,
+  "protocol_sha256": "e5078106fab8e9d50fbdf6ba31f922090cea94911b49e4c5dc9122d57bab47f7",
+  "omnimind": "0.21.0",
+  "gateway_binary_sha256": "81b453af6d203ec5e9dfcd14e6ae9e9834da677cfa0ddff566c9ee007dd67509",
+  "model_alias_sha256": "d902e1f729155c94c66110549f1ba61428ebef297879f84206d1ace84df0cc77",
+  "planned_tickets": 5,
+  "scored_tickets": 3,
+  "unscored_tickets": 2,
+  "results": [
+    {
+      "calls": 2,
+      "citations": false,
+      "decision": false,
+      "elapsed_us": 75102452,
+      "generated_tokens": 173,
+      "name": "current",
+      "passed": false,
+      "prompt_tokens": 4993,
+      "steps": 3,
+      "valid_lookups": 0,
+      "valid_reviews": 0,
+      "workflow": false
+    },
+    {
+      "calls": 1,
+      "citations": true,
+      "decision": false,
+      "elapsed_us": 10361041,
+      "generated_tokens": 78,
+      "name": "missing",
+      "passed": false,
+      "prompt_tokens": 3081,
+      "steps": 2,
+      "valid_lookups": 0,
+      "valid_reviews": 0,
+      "workflow": false
+    },
+    {
+      "calls": 2,
+      "citations": false,
+      "decision": false,
+      "elapsed_us": 54178356,
+      "generated_tokens": 171,
+      "name": "conflict",
+      "passed": false,
+      "prompt_tokens": 5034,
+      "steps": 3,
+      "valid_lookups": 0,
+      "valid_reviews": 0,
+      "workflow": false
+    }
+  ],
+  "status": "incomplete",
+  "failure": "model_timeout",
+  "pending": {
+    "name": "absent",
+    "phase": "model_timeout",
+    "step": 2,
+    "elapsed_us": 78446099
+  }
+}

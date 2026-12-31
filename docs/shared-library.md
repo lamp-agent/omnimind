@@ -27,7 +27,7 @@ Keep the stable evidence ID in the answer along with the visible title, version,
 2. **Codex, Claude or OpenClaw.** Register [`omnimind-mcp` over stdio](mcp.md) with `OMNIMIND_MCP_URL` set to the service origin, `OMNIMIND_MCP_TENANT=helpdesk` and `OMNIMIND_MCP_COLLECTIONS=published-manuals`. Supply the matching read token as `OMNIMIND_MCP_TOKEN`.
 3. **LampOS.** Follow the [bridge setup](../integrations/lampos/README.md) to configure signed calls and register the extension. Map the business tenant, app, Agent, account and actual participant to the same knowledge scope. Grant `omnimind_search` and `omnimind_evidence` to `manual-expert`. The business backend keeps calling `/v1/agent-api/agents/manual-expert/messages`.
 
-For fault codes, grant the LampOS Agent `omnimind_lookup` and `omnimind_review`. MCP has `kb_lookup` and `kb_review`. Send the same model and firmware tags in both calls. [Check the exact lines](evidence-review.md) and surface conflicts to the caller. A desk user or MCP client can also [resolve one ticket](tickets.md) directly. Assign a separate subject to each service to track [calls, latency and citations](usage.md). Keep the [query cache](query-cache.md) scoped to the service. Each client still needs a grant.
+For fault codes, grant the LampOS Agent `omnimind_lookup` and `omnimind_review`. MCP has `kb_lookup` and `kb_review`. Send the same model and firmware tags in both calls. [Check the exact lines](evidence-review.md) and surface conflicts to the caller. A desk user or MCP client can [resolve one ticket](tickets.md) directly. For the same workflow on LampOS, explicitly grant `omnimind_ticket` and pass the original question. The optional `omnimind_policy` tool checks [policies](policies.md) by department and business date. Both require explicit grants in the caller's `tools` list. Assign a separate subject to each service to track [calls, latency and citations](usage.md). Keep the [query cache](query-cache.md) scoped to the service. Each client still needs a grant.
 
 ## Check a revision and revoke access
 
@@ -56,7 +56,7 @@ Atomically remove the MCP token record, then the LampOS grant, from their respec
 2. **Codex、Claude 或 OpenClaw。** 按 [MCP 指南](mcp.md) 将 `omnimind-mcp` 注册为 stdio 命令。`OMNIMIND_MCP_URL` 填服务地址，只含协议、主机和可选端口。设置 `OMNIMIND_MCP_TENANT=helpdesk` 和 `OMNIMIND_MCP_COLLECTIONS=published-manuals`，通过 `OMNIMIND_MCP_TOKEN` 注入对应的只读令牌。
 3. **LampOS。** 按[接入指南](../integrations/lampos/README.zh-CN.md)配置签名调用并安装扩展，将业务租户、应用、Agent、账户和实际参与者映射到同一知识范围。给 `manual-expert` 授予 `omnimind_search` 和 `omnimind_evidence`，业务后端继续调用 `/v1/agent-api/agents/manual-expert/messages`。
 
-处理故障码时，LampOS 可授权 `omnimind_lookup` 和 `omnimind_review`。MCP 对应 `kb_lookup` 和 `kb_review`。两次请求都传入相同的型号和固件标签，遇到冲突就把不同原文交给业务方核对。[查看示例](evidence-review.md)。工作台和 MCP 还可以[直接核对一张工单](tickets.md)。为不同客户端分配独立身份后，可按授权范围查看[调用量、延迟和引用记录](usage.md)。
+处理故障码时，LampOS 可授权 `omnimind_lookup` 和 `omnimind_review`。MCP 对应 `kb_lookup` 和 `kb_review`。两次请求都传入相同的型号和固件标签，遇到冲突就把不同原文交给业务方核对。[查看示例](evidence-review.md)。工作台和 MCP 还可以[直接核对一张工单](tickets.md)。在 LampOS 调用人的 `tools` 名单中明确加入 `omnimind_ticket` 后，传入原始问题即可使用同样的核对流程。按部门和业务日期查[制度](policies.md)需明确加入 `omnimind_policy`。为不同客户端分配独立身份后，可按授权范围查看[调用量、延迟和引用记录](usage.md)。
 
 ### 验收修订和撤权
 

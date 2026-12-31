@@ -24,6 +24,16 @@ def configure(home: Path, port: int) -> None:
     cfg = json.loads((BRIDGE / "bridge.example.json").read_bytes())
     cfg["origin"] = f"http://127.0.0.1:{port}"
     cfg["jwks_file"] = "smoke.jwks.json"
+    # Keep the example's original, implicit tool grant for the first Agent.
+    (legacy,) = cfg["grants"]
+    cfg["grants"].append(
+        {
+            **legacy,
+            "agent_id": "decision-expert",
+            "collections": ["published-decisions"],
+            "tools": ["omnimind_ticket", "omnimind_policy"],
+        }
+    )
     (home / cfg["jwks_file"]).write_text(json.dumps(fixture["jwks"]), encoding="utf8")
     (home / "bridge.json").write_text(json.dumps(cfg), encoding="utf8")
     (home / "access.json").write_text('{"tokens":[]}', encoding="utf8")
@@ -96,6 +106,43 @@ def add_floor_plan(kb, who, home: Path) -> None:
     build_page_index(kb, who, collection="published-manuals")
 
 
+def add_decisions(kb, who, home: Path) -> None:
+    """Test scoped support answers on synthetic manuals and dated policies."""
+
+    def publish(name, text, tags=None, collection="published-decisions"):
+        path = home / f"{name}.txt"
+        path.write_text(text, encoding="utf8")
+        kb.ingest(who, path, collection, tags=tags)
+
+    tags = ["model:Finch", "v3", "v4"]
+    publish(
+        "releases",
+        "型号: Finch\n固件版本: v3\n故障码: XR9\n处理办法: 复位\n\n"
+        "型号: Finch\n固件版本: v4\n故障码: XR9\n处理办法: 等待",
+        tags,
+    )
+    single = ["model:Finch", "v4"]
+    publish("conflict", "故障码: XR8\n处理办法: 复位\n处理办法: 等待", single)
+    for i in range(7):
+        publish(f"bulletin-{i}", f"故障码: XR7\n处理办法: 等待\n公告: {i}", single)
+
+    def policy(start, end, value, dept="售后", code="P-14"):
+        return f"制度编号: {code}\n适用部门: {dept}\n生效日期: {start}\n{end}\n时限: {value}"
+
+    end = "有效期至: 2028-03-31"
+    records = [
+        policy("2028-01-01", "失效日期: 2028-02-29", "1 天"),
+        policy("2028-02-29", end, "2 天"),
+        policy("2028-03-31", end, "3 天"),
+        policy("2028-01-01", end, "4 天", dept="销售"),
+    ]
+    publish("deadlines", "\n\n".join(records))
+    publish("overlap", "\n\n".join([policy("2028-01-01", end, "7 天", code="P-15")] * 7))
+    # A missing collection filter would turn both accepted answers into conflicts.
+    publish("private-manual", "故障码: XR9\n处理办法: 内部", single, "internal")
+    publish("private-deadline", policy("2028-01-01", end, "内部"), collection="internal")
+
+
 def fixture_app(home: Path):
     from omnimind.core import KnowledgeBase
     from omnimind.server import create_app
@@ -124,6 +171,7 @@ def fixture_app(home: Path):
             kb.bind_media(who, manual["id"], image["id"], start=start, end=start + len("SKU-209"))
         if name == "Marine":
             add_guide(kb, who, home, kb.segments(who, doc["id"])[0]["id"])
+    add_decisions(kb, who, home)
     add_movie(kb, who, home)
     add_floor_plan(kb, who, home)
     return create_app(kb)

@@ -79,7 +79,7 @@ python -m venv .venv
 
 ## 让多个 Agent 共用一份资料
 
-独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供六个只读工具，支持检索、展开证据、查事件顺序、定位音视频时段、查编号和核对证据。搜索时加上 `attachment_limit` 可以同时返回多份文档关联的原件。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
+独立工作台和 LampOS 都可以使用同一套服务。运营方给不同业务 Agent 分配集合权限，业务系统通过 LampOS Agent API 调用。Codex、Claude、OpenClaw 可用 [MCP 桥接](docs/mcp.md)访问同一服务。跨机器使用时，模型只需在服务端加载一次。MCP 客户端分别配置只读令牌。LampOS 由运行时传递调用身份，知识库按应用、Agent、用户和实际调用者校验权限。[LampOS 扩展](integrations/lampos/README.zh-CN.md)提供八个只读工具。原有授权继续支持检索、展开证据、查事件顺序、定位音视频时段、查编号和核对证据。工单和制度核对需要在工具名单中单独授权。搜索时加上 `attachment_limit` 可以同时返回多份文档关联的原件。展开证据时可传 `related_limit`，让业务 Agent 从原文追到关联附件，也可反向回查。
 
 [业务 Agent 验收](integrations/lampos/acceptance/README.zh-CN.md)提供可复跑的中文查证示例。它让本地模型通过 LampOS Agent API 查阅授权手册，再打开原文，核对答案和证据编号。
 

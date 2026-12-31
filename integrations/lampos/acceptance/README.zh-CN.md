@@ -28,10 +28,27 @@ Agent 提示词要求按产品名检索、打开原文核实，再简短回答�
 
 ## 构建和运行
 
-以下命令都从 OmniMind 仓库根目录执行。LampOS 版本或 Go 用例变化后需要重新构建。
+以下命令都从 OmniMind 仓库根目录执行。LampOS 版本、验收代码或扩展清单变化后，请重新构建。
 构建器通过临时 Go overlay 加载用例，保留 LampOS 源码原样。它使用 `go test -c`、
 单个编译任务、200 MiB 的 Go 内存软限制、禁用 CGO、只读模块文件和离线依赖解析。
 链接网关时可能占用更多内存。若工具链或依赖缺失，请先在构建环境中准备好。
+
+构建时，启动器会把验收代码和扩展清单的联合摘要写入临时 Go 源码。摘要忽略不同系统的换行符。
+运行时，启动器先离线执行 `TestOmniMindAcceptanceContract`，核对 SKU、证据编号规则和程序摘要。
+只有通过后才把本地模型地址、别名和可选令牌传给正式用例。
+使用旧程序、无法确认版本或运行期间修改了验收代码时，请重新构建后再运行。
+该摘要不包含外部 LampOS 源码，请另行记录 LampOS 版本。
+
+只想检查程序内置的判定用例，可以从下列命令中任选适合当前系统的一条。输出中包含构建时的协议摘要。
+需要让启动器将摘要与当前源码比对时，请使用 `accept.py run`。
+
+```sh
+./work/agent.test -test.run='^TestOmniMindAcceptanceContract$' -test.v -test.count=1
+```
+
+```powershell
+.\work\agent.test.exe '-test.run=^TestOmniMindAcceptanceContract$' -test.v -test.count=1
+```
 
 ### Linux
 
@@ -61,7 +78,7 @@ python3 integrations/lampos/acceptance/accept.py build --lamp ../lamp --output w
 
 ## 五个售后案例
 
-请使用当前的[六工具清单](../lamp-extension.yaml)和对应的 OmniMind 版本。更新代码后重新构建验收程序。
+请使用当前的[扩展清单](../lamp-extension.yaml)和对应的 OmniMind 版本。更新代码后重新构建验收程序。
 这组案例只向 Agent 授予 `omnimind_lookup` 和 `omnimind_review`。同一个应用和账号通过五个独立会话提交中文问题，两名实际参与者分别获准读取不同知识租户的手册。
 
 ~~~sh
@@ -103,6 +120,7 @@ Agent 根据中文提示按指定格式作答。先查准确编号和两个标�
 `pending` 记录正在处理的题名、阶段、题内步数和最后一次记录时的累计微秒数。
 没有可靠记录时该字段为 `null`。如果记录顺序或格式不可信，启动器会弃用这些判定。
 
+- `protocol_mismatch` 表示验收程序与当前源码不匹配或内置检查失败。`protocol_changed` 表示运行期间源文件发生变化，`protocol_timeout` 表示离线检查超时。三种情况都不会计分。
 - `model_http_error` 和 `model_error` 分别表示模型接口返回 HTTP 错误和其他请求错误。可先检查模型服务是否就绪、调用协议及本地资源。
 - `unavailable_tool` 表示模型选了未提供的工具。模型给出错误结论但会话完整时，按正常题目评分。
 - `scope_marker` 表示发现受保护的字符串，需排查模型输入和会话隔离。仅凭字符串命中无法确定它来自资料还是模型生成。`invalid_transcript` 表示无法核对会话事件。
@@ -113,11 +131,13 @@ Agent 根据中文提示按指定格式作答。先查准确编号和两个标�
 ## 看懂默认用例的结果
 
 请通过 `accept.py run` 运行刚构建的程序。直接运行未指定过滤条件的网关测试程序会选中其他用例。
-启动器只运行一次 `^TestOmniMindLiveAgent$`。输出包含所选工具、服务提供的词元用量和核对统计，
+离线检查通过后，启动器运行一次 `^TestOmniMindLiveAgent$`。输出包含所选工具、服务提供的词元用量和核对统计，
 省略原始模型输出与网关日志。成功时最后一行为 `PASS TestOmniMindLiveAgent`。
 
 通过验收需要在 `published-manuals` 中命中手册，再读取同一当前版本的原始片段，
-最终回答同时包含正确的 SKU 和所读证据的完整编号。用例从 Agent API 会话事件中按调用编号
+最终回答必须写出完整的 `SKU-209` 和唯一一个已读取的完整证据编号。编号两边可以直接接中文。
+`SKU-209/2`、同时列出 `SKU-210`、给证据编号追加字符或附带另一个编号，都会导致验收失败。
+用例从 Agent API 会话事件中按调用编号
 配对已记录的工具请求与结果。另一份无权读取的手册含有不同 SKU，若该值出现在模型输入
 或公开事件中，验收失败。首轮提示中不含这两个 SKU。
 
@@ -147,3 +167,24 @@ Agent 根据中文提示按指定格式作答。先查准确编号和两个标�
 [预设工具调用的联调](../../../benchmarks/results/agents/scripted-0.19.json)在 Windows 上运行 LampOS 网关、两个调用身份及临时 OmniMind 服务，14 个模型步骤完成五个场景。回复内容由本地程序预设，只用于核对工具、授权、证据和评分流程。
 
 [另一次 CPU 推理](../../../benchmarks/results/agents/cpu-timeout-0.19.json)在有其他任务的机器上运行 Qwen3.5-2B-Q4_K_M，第一题的首次模型调用触及 45 秒上限，五道题均未评分。读取整组指标前，先看 `status` 和 `scored_tickets`。
+
+Windows 上[改用 8 个解码线程和 12 个提示处理线程的 CPU 记录](../../../benchmarks/results/agents/cpu-partial-0.19.json)保留了前四题的评分。四题都没有完成符合要求的查找和复核，第五题在第二次模型请求时超时。这次没有整组成绩。
+
+## 一次核对工单
+
+使用同一批五道题，改为给这个 Agent 授予 `omnimind_ticket` 和 `omnimind_policy`。后者用于检验工具选择。将上文的 `--suite support --report work/support-agent.json` 换成 `--suite ticket --report work/ticket-agent.json`，其余参数不变。
+
+模型要选中一次 `omnimind_ticket`。只传 `question`，完整保留用户给出的型号、固件、故障码和标点。知识库在同一快照中完成查找和字段核对。程序核验真实回执中的编号、适用标签、字段、状态、原文位置、新旧版本和证据 ID，同时核对最终回答。找不到编号时必须是 `reason=no_match`，查到编号但缺少字段时必须是 `reason=missing_field`。擅自加上过滤条件、重复调用或只猜对了结论均无法通过。
+
+报告的 `protocol` 为 `omnimind-lampos-ticket-v1`，逐题列出 `valid_tickets`。题面、资料和答案判定与两阶段方案相同。工具集、提示词和调用要求不同，两份报告请分开阅读。
+
+### 0.21.0 的结果
+
+在同一份工具清单和验收协议下，分别使用固定回复和本地推理。五道合成题中，每道题都需要同时通过工具流程、结论和完整引用三项检查。
+
+| 运行条件 | 两阶段查找与复核 | 一次核对 |
+| --- | --- | --- |
+| Windows，本地预设工具调用 | [5/5](../../../benchmarks/results/agents/scripted-support-0.21.json)，14 步 | [5/5](../../../benchmarks/results/agents/scripted-ticket-0.21.json)，10 步 |
+| Ubuntu 24.04（WSL），Qwen3.5-2B-Q4_K_M | [中断](../../../benchmarks/results/agents/cpu-support-0.21.json)，前三题流程均失败，第四题第二步超时 | [0/5](../../../benchmarks/results/agents/cpu-ticket-0.21.json)，五题都没有工具回执 |
+
+真实推理使用本地 llama.cpp b13171，解码 8 线程，处理提示 12 线程，单槽位，开启提示缓存。共享的 i9-13900KF 同时有其他任务。单次核对中，模型只答对了“没有这个编号”的结论。业务方应在会话事件中核实调用参数、工具回执和引用。没有成功回执时，保留工单交给人工处理。

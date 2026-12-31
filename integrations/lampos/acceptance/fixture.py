@@ -41,6 +41,10 @@ def application(home: Path, port: int):
             if actor == "customer-42" or material.get("support")
         ],
     }
+    direct = material.get("direct", False)
+    if direct:
+        for grant in config["grants"]:
+            grant["tools"] = [support.TICKET, support.POLICY]
     (home / "test.jwks.json").write_text(json.dumps(material["jwks"]), encoding="utf8")
     (home / "bridge.json").write_text(json.dumps(config), encoding="utf8")
     (home / "access.json").write_text('{"tokens":[]}', encoding="utf8")
@@ -61,20 +65,21 @@ def application(home: Path, port: int):
 
     library = KnowledgeBase(home / "library")
     if material.get("support"):
-        return create_app(library), support.seed(library, home)
+        return create_app(library), support.seed(library, home), direct
     owner = Principal("helpdesk", frozenset({"*"}), True)
     for group, sku in (("internal", "SKU-990"), ("published-manuals", "SKU-209")):
         path = home / (group + ".txt")
         path.write_text("Maple product version " + sku, encoding="utf8")
         library.ingest(owner, path, group, title=path.name)
-    return create_app(library), []
+    return create_app(library), [], False
 
 
-async def verify(tickets):
+async def verify(tickets, direct):
     """Keep the complete test transcripts and synthetic IDs inside the fixture."""
     if tickets:
+        prompt = support.TICKET_PROMPT if direct else support.PROMPT
         print(
-            json.dumps({"prompt": support.PROMPT, "tickets": [t.inputs() for t in tickets]}),
+            json.dumps({"prompt": prompt, "tickets": [t.inputs() for t in tickets]}),
             flush=True,
         )
         for ticket in tickets:
@@ -84,7 +89,7 @@ async def verify(tickets):
             if not line.endswith(b"\n"):
                 raise ValueError("Oversized transcript")
             try:
-                result = ticket.score(json.loads(line))
+                result = ticket.score(json.loads(line), direct=direct)
             except support.ScopeMarker:
                 result = {"error": "scope_marker"}
             except (AttributeError, KeyError, TypeError, ValueError):
@@ -99,7 +104,7 @@ async def main() -> None:
     with tempfile.TemporaryDirectory(prefix="omnimind-agent-") as folder, socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        app, tickets = application(Path(folder), port)
+        app, tickets, direct = application(Path(folder), port)
         config = uvicorn.Config(
             app,
             host="127.0.0.1",
@@ -118,7 +123,7 @@ async def main() -> None:
         print(port, flush=True)
         # Closing the pipe stops the fixture even if the test process exits unexpectedly.
         try:
-            await verify(tickets)
+            await verify(tickets, direct)
         finally:
             server.should_exit = True
             await task

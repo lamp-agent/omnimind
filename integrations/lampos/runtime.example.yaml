@@ -37,3 +37,16 @@ remote_tools:
       side_effect_class: READ_ONLY
       untrusted_output: true
       secrets: {OMNIMIND: OMNIMIND_LAMP_HMAC}
+    # Each of these tools also needs an explicit entry in the matching knowledge grant.
+    - url: https://knowledge.example.com/integrations/lampos/ticket
+      allowed_agent_ids: [manual-expert]
+      allowed_app_ids: [support]
+      side_effect_class: READ_ONLY
+      untrusted_output: true
+      secrets: {OMNIMIND: OMNIMIND_LAMP_HMAC}
+    - url: https://knowledge.example.com/integrations/lampos/policy
+      allowed_agent_ids: [manual-expert]
+      allowed_app_ids: [support]
+      side_effect_class: READ_ONLY
+      untrusted_output: true
+      secrets: {OMNIMIND: OMNIMIND_LAMP_HMAC}

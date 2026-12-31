@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,8 +14,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+CONTRACT = "TestOmniMindAcceptanceContract"
+STAMP = "__OMNIMIND_PROTOCOL_SHA256__"
 TEST = "TestOmniMindLiveAgent"
 SUPPORT = "TestOmniMindSupportAgent"
+TICKET = "TestOmniMindTicketAgent"
 KEY = "OMNIMIND_ACCEPTANCE_API_KEY"
 OVERLAY = "omnimind_live_agent_test.go"
 
@@ -54,7 +56,12 @@ def build(args: argparse.Namespace) -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="omni-build-") as folder:
         source = Path(folder).resolve() / OVERLAY
-        shutil.copyfile(HERE / "agent_test.go.in", source)
+        template = (HERE / "agent_test.go.in").read_text(encoding="utf8")
+        if template.count(STAMP) != 1:
+            raise SystemExit("Expected one protocol stamp in the Go test template.")
+        source.write_text(
+            template.replace(STAMP, _protocol_id(template)), encoding="utf8", newline="\n"
+        )
         overlay = source.with_name("overlay.json")
         overlay.write_text(json.dumps({"Replace": {str(target): str(source)}}), encoding="utf8")
         result = subprocess.run(
@@ -78,17 +85,29 @@ def build(args: argparse.Namespace) -> int:
         return result.returncode
 
 
-def _protocol_id() -> str:
+def _protocol_id(template: str | None = None) -> str:
     """Fingerprint the inputs before contacting the local model, ignoring checkout line endings."""
     normalized = hashlib.sha256()
-    for value in ("support.py", "fixture.py", "agent_test.go.in", "../lamp-extension.yaml"):
-        data = (HERE / value).read_text(encoding="utf8").encode("utf8")
+    for value in (
+        "accept.py",
+        "support.py",
+        "fixture.py",
+        "agent_test.go.in",
+        "../lamp-extension.yaml",
+    ):
+        text = (
+            template
+            if value == "agent_test.go.in" and template is not None
+            else (HERE / value).read_text(encoding="utf8")
+        )
+        data = text.encode("utf8")
         normalized.update(value.encode("ascii") + b"\0" + data + b"\0")
     return normalized.hexdigest()
 
 
 # Do not relay general Go test output, even lines carrying a diagnostic prefix.
 _SOURCE = rf"\s*{re.escape(OVERLAY)}:\d+: "
+_STAMP = re.compile(_SOURCE + r"OMNI_PROTOCOL (.+)")
 _CHECK = re.compile(_SOURCE + r"OMNI_CHECK (.+)")
 _ROW = re.compile(_SOURCE + r"OMNI_REPORT (.+)")
 _STAGE = re.compile(_SOURCE + r"OMNI_STAGE ([1-5]) ([a-z_]+) ([0-5]) ([0-9]{1,9})")
@@ -102,7 +121,7 @@ _FAILURES = {
     "input_rejected",
     "invalid_transcript",
 }
-_TOOL = r"omnimind_(?:lookup|review|search|evidence)"
+_TOOL = r"omnimind_(?:lookup|review|search|evidence|ticket|policy)"
 _COUNTERS = re.compile(
     r"model step=(?:[1-9]|1[0-9]|2[0-5]) prompt_tokens=[0-9]{1,19} generated_tokens=[0-9]{1,19} "
     rf"selected=\[(?:{_TOOL}(?: {_TOOL}){{0,3}})?\]"
@@ -131,6 +150,8 @@ def _read_run(data: bytes, test: str, code: int | None, token: str) -> _Run:
                 print(message.replace(token, "[redacted]") if token else message)
             elif message == "support decision, citation, or workflow differed":
                 wrong = True
+            elif message == "protocol mismatch":
+                run.failure = "protocol_mismatch"
             elif message == "suite timeout":
                 run.failure = "suite_timeout"
             elif message == "the temporary knowledge service exited unsuccessfully":
@@ -155,20 +176,33 @@ def _read_run(data: bytes, test: str, code: int | None, token: str) -> _Run:
     return run
 
 
-def _validated_rows(records, cases):
+def _workflow(row, needs_review, direct):
+    calls = row["calls"]
+    if calls > 4:
+        return False
+    if direct:
+        return row["valid_tickets"] <= calls and row["workflow"] == (
+            row["valid_tickets"] == calls == 1
+        )
+    lookups, reviews = row["valid_lookups"], row["valid_reviews"]
+    return lookups + reviews <= calls and row["workflow"] == bool(
+        lookups and (reviews if needs_review else calls == lookups)
+    )
+
+
+def _validated_rows(records, cases, direct=False):
     """Accept only a contiguous prefix of the fixed suite, with no extra fields."""
     rows = [json.loads(raw) for raw in records]
     if len(rows) > len(cases):
         raise ValueError("Too many support results")
     count = {
         "calls",
-        "valid_lookups",
-        "valid_reviews",
         "steps",
         "elapsed_us",
         "prompt_tokens",
         "generated_tokens",
     }
+    count.update({"valid_tickets"} if direct else {"valid_lookups", "valid_reviews"})
     flags = {"decision", "citations", "workflow", "passed"}
     for name, row in zip(list(cases)[: len(rows)], rows, strict=True):
         if (
@@ -178,21 +212,14 @@ def _validated_rows(records, cases):
             or not all(type(row[k]) is bool for k in flags)
             or not all(type(row[k]) is int and 0 <= row[k] < 2**63 for k in count)
             or not 1 <= row["steps"] <= 5
-            or not row["valid_lookups"] + row["valid_reviews"] <= row["calls"] <= 4
-            or row["workflow"]
-            != bool(
-                row["valid_lookups"]
-                and (
-                    row["valid_reviews"] if cases[name][3] else row["calls"] == row["valid_lookups"]
-                )
-            )
+            or not _workflow(row, cases[name][3], direct)
             or row["passed"] != (row["decision"] and row["citations"] and row["workflow"])
         ):
             raise ValueError("Invalid support measurements")
     return rows
 
 
-def _report(run: _Run, protocol: str, model: str, binary: Path):
+def _report(run: _Run, protocol: str, model: str, binary: Path, *, direct=False):
     """Never issue suite metrics for an interrupted or unverified run."""
     if __name__ == "__main__":
         sys.path.insert(0, str(HERE))
@@ -207,7 +234,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path):
     names = list(support.CASES)
     failure = run.failure
     try:
-        rows = _validated_rows(run.records, support.CASES)
+        rows = _validated_rows(run.records, support.CASES, direct)
     except (ValueError, RecursionError):
         rows, failure = [], "invalid_results"
     if protocol != _protocol_id():
@@ -218,7 +245,7 @@ def _report(run: _Run, protocol: str, model: str, binary: Path):
     elif not run.passed and not (run.scoring_failure and correct < len(names)):
         failure = failure or "gateway_failed"
     metadata = {
-        "protocol": "omnimind-lampos-support-v1",
+        "protocol": "omnimind-lampos-ticket-v1" if direct else "omnimind-lampos-support-v1",
         "synthetic": True,
         "protocol_sha256": protocol,
         "omnimind": __version__,
@@ -263,14 +290,54 @@ def _report(run: _Run, protocol: str, model: str, binary: Path):
     }
 
 
+def _invoke(binary: Path, test: str, seconds: int, folder: str, env: dict[str, str]):
+    return subprocess.run(
+        [
+            str(binary),
+            f"-test.run=^{test}$",
+            "-test.v",
+            "-test.count=1",
+            f"-test.timeout={seconds}s",
+        ],
+        cwd=folder,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=seconds + 15,
+        check=False,
+    )
+
+
+def _preflight(binary: Path, folder: str, env: dict[str, str], protocol: str) -> str | None:
+    """Run the offline contract before passing any service settings or credentials."""
+    try:
+        result = _invoke(binary, CONTRACT, 15, folder, env)
+    except subprocess.TimeoutExpired:
+        return "protocol_timeout"
+    lines = result.stdout.decode("utf8", errors="replace").splitlines()
+    stamps = [stamp[1] for line in lines if (stamp := _STAMP.fullmatch(line))]
+    if (
+        result.returncode
+        or stamps != [protocol]
+        or sum(line.startswith(f"--- PASS: {CONTRACT} (") for line in lines) != 1
+        or any(line.startswith(f"--- FAIL: {CONTRACT} (") for line in lines)
+    ):
+        return "protocol_mismatch"
+    return None if _protocol_id() == protocol else "protocol_changed"
+
+
 def run(args: argparse.Namespace) -> int:
     """Keep unrelated credentials, deployment settings and proxies out of the test."""
-    multiple = getattr(args, "suite", "manual") == "support"
+    suite = getattr(args, "suite", "manual")
+    direct = suite == "ticket"
+    multiple = suite in ("support", "ticket")
     report = getattr(args, "report", None)
     if report and (not multiple or report.exists() or report.is_symlink()):
-        raise SystemExit("Choose a new report path with --suite support.")
-    test, seconds = (SUPPORT, 780) if multiple else (TEST, 180)
-    protocol = _protocol_id() if multiple else None
+        raise SystemExit("Choose a new report path with --suite support or --suite ticket.")
+    test = TICKET if direct else SUPPORT if multiple else TEST
+    seconds = 780 if multiple else 180
+    protocol = _protocol_id()
     binary = args.binary.resolve()
     if not binary.is_file() or os.name == "nt" and binary.suffix.lower() != ".exe":
         raise SystemExit("Expected the gateway test executable built by this script.")
@@ -296,8 +363,6 @@ def run(args: argparse.Namespace) -> int:
     }
     env = {key: value for key, value in os.environ.items() if key.upper() in keep}
     token = os.environ.get(KEY, "")
-    if token:
-        env[KEY] = token
     with tempfile.TemporaryDirectory(prefix="omni-agent-") as folder:
         env.update(
             TMP=folder,
@@ -309,33 +374,32 @@ def run(args: argparse.Namespace) -> int:
             OPENBLAS_NUM_THREADS="1",
             OMP_NUM_THREADS="1",
             MKL_NUM_THREADS="1",
-            OMNI_ACCEPTANCE_BRIDGE=str(HERE.parent),
-            OMNI_ACCEPTANCE_PYTHON=os.path.abspath(sys.executable),
-            OMNI_ACCEPTANCE_MODEL=args.model,
-            OMNI_ACCEPTANCE_PORT=str(args.port),
         )
-        try:
-            result = subprocess.run(
-                [
-                    str(binary),
-                    f"-test.run=^{test}$",
-                    "-test.v",
-                    "-test.count=1",
-                    f"-test.timeout={seconds}s",
-                ],
-                cwd=folder,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=seconds + 15,
-                check=False,
+        failure = _preflight(binary, folder, env, protocol)
+        if failure:
+            execution = _Run(failure=failure)
+        else:
+            live_env = dict(
+                env,
+                OMNI_ACCEPTANCE_BRIDGE=str(HERE.parent),
+                OMNI_ACCEPTANCE_PYTHON=os.path.abspath(sys.executable),
+                OMNI_ACCEPTANCE_MODEL=args.model,
+                OMNI_ACCEPTANCE_PORT=str(args.port),
+                OMNI_ACCEPTANCE_PROTOCOL=protocol,
             )
-            execution = _read_run(result.stdout, test, result.returncode, token)
-        except subprocess.TimeoutExpired as err:
-            execution = _read_run(err.stdout or b"", test, None, token)
+            if token:
+                live_env[KEY] = token
+            try:
+                result = _invoke(binary, test, seconds, folder, live_env)
+                execution = _read_run(result.stdout, test, result.returncode, token)
+            except subprocess.TimeoutExpired as err:
+                execution = _read_run(err.stdout or b"", test, None, token)
+            if protocol != _protocol_id():
+                execution = _Run(failure="protocol_changed")
+    if execution.failure in {"protocol_mismatch", "protocol_changed", "protocol_timeout"}:
+        print("Gateway contract could not be verified. Rebuild with accept.py build and retry.")
     if multiple:
-        summary = _report(execution, protocol, args.model, binary)
+        summary = _report(execution, protocol, args.model, binary, direct=direct)
         if report:
             report.parent.mkdir(parents=True, exist_ok=True)
             with report.open("x", encoding="utf8") as output:
@@ -381,8 +445,10 @@ def main() -> int:
     execute.add_argument("--binary", type=Path, required=True, help="Locally built test executable")
     execute.add_argument("--model", required=True, help="Model alias on your local server")
     execute.add_argument("--port", type=int, required=True, help="HTTP model port on 127.0.0.1")
-    execute.add_argument("--suite", choices=("manual", "support"), default="manual")
-    execute.add_argument("--report", type=Path, help="New JSON output path for --suite support")
+    execute.add_argument("--suite", choices=("manual", "support", "ticket"), default="manual")
+    execute.add_argument(
+        "--report", type=Path, help="New JSON output path for --suite support or ticket"
+    )
     args = parser.parse_args()
     try:
         return build(args) if args.action == "build" else run(args)

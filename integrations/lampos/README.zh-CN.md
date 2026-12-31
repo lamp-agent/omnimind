@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-业务系统继续通过 LampOS Agent API 调用 Agent。平台运营方给指定应用和 Agent 授权，再安装这个运行时扩展。知识库每次收到请求，都会核对实际调用者的身份和可读范围。业务方不需要接触向量索引，也不需要给每个 Agent 复制资料。
+业务系统继续通过 LampOS Agent API 调用 Agent。1.12.0 版扩展提供八个只读工具。知识库每次收到请求，都会核对实际调用者的身份和可读范围。**新增的工单和制度核对必须逐项授权**，升级不会扩大原有权限。
 
 可用[五个售后案例](acceptance/README.zh-CN.md#五个售后案例)验收查编号、字段核对、资料冲突及同一账号下两名参与者的权限。可用[业务 Agent 实测指南](acceptance/README.zh-CN.md)检查模型能否用中文提问、检索手册、核实原文并给出证据编号。验收使用临时网关和两份合成手册，不接触生产业务账号。
 
@@ -14,10 +14,34 @@
 | `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
 | `omnimind_lookup` | 完整编码 `code`，可选 `collection`、`required_tags` 和 `limit`（1 至 10，默认 5） | `hits` 中包含当前证据 ID、原文及字符位置，`truncated` 标明结果是否截断 |
 | `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `code` 和 `expected`），或用 `question` 复核原始音画（可附 `require_channels`）。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
+| `omnimind_ticket` | 工单原话 `question`，可选 `code`、`field`、`expected`、`collection` 和 `required_tags` | 对应型号、固件版本和故障码的字段值、核对状态、原因及引用 |
+| `omnimind_policy` | 制度编号 `code`、部门 `department`、业务日期 `on` 和字段名 `field`，可选 `collection` 和 `required_tags` | 唯一适用条目的字段值、核对状态、原因、生效范围及引用 |
 
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
-六个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
+八个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
+
+### 一次调用核对工单或制度
+
+两个工具都只查当前授权范围内的现行资料。分别授予所需工具即可，无需额外授予查编号或复核工具。可用 `collection` 限定集合，用 `required_tags` 指定 1 至 8 个必须全部匹配的标签。可选条件不用时请省略。已明确指定的范围要保留，查不到时避免自动放宽。
+
+例如，手册标签是 `model:Maple` 和 `v2`。用 `omnimind_ticket` [核对这张工单](../../docs/tickets.md)，只需一次调用。
+
+```json
+{"question":"Maple v2 报 E17，怎么处理？","collection":"published-manuals"}
+```
+
+只有属于 E17 的“处理办法”可以作答。若 E17 只写了现象，下一条 E18 的处理办法不能拿来填补。核对其他字段时传入原文字段名 `field`。要验证拟采用的值，可以加 `expected`。若返回 `mismatch`，请引用实际查到的值、原文和 `evidence_id`。
+
+用 `omnimind_policy` [核对制度](../../docs/policies.md)时，部门和字段名按原文填写。
+
+```json
+{"code":"TR-7","department":"研发部","on":"2026-04-01","field":"住宿上限","collection":"published-manuals"}
+```
+
+按业务日期 `on` 判断制度是否适用，导入时间不参与判断。制度原文须为完整的单片段文本文件。只有唯一一条适用时才给出答案，引用中的 `scope` 列明部门与日期依据。多条同时适用且值不同会返回冲突，值相同也会提示范围不唯一。
+
+两个工具遇到 `conflict` 或 `insufficient` 时，`answer` 都为空。请展示冲突引文或追问缺失条件。超过六个匹配片段时，`reason` 为 `truncated`，需要进一步限定范围。
 
 ### 查找产品编码并核对手册
 
@@ -93,7 +117,7 @@
 
 **只有带 `binding` 的引用才代表人工明确绑定。** 其余结果可能由共享词或相邻位置推断而来，请把它们当作线索，核实原文后再引用。直接绑定排在前面，双向返回同样的 `binding`，例如 `{"text_id":"abc","media_id":"def","start":3,"end":5}`。位置是相对于完整片段文字的 Unicode 码点偏移，从零开始，含起点、不含终点。在 `A📷 北厅 blue` 中，这个范围选中“北厅”。音视频时间仍用 `start_seconds` 和 `end_seconds` 表示。
 
-用关联项的 `evidence_id` 再次调用 `omnimind_evidence` 即可展开。若从媒体反查对应文字，可将 `binding.text_id` 作为 `evidence_id`，将 `binding.start` 作为 `offset`。每次请求都会重新核对当前授权。直接绑定仅在同一集合的两个当前版本之间生效。历史引用仍可按权限展开，但不返回关联项。运营方可通过单独的写权限[维护关联](../../docs/bindings.md#中文说明)，六个 Agent 工具仍然只读。
+用关联项的 `evidence_id` 再次调用 `omnimind_evidence` 即可展开。若从媒体反查对应文字，可将 `binding.text_id` 作为 `evidence_id`，将 `binding.start` 作为 `offset`。每次请求都会重新核对当前授权。直接绑定仅在同一集合的两个当前版本之间生效。历史引用仍可按权限展开，但不返回关联项。运营方可通过单独的写权限[维护关联](../../docs/bindings.md#中文说明)，八个 Agent 工具仍然只读。
 
 ### 查找音频和视频片段
 
@@ -107,7 +131,7 @@
 
 每条结果和展开后的证据都包含 `version`、`is_current` 和 `retired_at`。搜索返回当前版本，历史引用仍指向当时使用的内容。若 `is_current` 为 `false`，Agent 应明确标注这是历史资料，并重新检索当前版本后再回答时效性问题。
 
-1.11.0 版的六个工具均只读。可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
+可以用文字查找媒体，也可以用已授权片段寻找相似资料。图片、音频和视频片段能提供哪些描述，取决于入库时启用的 OCR、转写、描述模型和向量模型。插件不提供上传、文件路径访问、网址抓取或写入能力。返回值不会包含原文件、内部路径字段和任意元数据。
 
 ## 1. 准备一份可验证的授权
 
@@ -141,13 +165,19 @@ omnimind search "Tide sound exhibit" -c published-manuals
 {"tools":["omnimind_lookup","omnimind_review"],"media_review":false}
 ```
 
-`tools` 填写已发布的工具全名，不能重复。空数组禁用全部工具。省略列表时，六个工具仍需通过其他授权检查。显式列出工具时，媒体提问必须同时满足四个条件，列表包含 `omnimind_review`、授权设为 `"media_review": true`、服务总开关已开启、复核模型已就绪。旧规则若未设置这两项，沿用服务总开关。单独设置 `"media_review": false` 即可禁止媒体提问，仍允许核对原文字段。所有调用都要通过身份和集合权限检查。
+`tools` 是完整的允许名单，填写已发布的工具全名，不能重复。空数组禁用全部工具。省略该项时，只允许原有六个工具，其他授权检查仍生效。新增的 `omnimind_ticket` 和 `omnimind_policy` 必须显式列出。如果还需要保留原有工具，也请一并列入。只需两项新功能时，在对应的授权对象中加入以下配置。
+
+```json
+{"tools":["omnimind_ticket","omnimind_policy"]}
+```
+
+显式列出工具时，媒体提问必须同时满足四个条件，列表包含 `omnimind_review`、授权设为 `"media_review": true`、服务总开关已开启、复核模型已就绪。旧规则若未设置这两项，沿用服务总开关。单独设置 `"media_review": false` 即可禁止媒体提问，仍允许核对原文字段。所有调用都要通过身份和集合权限检查。
 
 个人 Agent 需要单独审批的服务入口和配置。授权里省略 `app_id`，使用个人租户，`actor_type` 设为 `HUMAN`，`actor_id` 与 `user_id` 相同。Runtime 配置中省略 `allowed_app_ids`，创建者用个人管理身份按 `?agent_id=...` 安装。
 
 ## 2. 启动知识库服务
 
-1. 把 `origin` 设为外部 HTTPS 入口，末尾不带路径或斜杠。HTTP 限本机回环开发。反向代理只向 Runtime 开放六个 POST 路径 `/integrations/lampos/search`、`/integrations/lampos/sequence`、`/integrations/lampos/moments`、`/integrations/lampos/evidence`、`/integrations/lampos/lookup` 和 `/integrations/lampos/review`。远程部署请设置 `OMNIMIND_ACCESS_FILE`，专供插件使用的实例可让它指向内容为 `{"tokens":[]}` 的文件以关闭普通数据 API。未配置时只接受本机回环访问。
+1. 把 `origin` 设为外部 HTTPS 入口，末尾不带路径或斜杠。HTTP 限本机回环开发。反向代理只向 Runtime 开放所需的 POST 路径。统一前缀为 `/integrations/lampos/`，后接 `search`、`evidence`、`sequence`、`moments`、`lookup`、`review`、`ticket` 或 `policy`。远程部署请设置 `OMNIMIND_ACCESS_FILE`，专供插件使用的实例可让它指向内容为 `{"tokens":[]}` 的文件以关闭普通数据 API。未配置时只接受本机回环访问。
 2. `jwks_file` 指向可信的 LampOS 服务**公钥**文件，使用相对路径时以配置文件目录为准。Runtime 公钥需要包含 `iss=spiffe://lamp/svc/runtime`、`kid`、`kty=OKP`、`crv=Ed25519` 和 base64url 编码的 `x`。签名私钥留在 LampOS。
 3. `OMNIMIND_LAMP_CONFIG` 指向步骤 1 保存的本地 JSON。用部署系统给 OmniMind 和 LampOS Runtime 注入同一个独立的 `OMNIMIND_LAMP_HMAC`，建议使用至少 32 个随机字节编码成的文本。业务应用密钥仅在业务后端管理。
 4. 按[主项目说明](../../README.md)启动 OmniMind，指向放有手册的知识库。更改 `grants` 后原子替换完整的授权文件。同一会话的下一次检索或展开会重新核对授权，已开始的请求沿用原授权快照。文件丢失或格式错误时，服务返回 503，直到恢复有效配置。修改外部入口地址、公钥或签名密钥后，需重启所有服务实例。轮换签名公钥时，先让验证方同时信任旧公钥和新公钥。
@@ -156,7 +186,7 @@ omnimind search "Tide sound exhibit" -c published-manuals
 
 ## 3. 安装扩展并发布业务调用
 
-先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将六个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
+先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将八个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
 
 由业务后端通过 LampOS 的应用管理身份发送以下请求。沿用平台规定的应用与操作者身份请求头，正文直接发送扩展清单的完整 YAML。
 
@@ -167,11 +197,11 @@ Content-Type: application/yaml
 
 通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。
 
-从 1.10.x 升级时，请先升级服务，再更新清单以使用 `require_channels`。无需新增端点，开启媒体模型前应逐条检查工具权限和媒体权限。
+升级到 1.12.0 时，先部署新版 OmniMind。在反向代理和 Runtime 中加入 `/integrations/lampos/ticket` 和 `/integrations/lampos/policy`，再安装八项工具的清单。要启用其中一项，请在 Agent 权限和实际参与者对应的知识库 `tools` 名单中同时授权。从 1.11.x 升级后，未填写 `tools` 的配置依然无法调用这两个新工具。
 
-从 1.9.x 升级时，请先更新 OmniMind，再安装新版清单。六条路径及授权保持不变。请让 Agent 在查编号后，沿用同一编号核对字段。
+从 1.10.x 升级时，请更新清单以使用 `require_channels`，开启媒体模型前逐条检查媒体权限。从 1.9.x 升级时，还要让 Agent 在查编号后沿用同一编号核对字段。
 
-从 1.8.x 升级时，先部署新版 OmniMind，在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`，再安装 1.11.0 清单。按需分别向 Agent 授予 `omnimind_lookup` 和 `omnimind_review` 权限。原有四个工具的路径和权限不变。更早的版本请对照 Runtime 配置示例核对全部六个路径，包括 `sequence` 和 `moments`。
+从 1.8.x 升级时，还需在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`。更早的版本请对照 Runtime 配置示例核对全部路径，包括 `sequence` 和 `moments`。
 
 业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
 
@@ -191,7 +221,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 
 ### 跨语言联调
 
-可选的 [Go 测试客户端](smoke/main.go) 使用当前 LampOS 源码中的运行时身份组件和 HTTP 工具调用实现，对接 [Python 测试服务](smoke/serve.py)。脚本会创建临时 SQLite 索引，写入两份合成手册、一份含两个片段的指南、一份两页 PDF、三张色块图片和一段分别存入两个集合的六秒视频，并且只在本机回环地址临时监听。测试密钥在本次运行中生成，无需上线、真实凭据或外部模型。部署请使用示例的副本，以便仓库保留原始测试配置。
+可选的 [Go 测试客户端](smoke/main.go) 使用当前 LampOS 源码中的运行时身份组件和 HTTP 工具调用实现，对接 [Python 测试服务](smoke/serve.py)。脚本会创建临时 SQLite 索引，写入合成手册、制度条目、PDF、图片和视频，并且只在本机回环地址临时监听。测试密钥在本次运行中生成，无需上线、真实凭据或外部模型。部署请使用示例的副本，以便仓库保留原始测试配置。
 
 准备好安装了 OmniMind 依赖的 Python 环境、LampOS 源码和 Go 模块依赖后，在 **LampOS 源码目录**执行。`BRIDGE` 指向本目录绝对路径，`PYTHON` 指向已安装依赖的解释器绝对路径，Windows 通常为 `.venv\Scripts\python.exe`。
 
@@ -199,7 +229,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-成功时应看到十五行 PASS，分别对应检索范围、证据展开、按标签查完整编码、核对字段及引用、区分同一片段中的相邻故障码、相似图片排序、文字和图片双向绑定、从首段查到后文绑定的图片并核实原文、核对已索引 PDF 的页面排名和引用、限定同一份 PDF 追问另一页内容、显式扩展到其他获授权的手册、带上文追问保留前两条命中并补充其他资料、红蓝画面先后顺序及原始时间段、按文档合并匹配片段，以及候选时间段保留的两条原始证据 ID。测试完成后会关闭临时服务。这个测试覆盖真实的清单解析、运行时授权、HTTP 传输和 Python 索引，业务安装与模型选用工具仍需另行验收。
+成功时应看到 **20 行 PASS**。前 15 项覆盖授权检索、证据展开、编号与字段核对、图文关联、文档分组、追问、PDF 页码和视频时段。新增 5 项分别检查旧授权与新工具的访问边界、按固件版本核对工单、工单冲突与候选过多时拒答、按部门和业务日期核对制度、制度冲突或范围不明确时拒答。测试完成后会关闭临时服务。业务安装和模型选用工具仍需另行验收。
 
 ### 业务验收
 
@@ -208,7 +238,8 @@ go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 | 返回状态 | 核查内容 |
 | --- | --- |
 | 401 | Runtime 公钥、请求体签名、外部地址、时钟和工具名称 |
-| 403 | 应用、Agent、用户、实际参与者、知识集合的授权。若按问题复核音画，还需检查运营方是否已开启该功能。 |
+| 403 | 应用、Agent、用户、实际参与者、知识集合和工具的授权。若按问题复核音画，还需检查运营方是否已开启该功能。 |
 | 413 | 请求体超过 16 KiB |
 | 422 | 工具参数无效，或证据无法读取。LampOS 可尝试更正输入。普通 REST API 仍使用 404 表示证据不可用。 |
+| 429 | 已达到[本授权范围的请求频率或并发上限](../../docs/usage.md)，按 `Retry-After` 指示等待。 |
 | 503 | 授权文件不可用、信任配置与启动时不一致，或模型处理不可用 |

@@ -263,12 +263,15 @@ async def test_tool_grants_apply_to_each_authenticated_call(bridge, tmp_path):
 
 def test_runtime_example_matches_manifest():
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.11.0"
+    assert manifest["version"] == "1.12.0"
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
-    assert len(_TOOLS) == len(destinations) == 6
+    assert len(_TOOLS) == len(destinations) == len(deploy["remote_tools"]["endpoints"]) == 8
+    assert len({t["name"] for t in _TOOLS}) == 8
     for tool in _TOOLS:
+        action = tool["name"].removeprefix("omnimind_")
+        assert tool["endpoint_url"].endswith(f"/integrations/lampos/{action}")
         dest = destinations[tool["endpoint_url"]]
         assert dest["side_effect_class"] == tool["side_effect_class"] == "READ_ONLY"
         assert (
@@ -277,6 +280,240 @@ def test_runtime_example_matches_manifest():
         assert dest["secrets"][tool["signing_secret"]] == "OMNIMIND_LAMP_HMAC"
         assert grant["agent_id"] in dest["allowed_agent_ids"]
         assert grant["app_id"] in dest["allowed_app_ids"]
+
+
+_TICKET = {"question": "Maple v2 报 E17，怎么处理？"}
+_POLICY = {"code": "TR-7", "department": "研发部", "on": "2026-04-01", "field": "住宿上限"}
+_NEW_TOOLS = ["omnimind_ticket", "omnimind_policy"]
+_MANUAL = "故障码: E17\n处理办法: 复位"
+_TAGS = ("model:Maple", "v2")
+_RULE = (
+    "制度编号: TR-7\n适用部门: 研发部\n生效日期: 2026-04-01\n有效期至: 长期有效\n住宿上限: 420 元"
+)
+
+
+def test_optional_tools_publish_bounded_native_schemas():
+    schemas = {t["name"]: t["parameters_schema"] for t in _TOOLS}
+    review = schemas["omnimind_review"]["properties"]
+    ticket = schemas["omnimind_ticket"]
+    policy = schemas["omnimind_policy"]
+    assert ticket["required"] == ["question"]
+    # Quote "on" in both places in YAML so older parsers keep the literal field name.
+    assert policy["required"] == ["code", "department", "on", "field"]
+    assert policy["properties"]["on"]["pattern"] == "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    assert policy["properties"]["department"]["maxLength"] == 80
+    for spec in (ticket, policy):
+        assert spec["additionalProperties"] is False
+        for name in ("code", "field", "required_tags", "collection"):
+            assert spec["properties"][name] == review[name]
+    for name in ("question", "expected"):
+        assert ticket["properties"][name] == review[name]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("action", "args"), [("ticket", _TICKET), ("policy", _POLICY)])
+async def test_optional_tools_require_signed_explicit_grants(
+    bridge, tmp_path, monkeypatch, action, args
+):
+    path = tmp_path / "bridge.json"
+    other = "omnimind_policy" if action == "ticket" else "omnimind_ticket"
+    async with bridge(_Catalog()) as call:
+        # The shipped grant does not declare tools. No legacy grant inherits these routes.
+        assert (await call(action, args)).status_code == 403
+        _replace_grant(path, media_review=True)
+        assert (await call(action, args)).status_code == 403
+        for tools in ([], [other], ["omnimind_lookup", "omnimind_review"]):
+            _replace_grant(path, tools=tools, media_review=False)
+            assert (await call(action, args)).status_code == 403
+        _replace_grant(path, tools=["omnimind_" + action])
+        assert (await call(action, args, scopes=["tool:" + other])).status_code == 401
+        assert (await call(action, args, actor_id="someone-else")).status_code == 403
+        assert (await call(action, {**args, "collection": "internal"})).status_code == 403
+        assert (await call(action, {**args, "collection": "*"})).status_code == 403
+        assert (await call(action, {**args, "question": "a" * 16384})).status_code == 413
+        for extra in [
+            {"tenant_id": "another"},
+            {"actor_id": "customer-42"},
+            {"limit": 20},
+            {"bind_code": False},
+            {"collection": None},
+            {"required_tags": None},
+            {"required_tags": ["a", "a"]},
+            {"required_tags": [str(n) for n in range(9)]},
+            {"code": "TR-*"},
+            {"field": "name: value"},
+        ]:
+            assert (await call(action, {**args, **extra})).status_code == 422
+        if action == "ticket":
+            invalid = [{"question": " "}, {"question": "x" * 1025}, {"expected": "x" * 161}]
+        else:
+            invalid = [{"on": "2026-02-29"}, {"department": " "}, {"field": "生效日期"}]
+        for extra in invalid:
+            assert (await call(action, {**args, **extra})).status_code == 422
+        _replace_grant(path, tools=[tool["name"] for tool in _TOOLS])
+        assert (await call(action, {})).status_code == 422
+        assert (await call("evidence", {"evidence_id": "clip01"})).status_code == 200
+
+    # Even local mode with every tool explicitly granted requires a signed call.
+    monkeypatch.delenv("OMNIMIND_ACCESS_FILE")
+    transport = httpx.ASGITransport(app=create_app(_Catalog()))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        assert (await client.get("/api/usage")).status_code == 200
+        response = await client.post(f"/integrations/lampos/{action}", json=args)
+        assert response.status_code == 401
+
+
+@pytest.fixture
+def records(bridge, tmp_path, monkeypatch):
+    from omnimind.core import KnowledgeBase
+
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    monkeypatch.setenv("OMNIMIND_OCR", "0")
+    _replace_grant(tmp_path / "bridge.json", tools=_NEW_TOOLS)
+    with contextlib.closing(KnowledgeBase(tmp_path / "library")) as kb:
+
+        def publish(name, text, tags=(), *, tenant="helpdesk", collection="published-manuals"):
+            who = Principal(tenant, frozenset({"*"}), True)
+            path = tmp_path / f"{name}.txt"
+            path.write_text(text, encoding="utf8")
+            doc = kb.ingest(who, path, collection, source=f"private/{name}", tags=list(tags))
+            return kb.segments(who, doc["id"])[0]
+
+        yield kb, publish
+
+
+@pytest.mark.asyncio
+async def test_ticket_binds_model_version_and_field_in_one_call(bridge, records, tmp_path):
+    kb, publish = records
+    hit = publish("manual", _MANUAL + "\n故障码: E18\n处理办法: 重启", _TAGS)
+    publish("other-model", _MANUAL.replace("复位", "更换"), ("model:Willow", "v2"))
+    publish("old", _MANUAL.replace("复位", "升级"), ("model:Maple", "v1"))
+    publish("hidden", _MANUAL.replace("复位", "内部"), _TAGS, collection="internal")
+    publish("other-tenant", _MANUAL.replace("复位", "其他"), _TAGS, tenant="other")
+    async with bridge(kb) as call:
+        # Neither lookup nor review is granted. The resolver performs both steps internally.
+        assert (await call("lookup", {"code": "E17"})).status_code == 403
+        response = await call("ticket", _TICKET)
+        assert response.status_code == 200 and "private/" not in response.text
+        result = response.json()
+        assert result["status"] == "consistent" and result["answer"] == "复位"
+        assert set(result["required_tags"]) == set(_TAGS)
+        (row,) = result["citations"]
+        assert row["evidence_id"] == hit["id"] and row["code"] == "E17"
+        assert (
+            hit["text"][row["quote_start"] : row["quote_end"]] == row["quote"] == "处理办法: 复位"
+        )
+        check = dict(question="如何处理？", code="E17", required_tags=list(_TAGS), field="处理办法")
+        verified = await call("ticket", {**check, "expected": "更换"})
+        assert verified.json()["status"] == "mismatch" and verified.json()["answer"] == "复位"
+        publish("manual", "故障码: E17\n现象: 闪烁\n故障码: E18\n处理办法: 重启", _TAGS)
+        absent = (await call("ticket", _TICKET)).json()
+        assert absent["status"] == "insufficient" and not absent["answer"]
+        assert not absent["citations"] and hit["id"] not in absent["missing_ids"]
+        _replace_grant(tmp_path / "bridge.json", tools=["omnimind_policy"])
+        assert (await call("ticket", _TICKET)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_policy_matches_effective_date_and_department_in_one_call(bridge, records):
+    kb, publish = records
+    before = (
+        _RULE.replace("2026-04-01", "2025-01-01")
+        .replace("有效期至: 长期有效", "失效日期: 2026-04-01")
+        .replace("420 元", "360 元")
+    )
+    hit = publish("current", before + "\n\n" + _RULE)
+    publish("finance", _RULE.replace("研发部", "财务部").replace("420 元", "300 元"))
+    publish("other-tenant", _RULE.replace("420 元", "999 元"), tenant="other")
+    async with bridge(kb) as call:
+        for day, answer in (("2026-03-31", "360 元"), ("2026-04-01", "420 元")):
+            response = await call("policy", {**_POLICY, "on": day})
+            assert response.status_code == 200 and "private/" not in response.text
+            result = response.json()
+            assert result["status"] == "consistent" and result["answer"] == answer
+            (row,) = result["citations"]
+            assert row["evidence_id"] == hit["id"]
+            assert row["scope"]["department"]["value"] == "研发部"
+            for quote in (row, *row["scope"].values()):
+                assert hit["text"][quote["quote_start"] : quote["quote_end"]] == quote["quote"]
+        other = (await call("policy", {**_POLICY, "department": "销售部"})).json()
+        assert other["reason"] == "not_applicable" and not other["answer"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "args", "text", "tags", "values"),
+    [
+        ("ticket", _TICKET, _MANUAL, _TAGS, ("复位", "重启")),
+        ("policy", _POLICY, _RULE, (), ("420 元", "360 元")),
+    ],
+)
+async def test_business_conflicts_and_overflow_never_choose_a_winner(
+    bridge, records, action, args, text, tags, values
+):
+    kb, publish = records
+    publish("first", text, (*tags, "published"))
+    publish("other", text.replace(*values), tags)
+    async with bridge(kb) as call:
+        result = (await call(action, args)).json()
+        assert result["status"] == "conflict" and not result["answer"]
+        assert {q["value"] for q in result["citations"]} == set(values)
+        for index in range(5):
+            publish(f"extra-{index}", text, tags)
+        broad = (await call(action, args)).json()
+        assert broad["status"] == "insufficient" and broad["reason"] == "truncated"
+        assert not broad["answer"] and not broad["citations"]
+        narrow = await call(action, {**args, "required_tags": [*tags, "published"]})
+        assert narrow.json()["answer"] == values[0]
+
+
+@pytest.mark.asyncio
+async def test_same_app_keeps_actor_grants_quotas_and_audit_separate(
+    bridge, records, tmp_path, monkeypatch, capsys
+):
+    kb, publish = records
+    monkeypatch.setenv("OMNIMIND_AUDIT", "1")
+    monkeypatch.setenv("OMNIMIND_REQUESTS_PER_MINUTE", "2")
+    path = tmp_path / "bridge.json"
+    cfg = json.loads(path.read_bytes())
+    # Keep the same signed app, agent and user account. Only the actual actor changes.
+    cfg["grants"].append({**cfg["grants"][0], "actor_id": "colleague", "collections": ["staff"]})
+    path.write_text(json.dumps(cfg), encoding="utf8")
+    visible = publish("customer", _MANUAL, _TAGS)
+    publish("customer-policy", _RULE)
+    internal = publish("staff", _MANUAL.replace("复位", "重启"), _TAGS, collection="staff")
+    publish("staff-policy", _RULE.replace("420 元", "300 元"), collection="staff")
+    async with bridge(kb) as call:
+        customer = await call("ticket", _TICKET)
+        rule = await call("policy", _POLICY)
+        limited = await call("policy", _POLICY)
+        assert limited.status_code == 429 and "Retry-After" in limited.headers
+        employee = await call("ticket", _TICKET, actor_id="colleague")
+        other = await call("policy", _POLICY, actor_id="colleague")
+        assert customer.json()["answer"] == "复位" and employee.json()["answer"] == "重启"
+        assert rule.json()["answer"] == "420 元" and other.json()["answer"] == "300 元"
+        assert internal["id"] not in customer.text and visible["id"] not in employee.text
+    audit = [
+        json.loads(line)
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith('{"event":"omnimind.request"')
+    ]
+    events = {event["request_id"]: event for event in audit}
+    scopes = []
+    for response, operation in (
+        (customer, "lamp.ticket"),
+        (rule, "lamp.policy"),
+        (employee, "lamp.ticket"),
+        (other, "lamp.policy"),
+    ):
+        event = events[response.headers["X-OmniMind-Request-Id"]]
+        assert event["operation"] == operation and event["hit"] is True
+        assert len(event["references"]) == 1
+        scopes.append(event["scope"])
+    assert scopes[0] == scopes[1] != scopes[2] == scopes[3]
+    redacted = json.dumps(audit, ensure_ascii=False)
+    for value in ("customer-42", "colleague", "Maple", "研发部", visible["id"], internal["id"]):
+        assert value not in redacted
 
 
 @pytest.mark.asyncio

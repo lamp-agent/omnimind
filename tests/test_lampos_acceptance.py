@@ -28,7 +28,12 @@ def test_build_uses_ephemeral_overlay_only(tmp_path, monkeypatch):
         path = Path(next(a for a in cmd if a.startswith("-overlay=")).split("=", 1)[1])
         source = Path(json.loads(path.read_bytes())["Replace"][str(gateway / accept.OVERLAY)])
         seen.extend([source, path])
-        assert source.read_bytes() == (accept.HERE / "agent_test.go.in").read_bytes()
+        template = (accept.HERE / "agent_test.go.in").read_text(encoding="utf8")
+        assert template.count(accept.STAMP) == 1
+        assert source.read_text(encoding="utf8") == template.replace(
+            accept.STAMP, accept._protocol_id()
+        )
+        assert f"func {accept.CONTRACT}(" in template
         assert not (gateway / accept.OVERLAY).exists()
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -38,6 +43,91 @@ def test_build_uses_ephemeral_overlay_only(tmp_path, monkeypatch):
     args.output = lamp / "inside.exe"
     with pytest.raises(SystemExit):
         accept.build(args)
+
+
+def _preflight_output(protocol):
+    return (
+        f"    {accept.OVERLAY}:85: OMNI_PROTOCOL {protocol}\n--- PASS: {accept.CONTRACT} (0.00s)\n"
+    )
+
+
+def _mock_gateway(monkeypatch, execute):
+    def gateway(cmd, **kw):
+        env = kw["env"]
+        if cmd[1] == f"-test.run=^{accept.CONTRACT}$":
+            assert not any(name.startswith(("OMNI", "LAMP_")) for name in env)
+            stdout = _preflight_output(accept._protocol_id()).encode()
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout)
+        assert env["OMNI_ACCEPTANCE_PROTOCOL"] == accept._protocol_id()
+        return execute(cmd, **kw)
+
+    monkeypatch.setattr(accept.subprocess, "run", gateway)
+
+
+@pytest.mark.parametrize("suite", ["manual", "support"])
+@pytest.mark.parametrize(
+    "failure", ["stale", "missing", "duplicate", "failed", "timeout", "changed"]
+)
+def test_unverified_binary_cannot_request_model_or_earn_credit(
+    tmp_path, monkeypatch, capsys, suite, failure
+):
+    binary = tmp_path / "gateway.test.exe"
+    binary.touch()
+    report = tmp_path / "report.json" if suite == "support" else None
+    args = argparse.Namespace(
+        binary=binary, port=18080, model="private-alias", suite=suite, report=report
+    )
+    monkeypatch.setenv(accept.KEY, "secret-key")
+    protocol = accept._protocol_id()
+    calls = []
+
+    def gate(cmd, **kw):
+        calls.append(cmd)
+        assert cmd[1] == f"-test.run=^{accept.CONTRACT}$"
+        assert not any(key.startswith(("OMNI", "LAMP_")) for key in kw["env"])
+        assert "private-alias" not in str(cmd) and "secret-key" not in str(cmd)
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"], output=b"private-details")
+        if failure == "changed":
+            monkeypatch.setattr(accept, "_protocol_id", lambda: "b" * 64)
+        text = _preflight_output("0" * 64 if failure == "stale" else protocol)
+        if failure == "missing":
+            text = "PASS\n"
+        if failure == "duplicate":
+            text += _preflight_output(protocol)
+        text += "private-details\n"
+        return subprocess.CompletedProcess(cmd, int(failure == "failed"), stdout=text.encode())
+
+    monkeypatch.setattr(accept.subprocess, "run", gate)
+    assert accept.run(args) == 1 and len(calls) == 1
+    output = capsys.readouterr().out
+    assert "Rebuild" in output and "private-" not in output
+    if report:
+        result = json.loads(report.read_bytes())
+        reason = {"timeout": "protocol_timeout", "changed": "protocol_changed"}.get(
+            failure, "protocol_mismatch"
+        )
+        assert result["status"] == "incomplete" and result["failure"] == reason
+        assert result["scored_tickets"] == 0 and result["results"] == []
+        assert "fully_correct" not in result
+
+
+def test_protocol_covers_sources_and_manifest_but_ignores_checkout_newlines(tmp_path, monkeypatch):
+    destination = tmp_path / "acceptance"
+    destination.mkdir()
+    names = ["accept.py", "support.py", "fixture.py", "agent_test.go.in", "../lamp-extension.yaml"]
+    expected = accept._protocol_id()
+    for name in names:
+        value = (accept.HERE / name).read_text(encoding="utf8")
+        (destination / name).write_text(value, encoding="utf8", newline="\r\n")
+    monkeypatch.setattr(accept, "HERE", destination)
+    assert accept._protocol_id() == expected
+    for name in names:
+        path = destination / name
+        original = path.read_bytes()
+        path.write_bytes(original + b"changed\n")
+        assert accept._protocol_id() != expected
+        path.write_bytes(original)
 
 
 @pytest.mark.parametrize(
@@ -71,7 +161,7 @@ def test_runner_scopes_process_and_rejects_missing_success(
         )
         return subprocess.CompletedProcess(cmd, code, stdout=reply.encode())
 
-    monkeypatch.setattr(accept.subprocess, "run", execute)
+    _mock_gateway(monkeypatch, execute)
     assert accept.run(args) == expected
     out = capsys.readouterr().out
     assert "selected=[omnimind_search]" in out and "result synthetic-only" not in out
@@ -81,7 +171,7 @@ def test_runner_scopes_process_and_rejects_missing_success(
         accept.run(args)
 
 
-def _turn(kb, ticket):
+def _turn(kb, ticket, *, direct=False):
     """Recreate public event fields using the actual current catalog and review results."""
     from omnimind.evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
     from omnimind.types import Principal
@@ -100,6 +190,15 @@ def _turn(kb, ticket):
         event("tool", "TOOL", tool={"ToolCallID": key, "Parts": [part]})
 
     event("user", "TEXT", text=ticket.inputs()["question"], participant={"actor_id": ticket.actor})
+    if direct:
+        from omnimind.ticket import TicketRequest, resolve_ticket
+
+        args = {"question": ticket.inputs()["question"]}
+        report = resolve_ticket(kb, who, TicketRequest(**args))
+        pair(support.TICKET, args, report)
+        citations = [c["evidence_id"] for c in report["citations"]]
+        event("assistant", "TEXT", text=" ".join([ticket.decision, *citations]), run_id="run")
+        return {"session": "fresh", "run": "run", "events": events}
     scope = {"code": ticket.code, "required_tags": list(support.TAGS)}
     hits = lookup(kb, who, LookupRequest(**scope))
     pair(support.LOOKUP, scope, hits)
@@ -215,7 +314,7 @@ def test_support_report_separates_incomplete_results_from_scores(
         lines.append("--- PASS: TestOmniMindSupportAgent (1.00s)")
         return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(lines).encode())
 
-    monkeypatch.setattr(accept.subprocess, "run", execute)
+    _mock_gateway(monkeypatch, execute)
     assert accept.run(args) == int(bad != "none")
     assert "sensitive-raw" not in capsys.readouterr().out
     raw = report.read_text(encoding="utf8")
@@ -283,7 +382,7 @@ def test_interrupted_run_keeps_only_scored_prefix(tmp_path, monkeypatch, capsys,
         lines.append("--- FAIL: TestOmniMindSupportAgent (51.30s)")
         return subprocess.CompletedProcess(cmd, 1, stdout="\n".join(lines).encode())
 
-    monkeypatch.setattr(accept.subprocess, "run", execute)
+    _mock_gateway(monkeypatch, execute)
     assert accept.run(args) == 1
     raw = report.read_text(encoding="utf8")
     output = capsys.readouterr().out
@@ -332,7 +431,7 @@ def test_full_measurements_still_require_gateway_result(
         lines.append(f"--- {terminal}: TestOmniMindSupportAgent (5.00s)")
         return subprocess.CompletedProcess(cmd, exit_code, stdout="\n".join(lines).encode())
 
-    monkeypatch.setattr(accept.subprocess, "run", execute)
+    _mock_gateway(monkeypatch, execute)
     assert accept.run(args) == 1
     assert "fully correct 5/5" not in capsys.readouterr().out
     result = json.loads(report.read_bytes())
@@ -362,11 +461,71 @@ async def test_fixture_reports_only_fixed_failure_codes(monkeypatch, capsys, rea
         def inputs(self):
             return {}
 
-        def score(self, _transcript):
+        def score(self, _transcript, *, direct):
             raise reason
 
     monkeypatch.setattr(fixture.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"{}\n")))
-    await fixture.verify([Invalid()])
+    await fixture.verify([Invalid()], direct=False)
     out = capsys.readouterr().out
     assert "sensitive" not in out
     assert json.loads(out.splitlines()[-1]) == {"error": reported}
+
+
+def test_direct_ticket_checks_original_question_receipt_and_final_answer(tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from omnimind.core import KnowledgeBase
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    with closing(KnowledgeBase(tmp_path / "db")) as kb:
+        cases = support.seed(kb, tmp_path)
+        for ticket in cases:
+            turn = _turn(kb, ticket, direct=True)
+            result = ticket.score(turn, direct=True)
+            assert result["passed"] and result["valid_tickets"] == result["calls"] == 1
+            with pytest.raises(ValueError):
+                ticket.score(turn)
+            turn["events"][1]["tool"]["ToolCalls"][0]["Arguments"] = '{"question":"E18"}'
+            assert not ticket.score(turn, direct=True)["workflow"]
+            for key, value in [
+                ("code", "E180"),
+                ("required_tags", ["Model-X", "v3"]),
+                ("reason", "truncated"),
+                ("answer", "其他"),
+            ]:
+                changed = _turn(kb, ticket, direct=True)
+                part = changed["events"][2]["tool"]["Parts"][0]
+                body = json.loads(part["Text"])
+                body[key] = value
+                part["Text"] = json.dumps(body)
+                assert not ticket.score(changed, direct=True)["workflow"]
+        current = cases[0]
+        for key, value in [("quote_start", 1), ("code_start", 1), ("version", 0)]:
+            turn = _turn(kb, current, direct=True)
+            result = turn["events"][2]["tool"]["Parts"][0]
+            body = json.loads(result["Text"])
+            body["citations"][0][key] = value
+            result["Text"] = json.dumps(body)
+            assert not current.score(turn, direct=True)["workflow"]
+        turn = _turn(kb, current, direct=True)
+        turn["events"][-1]["text"] = current.decision
+        assert not current.score(turn, direct=True)["citations"]
+
+
+def test_direct_ticket_report_does_not_accept_multi_step_counts(tmp_path):
+    binary = tmp_path / "gateway"
+    binary.touch()
+    rows = list(_measurements())
+    run = accept._Run(passed=True, records=[json.dumps(row) for row in rows])
+    digest = accept._protocol_id()
+    incomplete = accept._report(run, digest, "local", binary, direct=True)
+    assert incomplete["failure"] == "invalid_results" and "fully_correct" not in incomplete
+    for row in rows:
+        del row["valid_lookups"], row["valid_reviews"]
+        row.update(valid_tickets=1, calls=1, steps=2)
+    run.records = [json.dumps(row) for row in rows]
+    summary = accept._report(run, digest, "local", binary, direct=True)
+    assert summary["protocol"] == "omnimind-lampos-ticket-v1" and summary["fully_correct"] == 5
+    rows[0].update(calls=2)
+    run.records[0] = json.dumps(rows[0])
+    assert accept._report(run, digest, "local", binary, direct=True)["status"] == "incomplete"

@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Give a business Agent access to selected knowledge collections while keeping the existing LampOS Agent API. The runtime extension (version 1.11.0) exposes six read-only HTTP tools. Installation only changes the tool catalog. The knowledge service independently checks every request, including evidence lookups.
+Give a business Agent access to selected knowledge collections through the existing LampOS Agent API. Extension 1.12.0 publishes eight read-only HTTP tools. The service checks every call against the verified participant and the knowledge grant. **The two new tools require explicit grants.** Existing configurations keep their original access.
 
 Run the [five support cases](acceptance/README.md#five-support-cases) to verify the complete lookup and field review workflow, including conflicting sources and two actors on one account. Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
 
@@ -14,10 +14,34 @@ Run the [five support cases](acceptance/README.md#five-support-cases) to verify 
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
 | `omnimind_lookup` | A complete `code`, optional `collection`, `required_tags` and `limit` (1–10, default 5) | `hits` with current evidence IDs, quotes and character offsets, plus `truncated` |
 | `omnimind_review` | `evidence_ids` and either `field` with optional `code` and `expected` or a media `question` with optional `require_channels`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
+| `omnimind_ticket` | One support `question`, optionally with `code`, `field`, `expected`, `collection` and `required_tags` | The value for the specified product, firmware and fault code, with status, reason and citations |
+| `omnimind_policy` | `code`, `department`, business date `on` and `field`, optionally with `collection` and `required_tags` | The value from one applicable rule, with status, reason, dates and citations |
 
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
-All six tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+All eight tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+
+### Check a ticket or policy in one call
+
+Each tool works on current records in the caller's authorized collections. Grant it directly. It can complete a check without separate lookup or review permissions. Specify `collection` to narrow the search and `required_tags` for 1–8 exact tags. Omit unused filters. Never retry by dropping a requested filter.
+
+For [a support ticket](../../docs/tickets.md), suppose the manual is tagged `model:Maple` and `v2` and contains a field named `Remedy`. Call `omnimind_ticket` once.
+
+```json
+{"question":"How do I resolve E17 on Maple v2?","field":"Remedy","collection":"published-manuals"}
+```
+
+Only a field belonging to E17 can answer this question. A remedy listed under E18 cannot fill the gap. Add `expected` to check a proposed value. A `mismatch` returns the documented value. Cite the exact quote and `evidence_id`.
+
+For [a policy](../../docs/policies.md), call `omnimind_policy` with the department and field labels used in the source.
+
+```json
+{"code":"TR-7","department":"Engineering","on":"2026-04-01","field":"Hotel limit","collection":"published-manuals"}
+```
+
+The check uses the business date in the question. The import timestamp has no bearing on which rule applies. It requires a complete, single-segment text file and one applicable entry. Read the dates in the citation's `scope`. Overlapping entries with different values produce `conflict`. Equal overlapping values remain ambiguous.
+
+Both tools leave `answer` empty on `conflict` or `insufficient`. Show competing quotes or ask for clarification. More than six matching passages return `reason: truncated`. Narrow the selection before drawing a conclusion.
 
 ### Check a product code against a manual
 
@@ -93,7 +117,7 @@ Call `omnimind_evidence` with `{"evidence_id":"<segment-id>","related_limit":3}`
 
 **Only `binding` marks an explicit attachment recorded by a person.** Other neighbors may be inferred from shared terms or nearby positions in a document. Use them as leads and check the original evidence. Direct bindings rank first. Both directions carry the same `binding` object, for example `{"text_id":"abc","media_id":"def","start":3,"end":5}`. The range selects Unicode code points in the full stored text, starting at zero and excluding the end. For `A📷 北厅 blue`, it selects `北厅`. Media times stay in `start_seconds` and `end_seconds`.
 
-Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. The six Agent tools remain read-only.
+Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. All eight Agent tools remain read-only.
 
 ### Find audio and video segments
 
@@ -141,13 +165,19 @@ Each grant can restrict the available tools. For example, add both keys below to
 {"tools":["omnimind_lookup","omnimind_review"],"media_review":false}
 ```
 
-Use distinct published tool names. An empty list denies all six routes. Omitting `tools` allows the six routes subject to the other checks. When you specify `tools`, media questions require `omnimind_review` in the list, `media_review: true`, the service switch and a configured reviewer. Existing grants with neither key inherit the service switch. Set `media_review: false` to deny media questions without disabling local field checks. Collection and identity restrictions always apply.
+`tools` is the complete allowlist. Use distinct published names. An empty list blocks every route. Omitting it permits only the original six tools, subject to the other checks. Both `omnimind_ticket` and `omnimind_policy` require explicit entries. Add any existing tools the Agent should keep. To allow only the two new checks, add this to the matching grant.
+
+```json
+{"tools":["omnimind_ticket","omnimind_policy"]}
+```
+
+When you specify `tools`, media questions require `omnimind_review` in the list, `media_review: true`, the service switch and a configured reviewer. Existing grants with neither key inherit the service switch. Set `media_review: false` to deny media questions without disabling local field checks. Collection and identity restrictions always apply.
 
 For a personal Agent, use a separate approved service origin and configuration. Omit `app_id` from the grant, use the personal tenant, and set `actor_type` to `HUMAN` and `actor_id` equal to `user_id`. Omit `allowed_app_ids` in Runtime, and install using the creator's personal management flow with `?agent_id=...`.
 
 ## 2. Start the bridge
 
-1. Set `origin` to the public HTTPS origin of your OmniMind reverse proxy, without a trailing slash or path. HTTP is restricted to loopback development. Only expose POST `/integrations/lampos/search`, `/integrations/lampos/sequence`, `/integrations/lampos/moments`, `/integrations/lampos/evidence`, `/integrations/lampos/lookup` and `/integrations/lampos/review` to Runtime. Keep the dashboard, file routes, and administrative endpoints private. Set `OMNIMIND_ACCESS_FILE` for any remote deployment. A dedicated bridge worker can use a file containing `{"tokens":[]}` to deny ordinary API calls. Without this setting the service accepts only a loopback host and client.
+1. Set `origin` to the public HTTPS origin of your OmniMind reverse proxy, without a trailing slash or path. HTTP is restricted to loopback development. Expose only the required POST destinations to Runtime. Under `/integrations/lampos/` the supported paths end in `search`, `evidence`, `sequence`, `moments`, `lookup`, `review`, `ticket` or `policy`. Keep the dashboard, file routes, and administrative endpoints private. Set `OMNIMIND_ACCESS_FILE` for any remote deployment. A dedicated bridge worker can use a file containing `{"tokens":[]}` to deny ordinary API calls. Without this setting the service accepts only a loopback host and client.
 2. Set `jwks_file` to a pinned **public** LampOS workload JWKS. Relative paths resolve from the config directory. Each runtime key must include `iss=spiffe://lamp/svc/runtime`, `kid`, `kty=OKP`, `crv=Ed25519` and the base64url public value `x`. Keep private signing material on LampOS.
 3. Set `OMNIMIND_LAMP_CONFIG` to the path of the local JSON configuration. Supply the same random `OMNIMIND_LAMP_HMAC` value to OmniMind and LampOS Runtime via deployment secret management. Use at least 32 random bytes encoded as text. Keep this value separate from business app credentials.
 4. Start [OmniMind](../../README.md) against the prepared knowledge store. Replace the local JSON file atomically to change `grants`. The next tool call rechecks the full grant, including in active conversations. An in-flight call keeps its snapshot. If the file is missing or invalid, the bridge returns 503 until the operator restores a valid policy. Restart workers after changing the origin, verification keys, or secret. For signing key rotation, deploy the old and new public keys together before switching the issuer.
@@ -156,7 +186,7 @@ The adapter verifies the raw HTTP body signature and the signed runtime passport
 
 ## 3. Approve and install the tools
 
-Copy [runtime.example.yaml](runtime.example.yaml) and [lamp-extension.yaml](lamp-extension.yaml) to the deployment directory. In both copies, replace the sample URLs with the configured origin plus the six paths. Update the approved app and Agent IDs. Merge the destinations into Runtime's `remote_tools.endpoints` and deploy that configuration. The extension alone cannot add a new trusted destination.
+Copy [runtime.example.yaml](runtime.example.yaml) and [lamp-extension.yaml](lamp-extension.yaml) to the deployment directory. In both copies, replace the sample URLs with the configured origin plus their respective paths. Update the approved app and Agent IDs. Merge the destinations into Runtime's `remote_tools.endpoints` and deploy that configuration. The extension alone cannot add a new trusted destination.
 
 For the business app, use LampOS's authenticated management flow. From the trusted business backend, send the **unwrapped YAML file** to the following endpoint using the application's normal server-side identity headers.
 
@@ -167,11 +197,11 @@ Content-Type: application/yaml
 
 Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy.
 
-From 1.10.x, deploy the service and update the manifest to use `require_channels`. No new endpoint is needed. Review the tool and media policy of each grant before enabling model access.
+For 1.12.0, deploy OmniMind first. Register `/integrations/lampos/ticket` and `/integrations/lampos/policy` with the proxy and Runtime before installing the eight-tool manifest. Enable each new tool in the Agent policy and in the exact participant's `tools` list. An omitted list keeps both disabled, including after a 1.11.x upgrade.
 
-If upgrading from 1.9.x, update OmniMind first and install the new manifest. The six routes and grants stay the same. Ask the Agent to repeat the exact code on field checks after lookup.
+From 1.10.x, update the manifest to use `require_channels` and check each media grant. From 1.9.x, also repeat the exact code on field checks after lookup.
 
-When upgrading from 1.8.x, deploy OmniMind first. Add `/integrations/lampos/lookup` and `/integrations/lampos/review` to the proxy and Runtime before installing the 1.11.0 manifest. Grant `omnimind_lookup` and `omnimind_review` separately to Agents that need them. The original four tools keep their routes and permissions. For earlier versions, check all six destinations against the runtime example, including `sequence` and `moments`.
+From 1.8.x, also register `/integrations/lampos/lookup` and `/integrations/lampos/review`. Earlier versions should check all destinations against the Runtime example, including `sequence` and `moments`.
 
 The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
 
@@ -191,7 +221,7 @@ go run -mod=readonly "$BRIDGE/check_manifest.go" "$BRIDGE/lamp-extension.yaml"
 
 ### Cross-language smoke test
 
-The optional [Go client](smoke/main.go) uses the checked-out LampOS identity and HTTP tool implementations to call the [Python fixture](smoke/serve.py). The fixture starts a loopback-only OmniMind server with a temporary SQLite catalog, two manuals, a two-segment guide, a two-page PDF, three generated images and a six-second clip indexed in two collections. The smoke command generates its own test keys. It does not need a running LampOS service, external model, or real credentials. Keep the checked-in examples unchanged and configure deployments with copies.
+The optional [Go client](smoke/main.go) uses the checked-out LampOS identity and HTTP tool implementations to call the [Python fixture](smoke/serve.py). The fixture starts a loopback-only OmniMind server with a temporary SQLite catalog, synthetic manuals, policy records, a PDF, generated images and a short clip. The smoke command generates its own test keys. It does not need a running LampOS service, external model, or real credentials. Keep the checked-in examples unchanged and configure deployments with copies.
 
 Install OmniMind's dependencies in your Python environment and prepare the target LampOS checkout with Go and its module dependencies. From that **LampOS checkout**, set `BRIDGE` to the absolute path of this directory and `PYTHON` to the absolute path to the OmniMind Python interpreter. On Windows, the equivalent environment binary is `.venv\Scripts\python.exe`.
 
@@ -199,7 +229,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Success produces fifteen PASS lines covering collection filtering, evidence expansion, exact code lookup with a tag, a cited field check, isolation of adjacent fault codes within a passage, image-to-image similarity, a bidirectional text-to-image binding, a quote verified in a later passage, the page ranks and citations of an indexed PDF, a follow-up that finds another page within that PDF, explicit expansion to a different authorized manual, earlier questions preserving both leading hits and adding a relevant source, both time ranges for an ordered video sequence, document grouping, and the evidence IDs retained by a candidate moment. The test exits after closing the local service. It exercises the real extension parser, runtime delegation, HTTP transport and Python index. Agent management, model tool selection and external deployment still require acceptance testing.
+Expect **20 PASS lines**. The first 15 checks cover search scope, citations, linked images, grouped results, follow-ups, PDF pages and timed video. Five more check the original six-tool grant, explicit tool and collection restrictions, ticket results by firmware, business dates by department, and how conflicts and excessive matches block both answers. The temporary service closes when the test ends. Verify installation and the Agent's tool choice separately.
 
 ### Business acceptance
 
@@ -208,7 +238,8 @@ Send a question about the test manual through the business Agent API. Verify a s
 | Status | Check |
 | --- | --- |
 | 401 | Pinned runtime public keys, signed body, exact public URL, clock and tool name |
-| 403 | App, Agent, account, participant and collection grant. For a media question, also check the operator opt-in. |
+| 403 | App, Agent, account, participant, collection and explicit tool grant. For a media question, also check the operator opt-in. |
 | 413 | Tool argument payload exceeds 16 KiB |
 | 422 | Invalid arguments or evidence unavailable in this scope. LampOS can request corrected input. The ordinary REST API still uses 404 for unavailable evidence. |
+| 429 | The [per-grant rate or concurrency limit](../../docs/usage.md) was reached. Follow `Retry-After`. |
 | 503 | Check policy availability, startup trust settings and the configured inference service |

@@ -206,7 +206,7 @@ func liveManualClient(t *testing.T) *liveManualModel {
 // Neither tool credentials nor the model key are command-line arguments.
 // Start a fresh Python interpreter, pass test material over a pipe, and
 // read the OS-assigned port. The support suite reuses the pipe to verify events.
-func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string, support bool) liveFixture {
+func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.RawMessage, mac string, support, direct bool) liveFixture {
 	t.Helper()
 	python := os.Getenv("OMNI_ACCEPTANCE_PYTHON")
 	if !filepath.IsAbs(python) || !filepath.IsAbs(root) {
@@ -232,7 +232,7 @@ func liveManualServer(t *testing.T, ctx context.Context, root string, jwks json.
 		}
 	})
 	f := liveFixture{in: json.NewEncoder(input), out: json.NewDecoder(io.LimitReader(output, 1<<20))}
-	liveManualCheck(t, f.in.Encode(map[string]any{"jwks": jwks, "mac": mac, "support": support}))
+	liveManualCheck(t, f.in.Encode(map[string]any{"jwks": jwks, "mac": mac, "support": support, "direct": direct}))
 	var port int
 	if f.out.Decode(&port) != nil || port < 1 || port > 65535 {
 		t.Fatal("OMNI_CHECK could not start fixture. Check the installed OmniMind environment and bridge example")
@@ -303,6 +303,86 @@ func (h liveManualHit) matchesManual() bool {
 	return err == nil && len(h.ID) == 32 && h.Doc != "" && h.Current && h.Version == 1 &&
 		h.Title == "published-manuals.txt" && h.Collection == "published-manuals" &&
 		h.Modality == "text" && h.Text == "Maple product version SKU-209"
+}
+
+// This template is stamped by accept.py before compiling the overlay.
+const liveAcceptanceProtocol = "__OMNIMIND_PROTOCOL_SHA256__"
+
+var (
+	liveSKUToken = regexp.MustCompile(`(?i)SKU(?:[._/-][a-z0-9]+|[0-9][a-z0-9]*)(?:[._/-][a-z0-9]+)*`)
+	liveIDToken  = regexp.MustCompile(`[a-fA-F0-9]{32}`)
+)
+
+// The catalog accepts ASCII codes. Chinese text may touch an identifier.
+// A separator between alphanumerics joins the components of a longer code.
+func liveCompleteToken(answer string, start, end int) bool {
+	word := func(i int) bool {
+		if i < 0 || i >= len(answer) {
+			return false
+		}
+		c := answer[i]
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+	}
+	if word(start-1) || word(end) {
+		return false
+	}
+	if start > 0 && strings.IndexByte("._/-", answer[start-1]) >= 0 && word(start-2) {
+		return false
+	}
+	return end == len(answer) || strings.IndexByte("._/-", answer[end]) < 0 || !word(end+1)
+}
+
+func liveManualAnswer(answer string, opened map[string]bool) (bool, bool) {
+	skus := liveSKUToken.FindAllStringIndex(answer, -1)
+	correct := len(skus) > 0
+	for _, span := range skus {
+		if answer[span[0]:span[1]] != "SKU-209" || !liveCompleteToken(answer, span[0], span[1]) {
+			correct = false
+		}
+	}
+	ids := liveIDToken.FindAllStringIndex(answer, -1)
+	if len(ids) != 1 {
+		return correct, false
+	}
+	start, end := ids[0][0], ids[0][1]
+	return correct, liveCompleteToken(answer, start, end) && opened[answer[start:end]]
+}
+
+// This preflight needs neither a model nor a knowledge service.
+func TestOmniMindAcceptanceContract(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	const other = "0123456789abcdef0123456789abcdee"
+	opened := map[string]bool{id: true}
+	for index, test := range []struct {
+		answer         string
+		correct, cited bool
+	}{
+		{"当前SKU-209符合手册，证据编号为" + id + "所示。", true, true},
+		{"SKU-209. [" + id + "]", true, true},
+		{"SKU-209 已作废，当前 SKU-210。" + id, false, true},
+		{"SKU-209 或 sku-210 " + id, false, true},
+		{"SKU-209/2 " + id, false, true},
+		{"SKU-209.1 " + id, false, true},
+		{"SKU-209-A " + id, false, true},
+		{"SKU-209_extra " + id, false, true},
+		{"SKU-2090 " + id, false, true},
+		{"XSKU-209 " + id, false, true},
+		{"AB-SKU-209 " + id, false, true},
+		{"SKU-209 " + other, true, false},
+		{"SKU-209 " + id + " " + other, true, false},
+		{"SKU-209 " + id + " " + id, true, false},
+		{"SKU-209 " + id + "1", true, false},
+		{"SKU-209 z" + id, true, false},
+		{"SKU-209 " + id + "-1", true, false},
+		{"SKU-209 " + id[:31], true, false},
+		{"", false, false},
+	} {
+		correct, cited := liveManualAnswer(test.answer, opened)
+		if correct != test.correct || cited != test.cited {
+			t.Fatalf("manual answer check %d failed", index)
+		}
+	}
+	t.Logf("OMNI_PROTOCOL %s", liveAcceptanceProtocol)
 }
 
 // Verify the committed, authenticated Agent API transcript independently of
@@ -390,13 +470,7 @@ func checkLiveManual(t *testing.T, events []eventInfo, rec store.IngressReceipt)
 			readOK++
 		}
 	}
-	cited := false
-	for id := range opened {
-		if strings.Contains(answer, id) {
-			cited = true
-		}
-	}
-	correct := regexp.MustCompile(`\bSKU-209\b`).MatchString(answer)
+	correct, cited := liveManualAnswer(answer, opened)
 	t.Logf("OMNI_CHECK Agent API valid manual results=%d/%d search=%d verified_reads=%d final_sku=%t exact_citation=%t",
 		searchOK+readOK, attempts, searchOK, readOK, correct, cited)
 	if users != 1 || len(pending) != 0 || searchOK == 0 || readOK == 0 || !correct || !cited {
@@ -405,17 +479,26 @@ func checkLiveManual(t *testing.T, events []eventInfo, rec store.IngressReceipt)
 }
 
 func TestOmniMindLiveAgent(t *testing.T) {
-	runLiveAgent(t, false)
+	runLiveAgent(t, "manual")
 }
 
 func TestOmniMindSupportAgent(t *testing.T) {
-	runLiveAgent(t, true)
+	runLiveAgent(t, "support")
 }
 
-func runLiveAgent(t *testing.T, support bool) {
+func TestOmniMindTicketAgent(t *testing.T) {
+	runLiveAgent(t, "ticket")
+}
+
+func runLiveAgent(t *testing.T, suite string) {
+	support := suite != "manual"
+	direct := suite == "ticket"
 	root := os.Getenv("OMNI_ACCEPTANCE_BRIDGE")
 	if root == "" {
 		t.Skip("use the local synthetic runner")
+	}
+	if os.Getenv("OMNI_ACCEPTANCE_PROTOCOL") != liveAcceptanceProtocol {
+		t.Fatal("OMNI_CHECK protocol mismatch")
 	}
 	// testing.T cancels its context before cleanup. Keep the server alive
 	// until its pipe is closed, then cancel this bounded test context last.
@@ -431,7 +514,9 @@ func runLiveAgent(t *testing.T, support bool) {
 		}
 	}()
 	model := liveManualClient(t)
-	if support {
+	if direct {
+		model.tools = [2]string{"omnimind_ticket", "omnimind_policy"}
+	} else if support {
 		model.tools = [2]string{"omnimind_lookup", "omnimind_review"}
 	}
 
@@ -449,7 +534,7 @@ func runLiveAgent(t *testing.T, support bool) {
 	_, err = rand.Read(random)
 	liveManualCheck(t, err)
 	mac := hex.EncodeToString(random)
-	fixture := liveManualServer(t, ctx, root, jwks, mac, support)
+	fixture := liveManualServer(t, ctx, root, jwks, mac, support, direct)
 	body, endpoints := liveManualTools(t, root, fixture.base, model)
 	tools, err := newBusinessTools(BusinessToolConfig{Endpoints: endpoints}, runtime, func(name string) string {
 		if name == "TEST_MAC" {

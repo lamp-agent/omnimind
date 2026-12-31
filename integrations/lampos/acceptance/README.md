@@ -35,12 +35,31 @@ calls without filling in IDs, repairing arguments or forcing a function.
 
 ## Build and run
 
-Run these commands from the OmniMind checkout. Build once per LampOS revision
-or Go test change. The builder supplies a temporary Go overlay without editing
+Run these commands from the OmniMind checkout. Rebuild after changes to LampOS,
+the acceptance code or the extension manifest. The builder supplies a temporary Go overlay without editing
 LampOS. It uses `go test -c` with one worker, a 200 MiB Go heap target, CGO
 disabled, read-only module files and offline dependency resolution. The memory
 target is soft and linking the gateway can require more. A missing toolchain
 or dependency must be prepared in the build environment first.
+
+The builder stamps the temporary Go source with a digest of the acceptance code
+and extension manifest, ignoring checkout line endings. The runner first executes
+`TestOmniMindAcceptanceContract` offline to check SKU and evidence ID handling
+and compare the embedded digest with the current sources. Only then does it pass
+the local model settings and optional key to the selected test. Rebuild if the
+binary is stale or a source changes during the run. The digest excludes the
+external LampOS checkout, so record that revision separately.
+
+To run only the built-in answer checks and print the build digest, choose the
+command for your platform. Use `accept.py run` to compare against the checkout.
+
+```sh
+./work/agent.test -test.run='^TestOmniMindAcceptanceContract$' -test.v -test.count=1
+```
+
+```powershell
+.\work\agent.test.exe '-test.run=^TestOmniMindAcceptanceContract$' -test.v -test.count=1
+```
 
 ### Linux
 
@@ -70,7 +89,7 @@ binary and model server all use Windows loopback.
 
 ## Five support cases
 
-To evaluate identifier and field checks, use the current [six-tool manifest](../lamp-extension.yaml)
+To evaluate identifier and field checks, use the current [extension manifest](../lamp-extension.yaml)
 and matching OmniMind version. Rebuild the test binary after updating this checkout.
 The support Agent receives only `omnimind_lookup` and `omnimind_review`. The same app
 and account send five Chinese questions in separate sessions. Each actor has an
@@ -128,6 +147,9 @@ step within the case and microseconds since submission at the last checkpoint.
 Otherwise it is `null`. A malformed or out-of-order result stream invalidates
 the recorded verdicts.
 
+- `protocol_mismatch` indicates an outdated build or a failed contract check.
+  `protocol_changed` means a source changed during the run. `protocol_timeout` means
+  the offline check timed out. None of these outcomes earns a score.
 - `model_http_error` indicates a model endpoint HTTP error. For this and other
   request failures (`model_error`), check service availability, protocol and local resources.
 - `unavailable_tool` means the model chose a tool outside the two offered. An
@@ -150,15 +172,17 @@ before comparing runs.
 ## Read the default result
 
 Use `accept.py run` with the binary you just built. Running the gateway
-binary without filters would select unrelated tests. The wrapper selects
-only `^TestOmniMindLiveAgent$`, once. It prints tool names, token counts
+binary without filters would select unrelated tests. After the offline check, the wrapper
+runs `^TestOmniMindLiveAgent$` once. It prints tool names, token counts
 when the server provides them, and verification counts. It suppresses raw
 provider and gateway output. The last line on success is
 `PASS TestOmniMindLiveAgent`.
 
 A pass requires a matching search in `published-manuals`, a read of the
-same current revision and passage, and a final answer containing the correct
-SKU and the exact ID of the opened evidence. The test pairs committed tool
+same current revision and passage, and a final answer with the complete
+`SKU-209` and exactly one full ID of the opened evidence. Both can touch
+Chinese text. A longer code such as `SKU-209/2`, a conflicting `SKU-210`,
+an extended evidence ID or a second ID fails the check. The test pairs committed tool
 calls and results by call ID in the Agent API session events. The second,
 inaccessible manual has a different SKU. The check rejects that value in
 model inputs or public events. The first prompt contains neither SKU.
@@ -194,3 +218,24 @@ accuracy, streaming, the full tool catalog or an external deployment.
 The [scripted tool responses](../../../benchmarks/results/agents/scripted-0.19.json) exercise the LampOS gateway and a temporary OmniMind service on Windows. Both actors completed all five cases in 14 model steps. The loopback responder chose predetermined calls. Its token counts and times do not measure language model performance.
 
 A [separate CPU attempt](../../../benchmarks/results/agents/cpu-timeout-0.19.json) with Qwen3.5-2B-Q4_K_M under load reached the 45-second model limit at step one. All five cases remained unscored. Use `status` and `scored_tickets` before interpreting any totals. The model file, server options and hardware affect completion within the time budget.
+
+A [second Windows CPU run](../../../benchmarks/results/agents/cpu-partial-0.19.json) used eight generation threads and twelve prompt threads. The first four cases produced scored sessions. None completed the required lookup and review. The fifth stopped at the second model request. The report contains no suite score.
+
+## Single-call ticket check
+
+Run the same five cases with `--suite ticket --report work/ticket-agent.json` in place of `--suite support --report work/support-agent.json`. The test Agent now has two explicit grants, `omnimind_ticket` and `omnimind_policy`. The model must choose the ticket tool once and pass just `question`, preserving the original model, firmware, fault code and punctuation.
+
+The library resolves scope and checks the field in a single snapshot. The verifier checks the committed call, applied tags, code, field, result, original lines, offsets, revision and citation IDs. An absent code must produce `reason=no_match`. A known code with no remedy must produce `reason=missing_field`. Extra filters, repeated attempts or an unsupported correct guess fail the workflow check.
+
+The report uses `omnimind-lampos-ticket-v1` with a `valid_tickets` count per case. The two suites use the same questions, materials and final answer checks. Their prompts, available tools and workflow rules differ. Report them separately.
+
+### Results on 0.21.0
+
+The same acceptance code and manifest were used for both sets of runs. Every case requires correct tool use, decision and citations.
+
+| Environment | Lookup and review | One ticket call |
+| --- | --- | --- |
+| Windows, scripted local tool choices | [5/5](../../../benchmarks/results/agents/scripted-support-0.21.json), 14 steps | [5/5](../../../benchmarks/results/agents/scripted-ticket-0.21.json), 10 steps |
+| Ubuntu 24.04 under WSL, Qwen3.5-2B-Q4_K_M | [Interrupted](../../../benchmarks/results/agents/cpu-support-0.21.json) after three failed workflows, timeout on case four, step two | [0/5](../../../benchmarks/results/agents/cpu-ticket-0.21.json), no tool receipts |
+
+Local inference used llama.cpp b13171 with eight generation threads, twelve prompt threads, one slot and prompt caching on a shared i9-13900KF. Only the absent-code decision was correct in the single-call trial. Check the committed arguments, tool results and cited sources before using a reply. Escalate cases with no verified receipt.

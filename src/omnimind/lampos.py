@@ -22,7 +22,9 @@ from starlette.concurrency import run_in_threadpool
 
 from .activity import admit_lamp, observed
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
+from .policy import PolicyRequest, resolve_policy
 from .storage import check_collection
+from .ticket import TicketRequest, resolve_ticket
 from .types import Principal
 
 if TYPE_CHECKING:
@@ -36,7 +38,8 @@ _ID = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^\S(?:[^\x00\
 _SOURCE_ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
 _QUESTION = Annotated[str, Field(min_length=1, max_length=2048, pattern=r"\S")]
 _MODALITY = Literal["text", "image", "audio", "video", "pdf"]
-_TOOLS = (
+# Keep pre-1.12 grants stable. Publishing another tool must never expand implicit access.
+_DEFAULT_TOOLS = (
     "omnimind_search",
     "omnimind_evidence",
     "omnimind_sequence",
@@ -44,6 +47,7 @@ _TOOLS = (
     "omnimind_lookup",
     "omnimind_review",
 )
+_TOOLS = (*_DEFAULT_TOOLS, "omnimind_ticket", "omnimind_policy")
 
 
 class _Strict(BaseModel):
@@ -59,7 +63,7 @@ class _Grant(_Strict):
     actor_type: Literal["HUMAN", "SYSTEM", "AGENT"]
     kb_tenant: _ID
     collections: list[_ID] = Field(min_length=1, max_length=64)
-    tools: list[str] = Field(default_factory=lambda: list(_TOOLS), max_length=len(_TOOLS))
+    tools: list[str] = Field(default_factory=lambda: list(_DEFAULT_TOOLS), max_length=len(_TOOLS))
     media_review: bool = False
 
     @model_validator(mode="after")
@@ -416,6 +420,34 @@ def router(kb: KnowledgeBase) -> APIRouter:
     """Pin trust settings on startup and re-read grants on each tool call."""
     policy = _Policy(Path(os.environ["OMNIMIND_LAMP_CONFIG"]))
     api = APIRouter(prefix=_PREFIX, tags=["LampOS"])
+
+    async def resolve(request: Request, action: Literal["ticket", "policy"]) -> dict:
+        who, raw, _ = await policy.authorize(request, action)
+        model, resolver = (
+            (TicketRequest, resolve_ticket)
+            if action == "ticket"
+            else (PolicyRequest, resolve_policy)
+        )
+        try:
+            q = model.model_validate_json(raw)
+            # The tool schema accepts omitted optional filters, never null filters.
+            if any(getattr(q, name) is None for name in q.model_fields_set):
+                raise ValueError
+            if q.collection is not None and q.collection not in who.collections:
+                raise HTTPException(403, "Collection unavailable")
+            return observed(await run_in_threadpool(resolver, kb, who, q))
+        except (KeyError, FileNotFoundError) as exc:
+            raise HTTPException(422, "Evidence unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, f"Invalid {action} arguments") from exc
+
+    @api.post("/ticket")
+    async def ticket(request: Request) -> dict:
+        return await resolve(request, "ticket")
+
+    @api.post("/policy")
+    async def policy_field(request: Request) -> dict:
+        return await resolve(request, "policy")
 
     @api.post("/lookup")
     async def lookup_code(request: Request) -> dict:
