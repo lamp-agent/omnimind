@@ -19,6 +19,10 @@ from .vector_cache import VectorBlocks
 
 _KINDS = {"text", "audio", "video", "pdf", "image"}
 
+# Drive short seq lists by the integer primary key. With DISTINCT, SQLite
+# may otherwise start at documents and walk every chunk of each visible book.
+_CANDIDATE_JOIN = "chunks c CROSS JOIN documents d ON d.id=c.doc"
+
 
 def _row_scores(vecs, queries, measure=None, *, signed=False):
     """Return one independent score per row, without keeping any input vectors alive."""
@@ -411,7 +415,7 @@ class Retriever:
                 page = sorted(lexical_hits.keys() | semantic_hits.keys())
                 identity = "c.doc,c.page" if pdf_pages else "c.doc"
                 docs = db.execute(
-                    f"""SELECT DISTINCT {identity} FROM {JOIN} WHERE {page_where}
+                    f"""SELECT DISTINCT {identity} FROM {_CANDIDATE_JOIN} WHERE {page_where}
                         AND c.seq IN (SELECT value FROM json_each(?))""",
                     [*args, json.dumps(page)],
                 )
@@ -429,7 +433,7 @@ class Retriever:
                 dense = dict(sorted(dense.items(), key=lambda p: (-p[1], p[0])))
                 sparse = dict(sorted(sparse.items(), key=lambda p: (-p[1], p[0])))
             evidence = db.execute(
-                f"""SELECT {FIELDS} FROM {JOIN}
+                f"""SELECT {FIELDS} FROM {_CANDIDATE_JOIN}
                   WHERE {where} AND c.seq IN (SELECT value FROM json_each(?)) ORDER BY c.seq""",
                 [*params, json.dumps(candidates)],
             )

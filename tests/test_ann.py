@@ -307,3 +307,47 @@ def test_rerank_rechecks_scope_and_visits_only_candidate_rows(tmp_path, monkeypa
         assert len(ticks) < 100
     finally:
         kb.close()
+
+
+@pytest.mark.parametrize("pdf_pages", [False, True])
+def test_grouped_search_visits_only_candidates(tmp_path, monkeypatch, pdf_pages):
+    """A full pool triggers distinct group selection and the final citation lookup."""
+    kb, vectors = _populate(tmp_path, rows=25000, dim=8)
+    # Deliberately include two unauthorized IDs in the otherwise full candidate pool.
+    candidates = dict.fromkeys(range(1, 401), 0.7)
+    monkeypatch.setattr(kb._retriever, "_dense", lambda *args, **kwargs: candidates.copy())
+    ticks = 0
+
+    def count_steps():
+        nonlocal ticks
+        ticks += 1
+        return 0
+
+    try:
+        if pdf_pages:
+            with kb.connection(write=True) as db:
+                db.execute("UPDATE chunks SET modality='pdf',page=1")
+        with kb.connection() as db:
+            db.set_progress_handler(count_steps, 100)
+            try:
+                hits = kb._retriever.search(
+                    _PUBLIC,
+                    "needle",
+                    None,
+                    "public",
+                    ["pdf"] if pdf_pages else None,
+                    1,
+                    "dense",
+                    None,
+                    None,
+                    group_by="document",
+                    snapshot=db,
+                    pdf_pages=pdf_pages,
+                    encoded=vectors[:1],
+                )
+            finally:
+                db.set_progress_handler(None, 0)
+        assert [hit["document_id"] for hit in hits] == ["shown"]
+        assert ticks < 1000
+    finally:
+        kb.close()

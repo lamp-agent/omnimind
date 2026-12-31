@@ -134,3 +134,19 @@ Every corresponding list of five IDs matched in order. For the million-row docum
 To repeat, use the [paired runner](../benchmarks/ann_pair.py) with `--exact-only evidence` or `--exact-only document` and `--previous-src` pointing at the trusted [0.19.0](https://github.com/lamp-agent/omnimind/tree/d4381f54c6725fc9fab2d39a2f6b6ff5ba1fc56c) source directory. Keep the same `ann` environment for both versions.
 
 百万条 64 维合成向量上，合并候选的改动降低了按文档检索的 CPU 开销。六组成对测试中，两种模式的前五名顺序都保持一致。10 万条 768 维向量查证据时，稠密检索一次出现 298.1 毫秒的 P95。请用真实维度和业务查询单独验收。
+
+## Group lookup by candidate ID
+
+The first grouping pass may need to distinguish 400 passages from one book from 400 different books. On SQLite 3.45.1 a `DISTINCT` query sometimes read every passage of each visible book to make this decision. Version 0.19.2 starts both group selection and evidence lookup at the candidate IDs. Both stages still apply the same visibility rules and operate in one snapshot. A [regression test](../tests/test_ann.py) counts SQLite instructions on a 25,000-row document, including two out-of-scope candidates. It covers whole documents and PDF pages.
+
+The same exact-only document protocol ran in [0.19.1](https://github.com/lamp-agent/omnimind/tree/a64afa8b82c349c262c51d40ecb5ca04579d2c1a), 0.19.2, 0.19.2, 0.19.1 order. Each cell shows two warm P95 measurements in milliseconds, 32 requests per measurement. The queries use synthetic embeddings. The figures exclude model inference and network time.
+
+| Rows × dimensions | 0.19.1 dense | 0.19.2 dense | 0.19.1 hybrid | 0.19.2 hybrid |
+| --- | ---: | ---: | ---: | ---: |
+| [100k × 64](../benchmarks/results/scale/group/scale-100000-document.json) | 64.1 / 49.6 | 24.5 / 31.5 | 63.9 / 54.9 | 25.8 / 50.3 |
+| [100k × 768](../benchmarks/results/scale/group/wide-100000-document.json) | 81.2 / 99.9 | 66.3 / 78.7 | 91.2 / 141.7 | 98.8 / 88.3 |
+| [1M × 64](../benchmarks/results/scale/group/scale-1000000-document.json) | 510.1 / 621.6 | 195.5 / 149.7 | 400.1 / 431.5 | 161.4 / 177.7 |
+
+On every panel and mode all 160 top-five IDs stayed in the same positions. All 24 questions with a designated target retained it at rank one. The million-row hybrid runs took 4.34 and 4.16 CPU seconds, compared with 9.47 and 10.18 for 0.19.1. The 768-dimensional hybrid measurements overlap.
+
+按文档或 PDF 页合并候选时，现在先查候选编号，再核对原件及权限。百万条 64 维合成向量上，32 次混合检索消耗的 CPU 时间由约 10 秒降到约 4 秒。每组前五名的编号与顺序保持一致。10 万条 768 维的两组混合检索耗时有重叠，无法据此推断所有维度都会同样加速。
