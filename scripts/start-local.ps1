@@ -70,6 +70,8 @@ param(
     [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $QueryCacheTTL,
     [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $CandidateCacheEntries,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $VectorCacheMB,
     [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $VectorSpillMB,
@@ -174,6 +176,7 @@ if ($PSBoundParameters.ContainsKey('QueryBatchSize')) { $parameters += "--query-
 if ($PSBoundParameters.ContainsKey('E5ResidentLayers')) { $parameters += "--e5-resident-layers=$E5ResidentLayers" }
 if ($PSBoundParameters.ContainsKey('QueryCacheMB')) { $parameters += "--query-cache-mb=$QueryCacheMB" }
 if ($PSBoundParameters.ContainsKey('QueryCacheTTL')) { $parameters += "--query-cache-ttl=$QueryCacheTTL" }
+if ($PSBoundParameters.ContainsKey('CandidateCacheEntries')) { $parameters += "--candidate-cache-entries=$CandidateCacheEntries" }
 if ($PSBoundParameters.ContainsKey('VectorCacheMB')) { $parameters += "--vector-cache-mb=$VectorCacheMB" }
 if ($PSBoundParameters.ContainsKey('VectorSpillMB')) { $parameters += "--vector-spill-mb=$VectorSpillMB" }
 if ($PSBoundParameters.ContainsKey('RequestsPerMinute')) { $parameters += "--requests-per-minute=$RequestsPerMinute" }
@@ -210,6 +213,7 @@ limits = {
     "--e5-resident-layers": ("-E5ResidentLayers", 28),
     "--query-cache-mb": ("-QueryCacheMB", 256),
     "--query-cache-ttl": ("-QueryCacheTTL", 86400),
+    "--candidate-cache-entries": ("-CandidateCacheEntries", 1024),
     "--vector-cache-mb": ("-VectorCacheMB", 65536),
     "--vector-spill-mb": ("-VectorSpillMB", 65536),
     "--requests-per-minute": ("-RequestsPerMinute", 60000),
@@ -242,6 +246,7 @@ batch_ms = parsed.get("--query-batch-ms", 0)
 batch_size = parsed.get("--query-batch-size", 4)
 cache_mb = parsed.get("--query-cache-mb", 4 if neural else 0)
 cache_ttl = parsed.get("--query-cache-ttl", 300)
+candidate_entries = parsed.get("--candidate-cache-entries", 0)
 vector_mb = parsed.get("--vector-cache-mb", 64)
 spill_mb = parsed.get("--vector-spill-mb", 0)
 rate = parsed.get("--requests-per-minute", 0)
@@ -285,6 +290,7 @@ for name in list(os.environ):
         del os.environ[name]
 os.environ.update(OMNIMIND_HOME=data, OMNIMIND_ENCODER=encoder, OMNIMIND_OCR=ocr,
                   OMNIMIND_QUERY_CACHE_MB=str(cache_mb), OMNIMIND_QUERY_CACHE_TTL=str(cache_ttl),
+                  OMNIMIND_CANDIDATE_CACHE_ENTRIES=str(candidate_entries),
                   OMNIMIND_QUERY_BATCH_MS=str(batch_ms), OMNIMIND_QUERY_BATCH_SIZE=str(batch_size),
                   OMNIMIND_CACHE_MB=str(vector_mb), OMNIMIND_VECTOR_SPILL_MB=str(spill_mb),
                   OMNIMIND_REQUESTS_PER_MINUTE=str(rate), OMNIMIND_MAX_INFLIGHT=str(inflight),
@@ -477,6 +483,8 @@ try:
     print(f"Text query cache: {'on' if cache_enabled else 'off'} | "
           f"{cache_mb} MiB | TTL {cache_ttl} s"
           + (" | Vector budget excludes bookkeeping." if cache_enabled else ""), flush=True)
+    if candidate_entries:
+        print(f"Candidate cache: {candidate_entries if cache_ttl else 0} entries | TTL {cache_ttl} s", flush=True)
     print(f"Indexed vectors: RAM {vector_mb} MiB | Temporary disk {spill_mb} MiB", flush=True)
     print(f"Per grant: requests/min {rate or 'off'} | In flight {inflight or 'off'}", flush=True)
     print(f"Upload limit: {upload_mb} MiB/file | Audit: {'on' if audit else 'off'}", flush=True)

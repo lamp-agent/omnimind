@@ -72,3 +72,19 @@ E5 左侧补齐输入后取最后一个有效词元，Gemma 对有效位置求�
 Use `-QueryBatchMS 6 -QueryBatchSize 4` to opt into groups of up to four short questions in a six-millisecond window. The launcher requires a built-in neural profile and a nonzero query cache and TTL. These flags are separate from the [vector block budgets](vector-cache.md). Compare the [measured rankings and latency](encoder-latency.md) for the intended model before deployment.
 
 Windows 启动器用 `-QueryBatchMS 6 -QueryBatchSize 4` 启用短问题合批。默认关闭。需要本地神经模型和非零的查询缓存容量与有效期。合批可能影响数值和排序，建议在自己的资料上比较后再选用。
+
+## Reusing candidate scores
+
+For repeated questions on a large library, try `OMNIMIND_CANDIDATE_CACHE_ENTRIES=32` or `-CandidateCacheEntries 32` on Windows. The default is 0 (off), the maximum is 1,024. Entries share `OMNIMIND_QUERY_CACHE_TTL` (300 seconds by default, 0 disables reuse). This setting works independently of the embedding memory budget, including with the built-in local encoder.
+
+For a current text search using exact retrieval, the service can reuse the first lists of lexical and dense scores. Each entry holds a keyed digest, a deadline and up to 400 pairs per list (12,800 bytes of numeric data plus bookkeeping). The key includes the catalog ID and publication counter read inside the search transaction, subject and permissions, search options and exact vector bytes. Changing the library, including from a second process, invalidates reuse for subsequent read transactions. A concurrent search already in progress can still see its original snapshot. Matching cold requests can share a scan. A busy service with many distinct questions may see extra waiting and little benefit.
+
+The service re-reads permitted rows and ranks the evidence on every request. No query text, document text or response is stored in this cache. File and history searches, evidence lookups, PDF page grouping, additional pages, approximate search, audio expert scoring and custom encoders bypass it. Use a fresh process after restoring a backup. See the [full-corpus comparison](public-support.md) for measurement conditions.
+
+### 重复检索的候选分数
+
+同一个问题经常重复出现时，可以设置 `OMNIMIND_CANDIDATE_CACHE_ENTRIES=32`，Windows 启动器用 `-CandidateCacheEntries 32`。默认关闭，最多 1,024 条。有效期与 `OMNIMIND_QUERY_CACHE_TTL` 共用，默认 300 秒，设为 0 即关闭。它与查询向量缓存的容量相互独立，内置本地编码器也能用。
+
+在当前版本上用文字做精确检索时，服务可复用第一批关键词和向量候选。每条记录有摘要、过期时间和两组编号与分数，数值部分最多 12,800 字节。库标识、发布序号、访问者、权限、检索条件和向量内容都要一致才能复用。其他进程更新资料后，新查询会读取新的发布序号。已经开始的查询仍按原快照完成。相同请求同时到达时可以共用一次扫描。如果每次都问不同的问题，等待开销可能超过收益。
+
+每次检索都会重新按权限取回原文并排序。该缓存不保存问题原文、文档内容或最终答复。文件查询、历史版本、证据回查、PDF 按页分组、后续补查、近似检索、音频专家打分和自定义编码器都跳过该缓存。还原备份后，请重新启动服务。

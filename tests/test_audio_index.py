@@ -217,7 +217,7 @@ def test_expert_shortlist_receives_native_scores(tmp_path, monkeypatch):
     kb.ingest(OWNER, _wav(tmp_path / "b.wav", 300), "open")
 
     # Even if the native index misses all candidates the expert can recover one.
-    def missed(*_, signed=False):
+    def missed(*_, signed=False, ann="exact"):
         assert not signed  # The audio expert merges positive scores only.
         return {}
 

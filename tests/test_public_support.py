@@ -348,3 +348,37 @@ def test_channel_comparison_rejects_conflicting_modes(tmp_path):
         with pytest.raises(ValueError, match="Channel comparison"):
             run.evaluate(data=tmp_path, compare_channels=True, **options)
     assert not (tmp_path / "indexes").exists()
+
+
+def test_repeat_pairs_prime_each_question_and_check_real_hits(tiny, monkeypatch):
+    from omnimind.candidate_cache import CandidateCache
+
+    data, _ = tiny
+    options = dict(data=data, corpus="full", queries="all", compare_repeats=True)
+    monkeypatch.setenv("OMNIMIND_CANDIDATE_CACHE_ENTRIES", "19")
+    report = run.evaluate(**options)
+    assert report["protocol"] == "omnimind-beir-tex-repeats-v1"
+    assert report["candidate_cache_entries"] == report["priming_calls_per_pair"] == 1
+    for mode in ("lexical", "hybrid", "dense"):
+        section = report["paired_search"][mode]
+        assert section["equal_rankings"] == 3
+        for measure in ("wall", "cpu"):
+            assert section[measure]["rescan"]["calls"] == section[measure]["reuse"]["calls"] == 3
+            assert len(section[measure]["reuse_minus_rescan_ms"]["interval_95"]) == 2
+    assert str(data) not in json.dumps(report) and "Private title" not in json.dumps(report)
+    monkeypatch.setattr(CandidateCache, "read", lambda self, key, collect: collect())
+    with pytest.raises(RuntimeError, match="missed its primed"):
+        run.evaluate(**options)
+
+
+def test_repeat_comparison_rejects_conflicting_modes(tmp_path):
+    for options in (
+        {"compare_rerank": tmp_path},
+        {"index_only": True},
+        {"check_data": True},
+        {"compare_fts": True},
+        {"compare_channels": True},
+    ):
+        with pytest.raises(ValueError, match="Repeat comparison"):
+            run.evaluate(data=tmp_path, compare_repeats=True, **options)
+    assert not (tmp_path / "indexes").exists()

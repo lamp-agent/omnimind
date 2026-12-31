@@ -400,7 +400,59 @@ def _compare_channels(kb, panel, allowed):
     )
 
 
-def _paired_search(panel, search, label, modes, plans, *, pure=None):
+def _compare_repeats(kb, panel, allowed):
+    """Independently seed one entry, then replay with and without that entry in both orders."""
+    from omnimind.candidate_cache import CandidateCache
+
+    retriever = kb._retriever
+    if retriever.candidate_cache.capacity:
+        raise RuntimeError("The repeat control needs the candidate cache disabled")
+    enabled = read = None
+    disabled = retriever.candidate_cache
+    reused = 0
+
+    def must_hit(key, collect):
+        def unexpected():
+            raise RuntimeError("The repeated search missed its primed entry")
+
+        nonlocal reused
+        reused += 1
+        return read(key, unexpected)
+
+    def prime(query, mode):
+        # A fresh cache per pair prevents reuse from earlier questions.
+        nonlocal enabled, read
+        with patch.dict(os.environ, OMNIMIND_CANDIDATE_CACHE_ENTRIES="1"):
+            enabled = CandidateCache(300)
+        read = enabled.read
+        capture = {}
+        with patch.object(retriever, "candidate_cache", enabled):
+            ids, _ = _rank(kb, allowed, query, mode, capture=capture)
+        return ids, capture["hits"]
+
+    def search(query, mode, plan):
+        active = plan == "reuse"
+        capture = {}
+        before = reused
+        with (
+            patch.object(retriever, "candidate_cache", enabled if active else disabled),
+            patch.object(enabled, "read", must_hit),
+        ):
+            ids, wall = _rank(kb, allowed, query, mode, capture=capture)
+        if reused - before != int(active):
+            raise RuntimeError("Unexpected number of candidate cache hits")
+        return ids, capture["hits"], (wall, capture["cpu"])
+
+    report = _paired_search(panel, search, "repeats", MODES, ("rescan", "reuse"), prime=prime)
+    return {
+        **report,
+        "priming_calls_per_pair": 1,
+        "candidate_cache_entries": 1,
+        "candidate_cache_ttl_s": 300,
+    }
+
+
+def _paired_search(panel, search, label, modes, plans, *, pure=None, prime=None):
     left, right = plans
     samples = {mode: {plan: [] for plan in plans} for mode in modes}
     matched = Counter()
@@ -408,18 +460,21 @@ def _paired_search(panel, search, label, modes, plans, *, pure=None):
     # Prime vector blocks and SQLite's file cache without charging the first arm.
     warm = next(iter(panel.questions.values()))
     for mode in modes:
+        if prime is not None:
+            prime(warm, mode)
         for plan in plans:
             search(warm, mode, plan)
     if pure is not None:
         pure.clear()
     for i, query in enumerate(panel.questions.values()):
         for mode in modes if i % 4 < 2 else modes[::-1]:
+            seed = prime(query, mode) if prime is not None else None
             observed = []
             for plan in plans if i % 2 == 0 else plans[::-1]:
                 ids, evidence, pair = search(query, mode, plan)
                 observed.append((ids, evidence))
                 samples[mode][plan].append(pair)
-            if observed[0] != observed[1]:
+            if observed[0] != observed[1] or (seed is not None and seed != observed[0]):
                 raise RuntimeError("Search paths returned different ordered evidence or scores")
             matched[mode] += 1
             hits[mode] += len(ids)
@@ -465,6 +520,7 @@ def evaluate(
     compare_rerank=None,
     compare_fts=False,
     compare_channels=False,
+    compare_repeats=False,
 ):
     if max_new is not None and (not index_only or max_new < 1):
         raise ValueError("Use --max-new with --index-only and a positive count")
@@ -472,6 +528,15 @@ def evaluate(
         raise ValueError("Expected a vector cache in 0..65536 MiB")
     config = _configuration(encoder, gemma_path, device, dtype)
     config["OMNIMIND_CACHE_MB"] = str(cache_mb)
+    if compare_repeats and (
+        index_only
+        or check_data
+        or compare_rerank is not None
+        or compare_fts
+        or compare_channels
+        or encoder != "local"
+    ):
+        raise ValueError("Repeat comparison requires local retrieval on the scored queries")
     if compare_channels and (
         index_only or check_data or compare_rerank is not None or compare_fts or encoder != "local"
     ):
@@ -519,7 +584,9 @@ def evaluate(
             if index_only:
                 return report
             report["access"] = _grants(kb, panel, allowed)
-            if compare_channels:
+            if compare_repeats:
+                report.update(_compare_repeats(kb, panel, allowed))
+            elif compare_channels:
                 report.update(_compare_channels(kb, panel, allowed))
             elif compare_fts:
                 report.update(_compare_fts(kb, panel, allowed))
@@ -557,6 +624,11 @@ def main():
         "--compare-channels",
         action="store_true",
         help="Time local vector projection with and without skipping unused media channels",
+    )
+    mode.add_argument(
+        "--compare-repeats",
+        action="store_true",
+        help="Verify and time an immediate repeat search with and without candidate reuse",
     )
     mode.add_argument("--index-only", action="store_true")
     mode.add_argument("--check-data", action="store_true")

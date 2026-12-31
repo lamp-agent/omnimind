@@ -77,6 +77,9 @@ def _launch(home, action, options):
                 assert kb._retriever._budget == int(os.environ[RAM]) * 1024**2
                 assert kb._retriever._cache.disk_limit == int(os.environ[DISK]) * 1024**2
                 assert kb._retriever._cache._root == home
+                assert kb._retriever.candidate_cache.capacity == int(
+                    os.environ["OMNIMIND_CANDIDATE_CACHE_ENTRIES"]
+                )
                 app = serve.call_args.args[0]
                 boundary = next(m.kwargs for m in app.user_middleware if "usage" in m.kwargs)
                 usage = boundary["usage"]
@@ -242,3 +245,16 @@ def test_powershell_forwards_both_memory_and_disk_budgets(tmp_path):
         invalid = subprocess.run([*base, option, "1.5"], capture_output=True, timeout=60)
         assert invalid.returncode != 0
     assert not home.exists()
+
+
+@pytest.mark.parametrize("action", ["check", "serve"])
+def test_candidate_cache_is_opt_in_and_capped(tmp_path, monkeypatch, action, capsys):
+    name = "OMNIMIND_CANDIDATE_CACHE_ENTRIES"
+    monkeypatch.setenv(name, "63")
+    home = tmp_path / "library"
+    assert _launch(home, action, ())[name] == "0"
+    settings = _launch(home, action, ("--candidate-cache-entries=128", "--query-cache-ttl=60"))
+    assert settings[name] == "128"
+    assert "Candidate cache: 128 entries | TTL 60 s" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="CandidateCacheEntries"):
+        _launch(home, action, ("--candidate-cache-entries=1025",))

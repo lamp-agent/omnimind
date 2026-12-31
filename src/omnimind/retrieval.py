@@ -7,11 +7,13 @@ import math
 import os
 import re
 from contextlib import closing, nullcontext
+from functools import partial
 
 import numpy as np
 
 from . import lexical
-from .embeddings import is_e5
+from .candidate_cache import CandidateCache
+from .embeddings import Encoder, is_e5
 from .query_cache import QueryCache
 from .rerank import LogitCache
 from .storage import FIELDS, JOIN, hit_view, scope
@@ -174,6 +176,7 @@ class Retriever:
     def __init__(self, kb):
         self.kb = kb
         self.query_cache = QueryCache(kb.encoder)
+        self.candidate_cache = CandidateCache(self.query_cache.ttl_seconds)
         self.logit_cache = LogitCache(self.query_cache.ttl_seconds)
         self._cache = VectorBlocks(getattr(kb, "root", None))
         self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
@@ -183,15 +186,16 @@ class Retriever:
         return self._cache.memory_bytes
 
     def close(self):
+        self.candidate_cache.close()
         self._cache.close()
 
-    def _dense(self, db, where, params, queries, k, *, signed=False):
+    def _dense(self, db, where, params, queries, k, *, signed=False, ann="exact"):
         measure = getattr(self.kb.encoder, "similarities", None)
 
         def score(block):
             return _score_block(block, queries, k, measure, signed=signed)
 
-        if os.getenv("OMNIMIND_ANN", "exact") == "usearch":
+        if ann == "usearch":
             from .ann import candidates
 
             keys = candidates(self.kb.root, db, where, params, queries, k)
@@ -395,6 +399,62 @@ class Retriever:
                     queries = self.query_cache.encode(self.kb, who, query, collection)
                 else:
                     queries = self._queries(db, who, query, file, evidence_id, as_of)
+
+            # Use one ANN setting for the cache decision and all pages of this search.
+            ann = os.getenv("OMNIMIND_ANN", "exact")
+
+            def collect(page_where, args, window):
+                lexical_hits = {}
+                semantic_hits = {}
+                if words and mode != "dense" and not only_audio:
+                    lexical_hits = _lexical(
+                        db,
+                        expression,
+                        page_where,
+                        args,
+                        pool,
+                        window=window,
+                    )
+                if queries is not None:
+                    native_where = page_where
+                    if expert:
+                        # Only silent videos have visual fallback. An audio-only
+                        # digital silence may still match a filename via FTS.
+                        native_where += """ AND c.modality <> 'audio' AND NOT EXISTS (
+                            SELECT 1 FROM audio_vectors a WHERE a.seq=c.seq AND a.vec IS NOT NULL)"""
+                    semantic_hits = self._dense(
+                        db, native_where, args, queries, pool, signed=signed, ann=ann
+                    )
+                return lexical_hits, semantic_hits
+
+            cache_key = None
+            if (
+                self.candidate_cache.capacity
+                and type(self.kb.encoder) is Encoder
+                and not expert
+                and not pdf_pages
+                and file is None
+                and not evidence_id
+                and as_of is None
+                and snapshot is None
+                and encoded is None
+                and ann == "exact"
+            ):
+                # Read the generation in the same transaction that fetches the
+                # authorized evidence below. Never reuse a final response.
+                request = (
+                    self.kb.encoder.name,
+                    query,
+                    expression,
+                    where,
+                    params,
+                    mode,
+                    limit,
+                    group_by,
+                    signed,
+                    pool,
+                )
+                cache_key = self.candidate_cache.key(db, who, collection, request, queries)
             excluded = set()
             sound_query = {}
             while True:
@@ -407,30 +467,15 @@ class Retriever:
                     else:
                         page_where += " AND c.doc NOT IN (SELECT value FROM json_each(?))"
                     args.append(json.dumps(sorted(excluded)))
-                lexical_hits = {}
-                semantic_hits = {}
-                if words and mode != "dense" and not only_audio:
-                    lexical_hits = _lexical(
-                        db,
-                        expression,
-                        page_where,
-                        args,
-                        pool,
-                        # Narrow scopes and later pages commonly need results
-                        # outside the global prefix. Use one scoped pass there.
-                        window=not (excluded or modalities or as_of or evidence_id or snapshot),
+                # Narrow scopes and later pages often need hits beyond the global prefix.
+                window = not (excluded or modalities or as_of or evidence_id or snapshot)
+                if cache_key is not None and not excluded:
+                    lexical_hits, semantic_hits = self.candidate_cache.read(
+                        cache_key, partial(collect, page_where, args, window)
                     )
-                    sparse.update(lexical_hits)
-                if queries is not None:
-                    native_where = page_where
-                    if expert:
-                        # Only silent videos have visual fallback. An audio-only
-                        # digital silence may still match a filename via FTS.
-                        native_where += """ AND c.modality <> 'audio' AND NOT EXISTS (
-                            SELECT 1 FROM audio_vectors a WHERE a.seq=c.seq AND a.vec IS NOT NULL)"""
-                    semantic_hits = self._dense(
-                        db, native_where, args, queries, pool, signed=signed
-                    )
+                else:
+                    lexical_hits, semantic_hits = collect(page_where, args, window)
+                sparse.update(lexical_hits)
                 if expert:
                     merged, scores = audio.score(
                         db,
