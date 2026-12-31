@@ -88,3 +88,40 @@ python -m benchmarks.public_support_references --repo /path/to/results --mirror 
 ~~~
 
 外部对照只用于全量语料和全部问题。按 ID 逐条核对后，两套数据的标题、正文、问题和标注全部相同。快照里 245 个文件有 40 个版本不同或缺失、2 个缺少所需元数据，保留 203 份记录，涉及 201 个模型目录。BM25S 的 nDCG@10 为 0.24397，记录中位数为 0.28135，最高记录为 0.62953。训练集、输入格式、提示词和计算量存在差异。抽样结果不参与这项对照。
+
+## Results on the full collection · 全量结果
+
+[0.15.0 report](../benchmarks/results/public-support.json) · [Source](https://github.com/lamp-agent/omnimind/tree/2c01c1e8d3df447f85b8a62d537b3d02d5c48b6a) · 68,184 posts · 133,232 segments · 2,906 questions
+
+| Method | Hit@1 | Hit@10 | Recall@10 | MRR@10 | nDCG@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lexical | 18.55% | 34.48% | 29.86% | 0.23639 | 0.23669 |
+| Local dense | 13.32% | 26.84% | 22.18% | 0.17437 | 0.17172 |
+| Local hybrid | 19.89% | 36.30% | 31.43% | 0.25012 | 0.24943 |
+
+The first ten results include at least one judged duplicate on **1,055 questions** with local hybrid search and **1,002** with lexical search. On nDCG@10, hybrid wins 278 comparisons, loses 91 and ties 2,537. The mean gain is **0.01274** with a paired 95% interval of **[0.01008, 0.01540]**. The hybrid score is above the BM25S reference and below the median in the snapshot above. Unjudged posts count as nonrelevant.
+
+The index was built on Windows and reopened and verified on Ubuntu 24.04 under WSL on the same i9-13900KF. Search used Python 3.12.3, SQLite 3.45.1, a 1,024 MiB vector cache and the built-in CPU encoder. The report records a verification of all 68,184 existing documents, with zero new documents. Do not use its index time as the cost of building an empty library.
+
+按前十名是否出现已标注的重复问题计算，混合检索比关键词检索多命中 53 题，首位命中从 539 题增至 578 题。还有 1,851 题在前十找不到已标注的重复问题。混合检索的 nDCG@10 超过上面的 BM25S 参考值，低于收录记录的中位数。这里衡量的是原帖检索，无法据此推断解决工单的比例。计时从已有索引开始，建库时间需单独测量。
+
+## Choosing an encoder on the smaller panel · 小样本模型选择
+
+| 2,048 posts, 128 questions | nDCG@10 | Recall@10 | Hit@1 | Hit@10 |
+| --- | ---: | ---: | ---: | ---: |
+| [Lexical](../benchmarks/results/tex/sample-local.json) | 0.51338 | 63.14% | 54 | 85 |
+| [Local hybrid](../benchmarks/results/tex/sample-local.json) | 0.51851 | 64.18% | 52 | 86 |
+| [Gemma dense](../benchmarks/results/tex/sample-gemma.json) | 0.67526 | 77.72% | 74 | 103 |
+| [Gemma hybrid](../benchmarks/results/tex/sample-gemma.json) | 0.68697 | 80.46% | 75 | 106 |
+| [Local hybrid + reranker](../benchmarks/results/tex/sample-rerank.json) | 0.57075 | 66.00% | 66 | 89 |
+
+Both 0.21.0 encoder runs used the same 3,894 segments, 171 judged pairs and a 256 MiB cache. The local hybrid gain over lexical is 0.00514 [−0.00598, 0.01509]. The interval includes zero. Gemma hybrid gains 0.17360 [0.11394, 0.23390] over lexical and wins 56 questions with 11 losses and 61 ties. On two CPU threads in FP32 its P95 was 415 ms.
+
+The 0.24.0 [reranker](rerank.md) test alternates two hybrid searches per question on one index. A single ONNX CPU thread improves nDCG@10 by 0.05223 [0.02097, 0.08559] over local hybrid, with 26 wins, 16 losses and 86 ties. Its median search time rises from 37 ms to 4,759 ms. The model remains optional. Reproduce after placing the model files at the indicated paths. Set `OMP_NUM_THREADS=2` and `MKL_NUM_THREADS=2` for the Gemma run.
+
+~~~sh
+python -m benchmarks.public_support --encoder gemma --gemma-path models/embeddinggemma-2 --device cpu --dtype float32 --output work/tex-gemma.json
+python -m benchmarks.public_support --compare-rerank models/reranker --output work/tex-rerank.json
+~~~
+
+小样本保留了所选 128 题的全部标注正例，候选帖子缩减到 2,048 条。Gemma 混合检索的首位命中从关键词的 54 题升到 75 题。本地特征配合重排也有改善，但单线程 CPU 中位耗时从 37 毫秒增加到约 4.76 秒。对延迟敏感的应用可以先试 Gemma。选型时请在实际语料规模下复测，尤其不能用这组成绩替代全量结果。

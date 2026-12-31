@@ -1,0 +1,89 @@
+{
+  "access": {
+    "denied_citation_reads": 2,
+    "empty_out_of_scope_searches": 6
+  },
+  "corpus": "sample",
+  "device": "cpu",
+  "encoder": "local-v2",
+  "hybrid_minus_lexical_ndcg_at_10": {
+    "interval_95": [
+      -0.00598203,
+      0.01508854
+    ],
+    "mean_delta": 0.00513914,
+    "resamples": 10000
+  },
+  "index": {
+    "complete": true,
+    "elapsed_s": 48.161,
+    "new_documents": 2048,
+    "resumed_documents": 0,
+    "segments": 3894
+  },
+  "methods": {
+    "dense": {
+      "hit@1": 0.3203125,
+      "hit@10": 0.5234375,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 23.5786,
+        "p95_ms": 48.1291
+      },
+      "mrr@10": 0.38177083,
+      "ndcg@10": 0.38952661,
+      "recall@10": 0.48828125
+    },
+    "hybrid": {
+      "hit@1": 0.40625,
+      "hit@10": 0.671875,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 40.094,
+        "p95_ms": 78.3992
+      },
+      "mrr@10": 0.49962798,
+      "ndcg@10": 0.51851427,
+      "recall@10": 0.64179688
+    },
+    "lexical": {
+      "hit@1": 0.421875,
+      "hit@10": 0.6640625,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 18.1264,
+        "p95_ms": 37.4663
+      },
+      "mrr@10": 0.49757564,
+      "ndcg@10": 0.51337513,
+      "recall@10": 0.63138021
+    }
+  },
+  "omnimind": "0.21.0",
+  "paired_ndcg_at_10_wins": {
+    "hybrid": 17,
+    "lexical": 4,
+    "tie": 107
+  },
+  "panel": {
+    "document_order_sha256": "c0744a94fd1a6b0e73539437cc48b82a0dfba84d33ea1e5a7f38efb5dff859de",
+    "documents": 2048,
+    "queries": 128,
+    "question_order_and_labels_sha256": "b83dcf102bc823132dc83fe55d0777a5da6cae619538545e26ab06a8c9091920",
+    "relevant_pairs": 171
+  },
+  "protocol": "omnimind-beir-tex-v1",
+  "python": "3.12.3",
+  "query_set": "sample",
+  "sha256": {
+    "corpus-00000-of-00001.parquet": "8a74ec254c98f6f10fbf593612c9eadc94bce735628c6b45a309a8376ba8a012",
+    "queries-00000-of-00001.parquet": "56cd33284d76af58153f5ad3a21f21bbf8d0a49bc579cb521bea51174cc585bb",
+    "test.tsv": "ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04"
+  },
+  "sources": [
+    "https://huggingface.co/datasets/BeIR/cqadupstack/tree/e84b7220ce5a4e6c49aeb568983b0ec5a7584c2c/tex",
+    "https://huggingface.co/datasets/BeIR/cqadupstack-qrels/tree/13595a9f221256a9a21e91c8b0fed3563382b6a7/tex"
+  ],
+  "sqlite": "3.45.1",
+  "vector_cache_mib": 256
+}

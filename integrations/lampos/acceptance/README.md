@@ -284,3 +284,14 @@ Conditions match the CPU 2B and Windows control setups above. The [scripted two-
 After rebuilding, add `--suite policy --report work/policy-agent.json` to the run command. Use an unused report path. The [five cases](policy_cases.py) share a single [travel policy](../../../examples/policies/travel.txt) with two effective dates, add two conflicting notices and ask the same question from another participant's collection. The first excluded day of the old rule is also the first day of the new one. A stay after both rules expire needs an explicit refusal.
 
 The Agent can choose either the policy or ticket tool. Each case requires a single policy call with the correct code, department, date and field. The report (`omnimind-lampos-policy-v1`) counts a call in `valid_policies` only after checking the response. Four cases require complete evidence IDs. The conflict requires both sources. The expiry case requires no citation. The grader checks the space between an amount and its unit as printed. [Business cards](../../../docs/lampos-policies.md#show-a-policy-in-a-lampos-application) and generated replies are scored separately, as for tickets.
+
+### Policy results on 0.28.0
+
+| Five synthetic checks | Verified calls | Exact decisions | Citation sets | Complete replies | Verified cards |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Windows scripted control](../../../benchmarks/results/agents/scripted-policy-0.28.json) | 5/5 | 5/5 | 4/4 | 5/5 | 5/5 |
+| [Local 2B, CPU](../../../benchmarks/results/agents/cpu-policy-0.28.json) | 5/5 | 1/5 | 1/4 | 1/5 | 5/5 |
+
+Both used the same [suite](https://github.com/lamp-agent/omnimind/tree/e75ccb15ea676558e9c6e9a0857ba29bcc48c1bc/integrations/lampos/acceptance) on the LampOS revision above, built with Go 1.24.13. The scripted client checks the transport and grader. The model run used Qwen3.5-2B-Q4_K_M on Ubuntu 24.04 under WSL, llama.cpp b13171, 8 generation threads, 12 prompt threads, a 4,096-token context and reasoning disabled.
+
+Only the expired-policy reply passed the full check. The model selected the correct tool and supplied the expected arguments each time. The exact decision test rejects extra prose and changes to the required spacing, so a failed reply does not establish that the amount was wrong. The run retains `status=failed`. Each verified backend card displayed the right answer, conflict or reason to withhold an amount.

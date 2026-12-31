@@ -233,3 +233,14 @@ Windows 上[改用 8 个解码线程和 12 个提示处理线程的 CPU 记录](
 重新构建后，给运行命令加上 `--suite policy --report work/policy-agent.json`。报告路径请选一个新文件。[五道题](policy_cases.py)覆盖[同一份差旅制度](../../../examples/policies/travel.txt)切换前后、两个通知互相冲突、两条规则均已过期和另一位参与者询问相同问题。旧条款的失效日就是新条款的首日。过期后没有适用条款，应明确回答证据不足。
 
 模型可以选择工单或制度工具。每题只能调用一次制度工具，准确传入编号、部门、日期和字段。报告 `omnimind-lampos-policy-v1` 的 `valid_policies` 只统计核对过返回内容的调用。四题需要完整证据编号，冲突题须列出双方。过期题不引用。金额与单位间应保留原文中的空格。和工单一样，[业务端展示](../../../docs/lampos-policies.md)与模型答复分别计分。
+
+### 0.28.0 制度核对结果
+
+| 五道合成题 | 工具调用通过 | 结论原样匹配 | 引用完整 | 回复全部通过 | 业务端核验通过 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Windows 固定回复](../../../benchmarks/results/agents/scripted-policy-0.28.json) | 5/5 | 5/5 | 4/4 | 5/5 | 5/5 |
+| [本地 2B，CPU](../../../benchmarks/results/agents/cpu-policy-0.28.json) | 5/5 | 1/5 | 1/4 | 1/5 | 5/5 |
+
+两边使用[同一组题和程序](https://github.com/lamp-agent/omnimind/tree/e75ccb15ea676558e9c6e9a0857ba29bcc48c1bc/integrations/lampos/acceptance)，用 Go 1.24.13 在上面的 LampOS 版本构建。固定回复检验接入和计分流程。真实模型为 Qwen3.5-2B-Q4_K_M，运行在 WSL 里的 Ubuntu 24.04，使用 llama.cpp b13171，生成 8 线程，提示词处理 12 线程，4,096 个词元上下文，关闭推理模式。
+
+模型五次均选对工具并准确传入参数，最终回复只有过期题完全通过。多余的解释、金额与单位之间缺空格也会影响结论得分，不能据此推断其余四题都报错了金额。报告保留 `status=failed`。业务端按真实工具回执核对后，五题都展示了正确的金额、冲突或无法提供金额的原因。
