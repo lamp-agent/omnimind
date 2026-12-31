@@ -72,6 +72,12 @@ Follow the [optional Agent API test](../integrations/lampos/acceptance/README.md
 
 [本地模型验收](../integrations/lampos/acceptance/README.zh-CN.md)经过业务 Agent API、真实网关处理程序和签名的只读工具。用中文询问产品手册中的 SKU，模型需要先检索、再打开原文，最终同时给对 SKU 和完整证据编号。测试数据中的内部手册给出了另一个 SKU，当前账号看不到这份手册。它只验证一条固定业务流程。
 
+## Shared service check / 共用服务联调
+
+On a machine with a LampOS source checkout, run the [shared service check](../integrations/lampos/README.md#share-one-revision-across-three-mcp-sessions). It starts a temporary service, three installed `omnimind-mcp` processes and the signed LampOS tool client. It checks source revisions, private records, separate usage counters and revocation. All files and grants are synthetic. It requires no model or running desktop application.
+
+有 LampOS 源码时，可以[运行共享联调](../integrations/lampos/README.zh-CN.md#三个-mcp-会话和-lampos-共用一个库)。三个独立的 MCP 进程和 LampOS 签名工具客户端接入同一临时服务，检查修订、权限隔离、独立用量统计和撤权。测试使用临时样例资料和授权，无需模型或桌面客户端。
+
 ## Local check / 本机验证
 
 With development dependencies installed, run the [integration test](../tests/test_shared_library.py) from the checkout. It uses a temporary catalog, loopback HTTP and locally signed LampOS requests. It exercises the service interfaces without starting desktop clients or a LampOS runtime.

@@ -395,10 +395,57 @@ func checkDecisions(legacy, explicit signedCall) {
 	fmt.Println("PASS conflicting, expired and excessive policy records produced no answer")
 }
 
-// Start the fixture with test-only material sent over an anonymous pipe.
-// The only stdout reply is the ephemeral TCP port. EOF requests shutdown.
-func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac string) (string, func()) {
-	server := exec.CommandContext(ctx, python, "-I", filepath.Join(dir, "smoke", "serve.py"))
+type sharedFixture struct {
+	Port              int
+	Current, Previous string
+}
+
+func checkShared(call func(string, map[string]any) []byte, fixture *sharedFixture) {
+	var found struct {
+		Hits      []result
+		Truncated *bool
+	}
+	check(json.Unmarshal(call("lookup", map[string]any{"code": "ALD-77"}), &found))
+	if found.Truncated == nil || *found.Truncated || len(found.Hits) != 1 ||
+		found.Hits[0].EvidenceID != fixture.Current {
+		panic("expected only the current shared revision")
+	}
+
+	var previousDoc string
+	for i, id := range []string{fixture.Previous, fixture.Current} {
+		var read struct {
+			Evidence struct {
+				result
+				Version   int
+				Current   *bool `json:"is_current"`
+				Truncated *bool
+			}
+		}
+		check(json.Unmarshal(call("evidence", map[string]any{"evidence_id": id}), &read))
+		row := read.Evidence
+		text := "ALD-77\nOpening time: " + []string{"10:00", "11:00"}[i]
+		if row.EvidenceID != id || row.Collection != "published-manuals" ||
+			row.DocumentID == "" || row.DocumentID == previousDoc || row.Version != i+1 ||
+			row.Current == nil || *row.Current != (i == 1) ||
+			row.Truncated == nil || *row.Truncated || row.Text != text {
+			panic("wrong shared evidence revision or passage")
+		}
+		if i == 1 && row.DocumentID != found.Hits[0].DocumentID {
+			panic("shared lookup and evidence refer to different documents")
+		}
+		previousDoc = row.DocumentID
+	}
+	fmt.Println("PASS signed lookup found only the current revision and both shared evidence IDs reopened with their original text and versions")
+}
+
+// Send test-only material over an anonymous pipe. The first line gives the
+// loopback port and, in shared mode, the two evidence IDs. EOF requests shutdown.
+func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac string, shared *sharedFixture) (origin string, finish func()) {
+	args := []string{"-I", filepath.Join(dir, "smoke", "serve.py")}
+	if shared != nil {
+		args = append(args, "--shared")
+	}
+	server := exec.CommandContext(ctx, python, args...)
 	server.Stderr = os.Stderr
 	for _, env := range os.Environ() {
 		upper := strings.ToUpper(env)
@@ -411,11 +458,34 @@ func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac st
 	output, err := server.StdoutPipe()
 	check(err)
 	check(server.Start())
+	// Startup can fail before main receives the normal shutdown callback.
+	defer func() {
+		if finish == nil {
+			input.Close()
+			output.Close()
+			timer := time.AfterFunc(3*time.Second, func() { server.Process.Kill() })
+			defer timer.Stop()
+			server.Wait()
+		}
+	}()
 	check(json.NewEncoder(input).Encode(map[string]any{"jwks": jwks, "mac": mac}))
-	line, err := bufio.NewReader(output).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(output, 4096)).ReadString('\n')
 	check(err)
-	port, err := strconv.Atoi(strings.TrimSpace(line))
-	check(err)
+	var port int
+	if shared == nil {
+		port, err = strconv.Atoi(strings.TrimSpace(line))
+		check(err)
+	} else {
+		if json.Unmarshal([]byte(line), shared) != nil || shared.Current == shared.Previous {
+			panic("invalid shared fixture response")
+		}
+		for _, id := range []string{shared.Current, shared.Previous} {
+			if raw, err := hex.DecodeString(id); err != nil || len(raw) != 16 {
+				panic("invalid shared evidence ID")
+			}
+		}
+		port = shared.Port
+	}
 	if port < 1 || port > 65535 {
 		panic("invalid loopback port")
 	}
@@ -427,12 +497,17 @@ func start(ctx context.Context, python, dir string, jwks json.RawMessage, mac st
 
 func main() {
 	log.SetFlags(0)
-	if len(os.Args) != 3 {
-		log.Fatal("usage: smoke <OmniMind Python interpreter> <integrations/lampos directory>")
+	timeout := 90 * time.Second
+	var shared *sharedFixture
+	if len(os.Args) == 4 && os.Args[3] == "--shared" {
+		shared = &sharedFixture{}
+		timeout = 240 * time.Second
+	} else if len(os.Args) != 3 {
+		log.Fatal("usage: smoke <OmniMind Python interpreter> <integrations/lampos directory> [--shared]")
 	}
 	dir, err := filepath.Abs(os.Args[2])
 	check(err)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	// A throwaway issuer and a generated MAC key belong to this test only.
@@ -449,7 +524,7 @@ func main() {
 	_, err = io.ReadFull(rand.Reader, random)
 	check(err)
 	mac := hex.EncodeToString(random)
-	base, finish := start(ctx, os.Args[1], dir, jwks, mac)
+	base, finish := start(ctx, os.Args[1], dir, jwks, mac, shared)
 	defer finish()
 
 	data, err := os.ReadFile(filepath.Join(dir, "lamp-extension.yaml"))
@@ -514,6 +589,10 @@ func main() {
 	legacy, done := bind("manual-expert")
 	defer done()
 	call := legacy.call
+	if shared != nil {
+		checkShared(call, shared)
+		return
+	}
 	search := func(body map[string]any) result {
 		var response struct{ Hits []result }
 		check(json.Unmarshal(call("search", body), &response))

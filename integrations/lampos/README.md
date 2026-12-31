@@ -233,6 +233,16 @@ go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 
 Expect **20 PASS lines**. The first 15 checks cover search scope, citations, linked images, grouped results, follow-ups, PDF pages and timed video. Five more check the original six-tool grant, explicit tool and collection restrictions, ticket results by firmware, business dates by department, and how conflicts and excessive matches block both answers. The temporary service closes when the test ends. Verify installation and the Agent's tool choice separately.
 
+### Share one revision across three MCP sessions
+
+Install the package from the matching checkout in the environment selected by `PYTHON`. Run this second command from the same LampOS directory.
+
+~~~sh
+go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE" --shared
+~~~
+
+An editor uses the HTTP API to change the opening time for `ALD-77` from 10:00 to 11:00. Three installed MCP bridges read the same revisions under separate grants. None may open the internal copy. The check revokes one grant and confirms that the two remaining sessions can still open both revisions. The LampOS runtime then looks up the new revision and opens both original citations on that same service. Expect one PASS line. This checks the MCP protocol and LampOS tools. Use each host's own configuration to verify the final installation.
+
 ### Business acceptance
 
 Send a question about the test manual through the business Agent API. Verify a search call, a matching evidence ID, the cited version, and a page or timestamp when available. For the included field guide, ask “Where is the Tide sound exhibit?” and check for the North Hall on level two. Repeat with a separate, ungranted participant. A listing in the plugin inventory alone does not exercise remote delivery.

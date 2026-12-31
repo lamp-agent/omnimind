@@ -13,10 +13,15 @@ from pathlib import Path
 import uvicorn
 from PIL import Image
 
-# Run with Python -I and test the source tree next to this manifest.
+# Shared mode uses the installed service and the matching console scripts.
 BRIDGE = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
-    sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
+    if sys.argv[1:] == ["--shared"]:
+        sys.path.insert(0, str(BRIDGE / "smoke"))
+    elif not sys.argv[1:]:
+        sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
+    else:
+        raise SystemExit("Expected no arguments or --shared")
 
 
 def configure(home: Path, port: int) -> None:
@@ -193,10 +198,17 @@ async def main():
         if operation.done():
             await operation
             raise RuntimeError("Fixture startup failed")
-        print(port, flush=True)
-        await asyncio.to_thread(sys.stdin.buffer.readline)
-        server.should_exit = True
-        await operation
+        try:
+            if sys.argv[1:] == ["--shared"]:
+                from shared import check_shared
+
+                print(json.dumps(await check_shared(home, port)), flush=True)
+            else:
+                print(port, flush=True)
+            await asyncio.to_thread(sys.stdin.buffer.readline)
+        finally:
+            server.should_exit = True
+            await operation
 
 
 if __name__ == "__main__":
