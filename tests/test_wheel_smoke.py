@@ -144,3 +144,46 @@ def test_real_ingest_and_citation_check_in_disposable_library(tmp_path, monkeypa
         monkeypatch.setattr(KnowledgeBase, "answer", wrong_offset)
         with pytest.raises(RuntimeError, match="original evidence"):
             smoke._check_evidence(library, record)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "variant", ["valid", "write", "duplicate", "few", "search", "reopen", "changed"]
+)
+async def test_installed_client_contract(variant):
+    tools = [
+        SimpleNamespace(name=f"kb_{i}", annotations=SimpleNamespace(readOnlyHint=True))
+        for i in range(14)
+    ]
+    if variant == "write":
+        tools[0].annotations.readOnlyHint = False
+    if variant == "duplicate":
+        tools[-1].name = tools[0].name
+    if variant == "few":
+        tools.pop()
+
+    class Client:
+        async def initialize(self):
+            self.ready = True
+
+        async def list_tools(self):
+            assert self.ready
+            return SimpleNamespace(tools=tools)
+
+        async def call_tool(self, name, args):
+            if name == "kb_search":
+                assert args == {"collection": "manuals", "query": smoke._QUESTION}
+                data = {"hits": [{"id": "wrong" if variant == "search" else "quote"}]}
+            else:
+                assert name == "kb_evidence" and args == {"evidence_id": "quote"}
+                data = {
+                    "id": "wrong" if variant == "reopen" else "quote",
+                    "text": "other" if variant == "changed" else smoke._TEXT,
+                }
+            return SimpleNamespace(isError=False, structuredContent=data)
+
+    if variant == "valid":
+        await smoke._check_client(Client(), "quote")
+    else:
+        with pytest.raises(RuntimeError):
+            await smoke._check_client(Client(), "quote")

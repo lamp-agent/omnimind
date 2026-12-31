@@ -35,16 +35,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
 python -I -B benchmarks/wheel_smoke.py
 ~~~
 
-The check starts an isolated Python process in a temporary directory outside the checkout. It compares the installed distribution and package versions with `pyproject.toml`, verifies pip's recorded wheel digest, checks the packaged UI files against the source assets and loads the `omnimind` and `omnimind-mcp` entry points. It checks both launchers without opening a server.
+The check starts an isolated Python process in a temporary directory outside the checkout. It compares the installed distribution and package versions with `pyproject.toml`, verifies pip's recorded wheel digest, checks the packaged UI files against the source assets and loads the `omnimind` and `omnimind-mcp` entry points. It invokes both installed launchers. No network listener is needed.
 
-A fresh `python -m omnimind ingest` process imports a sample document using the local encoder. The check reopens the temporary library, searches for the sample, asks a question and verifies the citation against the original document and exact quoted text. The temporary library and home directory are removed on exit.
+The installed `omnimind ingest` command imports a sample document using the local encoder. The check reopens the temporary library, searches for the sample, asks a question and verifies the citation against the original document and exact quoted text. The installed `omnimind-mcp` process then lists its fourteen read-only tools over stdio, searches the same collection and opens the same evidence ID. The temporary library and home directory are removed on exit.
 
-Success prints JSON with `ok` and `citation_verified` set to `true`. CI includes `wheel_smoke.json` in each platform's results. A failed check exits with a nonzero status. For a separate build directory, install its single wheel and pass that directory to `--dist`.
+Success prints JSON with `ok`, `citation_verified` and `mcp_citation_verified` set to `true`. CI includes `wheel_smoke.json` in each platform's results. A failed check exits with a nonzero status. For a separate build directory, install its single wheel and pass that directory to `--dist`.
 
 ## 中文说明
 
 请在已装好运行依赖的独立 Python 环境里操作。安装步骤会替换该环境中的可编辑版本。在项目根目录执行 `python -m build --wheel`，确保 `dist/` 中只有本次生成的 wheel，再按上面的 Bash 或 PowerShell 命令安装并验收。离线构建需预装 build 和 Hatchling，并使用 `python -m build --wheel --no-isolation`。
 
-验收会比对版本、安装包摘要与网页资源，检查 `omnimind` 和 `omnimind-mcp` 两个命令入口。随后从源码目录外启动命令行，把示例文档写进临时库，重新打开并检索，核对回答的证据编号和引文位置。无需启动服务、下载模型或配置密钥。临时资料随验收结束清理。
+验收会比对版本、安装包摘要与网页资源，检查 `omnimind` 和 `omnimind-mcp` 两个命令入口。随后从源码目录外启动命令行，把示例文档写进临时库，重新打开并检索，核对回答的证据编号和引文位置。最后通过标准输入输出连接安装后的 `omnimind-mcp`，列出 14 个只读工具，检索同一个集合并重新打开同一条证据。无需监听网络端口、下载模型或配置密钥。临时资料随验收结束清理。
 
-结果中的 `ok` 和 `citation_verified` 均为 `true` 表示通过。CI 会在每个平台的结果中附上 `wheel_smoke.json`。
+结果中的 `ok`、`citation_verified` 和 `mcp_citation_verified` 均为 `true` 表示通过。CI 会在每个平台的结果中附上 `wheel_smoke.json`。

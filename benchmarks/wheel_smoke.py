@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -60,6 +61,10 @@ def _environment(work):
     env = {k: v for k, v in os.environ.items() if k.upper() in keep}
     env.update({key: str(work) for key in ("HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP")})
     env.update(
+        PYTHONUTF8="1",
+        PYTHONNOUSERSITE="1",
+        PYTHONSAFEPATH="1",
+        PYTHONDONTWRITEBYTECODE="1",
         OMNIMIND_HOME=str(work / "library"),
         OMNIMIND_TENANT="sample",
         OMNIMIND_ENCODER="local",
@@ -75,6 +80,11 @@ def _environment(work):
         MKL_NUM_THREADS="1",
     )
     return env
+
+
+def _launcher(name):
+    scripts = Path(sysconfig.get_path("scripts"))
+    return scripts / (name + (".exe" if os.name == "nt" else ""))
 
 
 def _check_install(package, dist, expected):
@@ -105,10 +115,9 @@ def _check_install(package, dist, expected):
             resource.is_file() and hashlib.sha256(resource.read_bytes()).hexdigest() == checksum,
             f"Missing or changed static asset: {name}",
         )
-    scripts = Path(sysconfig.get_path("scripts"))
     points = {e.name: e for e in dist.entry_points if e.group == "console_scripts"}
     for name, target in _ENTRY_POINTS.items():
-        command = scripts / (name + (".exe" if os.name == "nt" else ""))
+        command = _launcher(name)
         _require(
             name in points
             and points[name].value == target
@@ -146,6 +155,42 @@ def _check_evidence(library, document):
             and "周四" in support["quote"],
             "The citation did not resolve to the original evidence",
         )
+        return original["id"]
+
+
+async def _check_client(client, citation):
+    await client.initialize()
+    tools = (await client.list_tools()).tools
+    _require(
+        len({t.name for t in tools}) == len(tools) == 14
+        and all(t.annotations and t.annotations.readOnlyHint is True for t in tools),
+        "Expected fourteen read-only tools",
+    )
+    found = await client.call_tool("kb_search", {"query": _QUESTION, "collection": "manuals"})
+    _require(not found.isError, "MCP search failed")
+    [hit] = found.structuredContent["hits"]
+    _require(hit["id"] == citation, "MCP returned a different citation")
+    source = await client.call_tool("kb_evidence", {"evidence_id": hit["id"]})
+    _require(
+        not source.isError
+        and source.structuredContent["id"] == citation
+        and source.structuredContent["text"] == _TEXT,
+        "MCP could not reopen the original evidence",
+    )
+
+
+async def _check_mcp(citation):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    env = dict(os.environ, OMNIMIND_MCP_TENANT="sample", OMNIMIND_MCP_COLLECTIONS="manuals")
+    server = StdioServerParameters(command=str(_launcher("omnimind-mcp")), env=env, cwd=Path.cwd())
+    async with (
+        asyncio.timeout(60),
+        stdio_client(server) as (read, write),
+        ClientSession(read, write) as client,
+    ):
+        await _check_client(client, citation)
 
 
 def _probe():
@@ -166,13 +211,7 @@ def _probe():
     # One real CLI cold start. Reopen its library in this process for search and citation checks.
     ingest = subprocess.run(
         [
-            sys.executable,
-            "-I",
-            "-B",
-            "-X",
-            "utf8",
-            "-m",
-            "omnimind",
+            str(_launcher("omnimind")),
             "ingest",
             "guide.txt",
             "-c",
@@ -184,7 +223,8 @@ def _probe():
         check=True,
         timeout=60,
     )
-    _check_evidence(library, json.loads(ingest.stdout))
+    citation = _check_evidence(library, json.loads(ingest.stdout))
+    asyncio.run(_check_mcp(citation))
 
 
 def run(dist: Path) -> dict:
@@ -199,7 +239,7 @@ def run(dist: Path) -> dict:
             check=True,
             cwd=work,
             env=_environment(work),
-            timeout=120,
+            timeout=180,
         )
     return {
         "ok": True,
@@ -208,6 +248,8 @@ def run(dist: Path) -> dict:
         "entry_points": sorted(_ENTRY_POINTS),
         "static_files": len(expected["assets"]),
         "citation_verified": True,
+        "mcp_citation_verified": True,
+        "mcp_read_only_tools": 14,
     }
 
 
