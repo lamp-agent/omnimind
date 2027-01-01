@@ -89,6 +89,24 @@ def test_installer_uses_only_local_wheels_and_checks_before_reuse(unpacked, monk
     assert len(runs) == 3
 
 
+@pytest.mark.parametrize("mode", ["tour", "personal", "create"])
+@pytest.mark.parametrize("no_browser", [False, True])
+def test_occupied_port_preserves_launch_mode(mode, no_browser):
+    with run.socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        with pytest.raises(ValueError) as caught:
+            run._check_port(mode, port, no_browser=no_browser)
+        message = str(caught.value)
+        assert f"127.0.0.1:{port}" in message
+        retry = message.splitlines()[-1]
+        other = 8878 if port == 8877 else 8877
+        expected = rf".\OmniMind.cmd --{mode} --port {other}"
+        assert retry == expected + (" --no-browser" if no_browser else "")
+    run._check_port(mode, 0)
+
+
 def test_personal_library_uses_its_own_path_and_rechecks_existing_folders(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("OMNIMIND_HOME", str(tmp_path / "unrelated"))

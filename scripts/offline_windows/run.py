@@ -172,6 +172,22 @@ def _select(mode, env):
     return None, 0
 
 
+def _check_port(mode, port, *, no_browser=False):
+    try:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", port))
+    except OSError as exc:
+        other = 8878 if port == 8877 else 8877
+        retry = rf".\OmniMind.cmd --{mode} --port {other}"
+        if no_browser:
+            retry += " --no-browser"
+        raise ValueError(
+            f"无法监听 127.0.0.1:{port}。请在解压目录中用 PowerShell 换个可用端口。\n"
+            f"Cannot listen on 127.0.0.1:{port}. Try a free port from the extracted folder.\n"
+            f"{exc}\n{retry}"
+        ) from exc
+
+
 def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
@@ -193,8 +209,7 @@ def main():
     if mode is None:
         return command
     port = args.port or (8766 if mode == "tour" else 8765)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", port))
+    _check_port(mode, port, no_browser=args.no_browser)
     url = f"http://127.0.0.1:{port}/"
     command.extend(["tour"] if mode == "tour" else _personal(env, create=mode == "create"))
     command.extend(["--port", str(port)])

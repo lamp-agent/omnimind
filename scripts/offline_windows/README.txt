@@ -16,10 +16,14 @@ OmniMind  |  Windows 离线版
 3  安装并自检
    检查安装和五类示例资料，无需浏览器，不会打开个人库。
 
-退出时在控制台按 Ctrl+C。浏览器没有自动打开时，请使用上方地址。端口已被占用时可指定其它端口，例如 OmniMind.cmd --personal --port 8877。
-
 4  首次建库
    仅在本机还没有个人库时选择。第一次建库会保留原件和索引。已有个人库请选 2。如果目录被移动或需要恢复，请先找回资料，不要选择 4。
+
+退出时在控制台按 Ctrl+C。浏览器没有自动打开时，请使用启动窗口显示的地址。默认端口被占用时，在解压目录的 PowerShell 中换个空闲端口，按需运行一条命令。
+
+   体验展览   .\OmniMind.cmd --tour --port 8877
+   首次建库   .\OmniMind.cmd --create --port 8877
+   打开已有库 .\OmniMind.cmd --personal --port 8877
 
 升级、备份与恢复
    先按 Ctrl+C 关闭服务，在旧版解压目录打开新的 PowerShell 窗口。使用没有设置客户端令牌和授权文件的本机账户环境。以下命令把整个个人库备份到用户目录下的新文件夹。如果目标已存在，请换一个新名称。
@@ -28,9 +32,9 @@ OmniMind  |  Windows 离线版
    $backup = Join-Path $HOME 'OmniMind-snapshot-01'
    .\runtime\Scripts\omnimind.exe backup $backup
 
-   确认输出中的 ok 为 true，另存一份快照到其它磁盘。在另一个新目录解压新版，运行 .\OmniMind.cmd --check，再选 2 打开个人库，确认以前的资料、引用和原件。保留旧程序和快照。
+   确认输出中的 ok 为 true，另存一份快照到其它磁盘。在另一个新目录解压新版，运行 .\OmniMind.cmd --check。自检通过并退出后运行 .\OmniMind.cmd --personal 打开个人库，确认以前的资料、引用和原件。保留旧程序和快照。
 
-   需要恢复时，先关闭所有相关服务。在已安装的解压目录重新打开 PowerShell，使用可信快照和新的目标目录。以下示例把演练副本放在用户目录，不覆盖当前库。
+   需要恢复时，先关闭所有相关服务。在已安装的解压目录重新打开 PowerShell，使用可信快照。请确保父目录存在，恢复目标目录尚未创建。以下示例把演练副本放在用户目录，不覆盖当前库。
 
    $backup = Join-Path $HOME 'OmniMind-snapshot-01'
    $copy = Join-Path $HOME 'OmniMind-recovered-01'
@@ -61,10 +65,10 @@ English
 
 Extract the whole archive into a new writable folder on Windows x64 with 64-bit CPython 3.12 installed. Verify the archive against the published SHA256.txt first. Double-click OmniMind.cmd and choose 1 for a temporary exhibition, 2 to open your existing personal library, 3 for an offline installation check, or 4 to create a new library. If a previous library is missing, restore it before using the launcher again. First use installs local wheels into runtime. If installation stops halfway, extract the archive into a fresh folder.
 
-Use Ctrl+C to stop. The exhibition runs at http://127.0.0.1:8766/ and the personal library at http://127.0.0.1:8765/ . Launch with --no-browser for manual navigation or add --port 8877 to use a different port. The personal library is stored in %LOCALAPPDATA%\OmniMind\Offline\Library independently of the installation folder. Back it up separately.
+Use Ctrl+C to stop. The exhibition runs at http://127.0.0.1:8766/ and the personal library at http://127.0.0.1:8765/ . Launch with --no-browser for manual navigation or add --port 8877 to use a different port. For a new library use .\OmniMind.cmd --create --port 8877. To reopen it use .\OmniMind.cmd --personal --port 8877. The personal library is stored in %LOCALAPPDATA%\OmniMind\Offline\Library independently of the installation folder. Back it up separately.
 
-To upgrade, stop the service, open a new owner PowerShell in the old folder and run the backup commands above. Use a new destination. Keep the snapshot on another disk. Extract the new release into a fresh folder, run .\OmniMind.cmd --check and choose 2. Reopen existing references and originals. Keep the previous program and backup.
+To upgrade, stop the service, open a new owner PowerShell in the old folder and run the backup commands above. Use a new destination. Keep the snapshot on another disk. Extract the new release into a fresh folder, run .\OmniMind.cmd --check and wait for it to exit successfully. Run .\OmniMind.cmd --personal to reopen your library. Reopen existing references and originals. Keep the previous program and backup.
 
-For recovery, use the restore and verify commands above in a clean owner shell. Restore to a separate new directory first. Menu option 2 always points to the personal library path. Reconcile changes since the snapshot, including removed records. Preserve the old library. Only restore to the original location if that directory is absent.
+For recovery, use the restore and verify commands above in a clean owner shell. Restore under an existing parent directory. The destination must not exist. Menu option 2 always points to the personal library path. Reconcile changes since the snapshot, including removed records. Preserve the old library. Only restore to the original location if that directory is absent.
 
 This local edition uses loopback without sign-in. Use a trusted personal computer. Files and indexes are stored in plaintext. For team access follow the deployment guide and set up individual grants. The built-in encoder works offline. Python, OCR, speech recognition and neural models are separate installations.

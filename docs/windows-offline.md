@@ -12,13 +12,14 @@ The kit installs the base package into a private Python environment next to the 
 
 | Command in the extracted directory | Effect |
 | --- | --- |
-| `.\OmniMind.cmd --check` | Verify the local wheel files, install if needed and test the gallery without a browser. |
+| `.\OmniMind.cmd --check` | Verify the local wheel files, install if needed and test the gallery without a browser. The command exits after the check. |
 | `.\OmniMind.cmd --tour` | Open the read-only gallery at `http://127.0.0.1:8766/`. |
 | `.\OmniMind.cmd --create` | Create a personal library and open it. The target directory must be absent. |
 | `.\OmniMind.cmd --personal` | Open an existing library at `http://127.0.0.1:8765/`. |
-| `.\OmniMind.cmd --personal --port 8877 --no-browser` | Use a different port and open the URL yourself. |
+| `.\OmniMind.cmd --create --port 8877 --no-browser` | Create the library on first use when port 8765 is busy. Open the printed URL yourself. |
+| `.\OmniMind.cmd --personal --port 8877 --no-browser` | Reopen an existing library on the alternate port. Open the printed URL yourself. |
 
-Personal files and indexes live under `%LOCALAPPDATA%\OmniMind\Offline\Library`. Only **4** creates the directory. If a previous installation had data and the directory is missing, restore from backup before reopening the service. The launcher ignores inherited OmniMind settings and uses the local encoder and local tenant. For a different library use the [standard launcher](local.md). This service allows writes without a login on loopback. Use a trusted personal computer. Follow the [deployment guide](deployment.md) for shared access.
+Personal files and indexes live under `%LOCALAPPDATA%\OmniMind\Offline\Library`. Only **4** or `--create` creates the directory. If a previous installation had data and the directory is missing, restore from backup before reopening the service. The launcher ignores inherited OmniMind settings and uses the local encoder and local tenant. For a different library use the [standard launcher](local.md). This service allows writes without a login on loopback. Use a trusted personal computer. Follow the [deployment guide](deployment.md) for shared access.
 
 Before upgrading, stop the personal service and use [backup and restore](recovery.md). The commands below are for a fresh PowerShell window opened in the extracted folder. Choose a new destination outside the library.
 
@@ -61,7 +62,7 @@ The reported SHA-256 identifies the ZIP produced from these inputs. Distribute t
 需要 Windows x64 和带有 `venv`、`ensurepip` 的 64 位 Python 3.12。离线包包括基础程序、依赖和五份展览样例。Python 本身、可选模型权重、OCR 与转写组件需另行准备。
 
 1. 核对 ZIP 摘要，把整个包解压到可写的新目录。保留 `wheels` 和清单。双击 `OmniMind.cmd`，选择 **3** 安装并自检。安装中断后请重新解压到空目录。
-2. 选择 **1** 进入[临时展览](tour.md#中文说明)，初次建库选 **4**，打开已有个人库选 **2**。如果以前存过资料而目录不见了，请先恢复。端口被占用时，在解压目录运行 `.\OmniMind.cmd --personal --port 8877`。在控制台按 **Ctrl+C** 退出。
+2. 选择 **1** 进入[临时展览](tour.md#中文说明)，初次建库选 **4**，打开已有个人库选 **2**。如果以前存过资料而目录不见了，请先恢复。如果默认端口被占用，在解压目录用 PowerShell 改用空闲端口。首次建库运行 `.\OmniMind.cmd --create --port 8877`，以后运行 `.\OmniMind.cmd --personal --port 8877`，展览用 `.\OmniMind.cmd --tour --port 8877`。在控制台按 **Ctrl+C** 退出。
 3. 个人库保存在 `%LOCALAPPDATA%\OmniMind\Offline\Library`，重新打开会沿用原来的数据。升级前停掉服务并按上方示例[单独备份](recovery.md#中文说明)。安装目录中的 `runtime` 无需迁移。离线时可直接按随包 `README.txt` 核对备份和恢复步骤。
 
 离线启动器使用内置编码器和本机租户，会忽略现有的 OmniMind 环境变量。要继续使用已有的其他资料库，请使用[常规入口](local.md)。个人库只监听本机回环地址，同机用户可直接读写。多人使用请另行[配置共享服务](deployment.md#中文说明)。
@@ -74,4 +75,4 @@ The reported SHA-256 identifies the ZIP produced from these inputs. Distribute t
 py -3.12 -I scripts\offline_windows\build.py --output .\OmniMind-Windows.zip
 ~~~
 
-要在断网环境制作，先在联网电脑上按[上方两步说明](#build-without-network-access)准备同一版本的构建工具和运行依赖，复制 `wheels` 目录与源码，构建时加上 `--wheelhouse .\wheels`。请将校验值与安装包分开保存。在目标电脑解压后，先运行 `.\OmniMind.cmd --check`。
+要在断网环境制作，先在联网电脑上按[上方两步说明](#build-without-network-access)准备同一版本的构建工具和运行依赖，复制 `wheels` 目录与源码，构建时加上 `--wheelhouse .\wheels`。请将校验值与安装包分开保存。在目标电脑解压后，先运行 `.\OmniMind.cmd --check`。命令行自检完成后会退出，双击 `OmniMind.cmd` 可打开菜单。
