@@ -54,6 +54,113 @@ def test_extract_exact_sentence_with_locator():
     }
 
 
+@pytest.mark.parametrize(
+    ("query", "text", "title"),
+    [
+        ("银杏分店的电话是多少？", "莲花分店\n电话：112233\n银杏分店\n地址：北街", ""),
+        ("银杏分店的电话是多少？", "银杏分店\n北街\n\n电话：112233", ""),
+        ("银杏分店的电话是多少？", "银杏分店地址在北街，风铃门店电话是112233。", ""),
+        ("银杏分店的电话是多少？", "风铃门店电话为112233。", "银杏分店"),
+        ("银杏分店的电话是多少？", "银杏分店地址在北街。", "银杏分店电话清单"),
+        ("东门分店的电话是多少？", "城东门分店电话为112233。", ""),
+        ("请问和平路支行电话是多少？", "太平路支行电话为112233。", ""),
+        ("What is the phone number at West Branch?", "North West Branch phone number: 123.", ""),
+        (
+            "What is the phone number at Lotus Branch?",
+            "Juniper Branch\nPhone number: 123\nLotus Branch\nOpen Tuesdays",
+            "",
+        ),
+        ("what is the phone number at the lotus branch?", "Juniper Branch phone number: 123.", ""),
+        (
+            "What is the phone number at Lotus Branch?",
+            "Juniper Office phone number: 123.",
+            "Lotus Branch",
+        ),
+        ("when is the lotus branch open?", "Juniper Branch is open Tuesday.", ""),
+        (
+            "When is Lotus Branch open?",
+            "Lotus Branch is busy. Our Juniper Office is open Tuesday.",
+            "",
+        ),
+        (
+            "What weekly cleaning fee does Leaf Rental charge at the Sycamore Creek branch?",
+            "Leaf Rental charges a weekly cleaning fee of 8 credits at the Birch Creek branch.",
+            "",
+        ),
+    ],
+)
+def test_named_site_cannot_use_another_heading_or_title_as_the_requested_fact(query, text, title):
+    item = hit("list", text, title)
+    result = answer(Store(item), USER, query)
+    assert not result["grounded"] and result["citations"] == result["supports"] == []
+
+
+@pytest.mark.parametrize(
+    ("query", "text", "expected"),
+    [
+        (
+            "帮我查银杏分店的电话是多少？",
+            "莲花分店\r\n电话：112233\r\n银杏分店\r\n地址：北街\r\n电话：778899\r\n莲花分店",
+            "银杏分店\r\n地址：北街\r\n电话：778899",
+        ),
+        (
+            "和平路支行电话是多少？",
+            "和平路支行周一营业；电话：112233。",
+            "和平路支行周一营业；电话：112233。",
+        ),
+        (
+            "望月书院乌鸦校区的迎新活动是什么时间？",
+            "望月書院天鵝校區沒有活動。望月書院烏鴉校區的迎新活動是星期三。",
+            "望月書院烏鴉校區的迎新活動是星期三。",
+        ),
+        (
+            "what is the phone number at the lotus branch?",
+            "Juniper Branch phone number: 123. Lotus Branch phone number: 234.",
+            "Lotus Branch phone number: 234.",
+        ),
+        (
+            "When is the Hawthorn branch open?",
+            "Westfield branch: open Saturday; Hawthorn branch: open Thursday.",
+            "Hawthorn branch: open Thursday.",
+        ),
+    ],
+)
+def test_target_site_quote_starts_at_its_own_heading_and_preserves_offsets(query, text, expected):
+    item = hit("contacts", text)
+    result = answer(Store(item), USER, query)
+    assert result["answer"] == expected + " [1]" and result["citations"] == [item]
+    start = text.index(expected)
+    assert result["supports"] == [
+        {"citation": 1, "start": start, "end": start + len(expected), "quote": expected}
+    ]
+
+
+def test_site_can_be_the_title_only_when_the_body_has_the_fact():
+    item = hit("doc", "The standard exchange period is 25 days.", "Westfield Branch")
+    q = "What is the standard exchange period at the Westfield branch?"
+    assert answer(Store(item), USER, q)["answer"] == item["text"] + " [1]"
+
+
+def test_second_hop_cannot_supply_a_missing_attribute_from_another_site(monkeypatch):
+    monkeypatch.setenv("OMNIMIND_ANSWER_HOPS", "2")
+    a = hit("a", "Echo Institute Hartwell campus shuttle service is running.")
+    b = hit("b", "Echo Institute Bluewater campus shuttle fee is 12 credits.")
+    kb = Store(a, links={"a": [b]})
+    q = "What is the shuttle fee for the Hartwell campus of Echo Institute?"
+    assert not answer(kb, USER, q)["grounded"]
+
+
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        ("What is the Git branch name?", "The name of the branch in Git is release-4."),
+        ("How do I install Microsoft Office?", "Install Office using your Microsoft account."),
+    ],
+)
+def test_software_terms_can_still_use_ordinary_passage_reading(question, text):
+    assert answer(Store(hit("app", text)), USER, question)["answer"] == text + " [1]"
+
+
 def test_filter_conflicting_year_and_handle_headings():
     older = hit("a", "Aurora annual revenue in 2020 was $60.")
     new = hit("b", "Aurora annual revenue 2021\n$110.")

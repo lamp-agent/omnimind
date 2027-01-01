@@ -107,6 +107,22 @@ and [bilingual tests](reader-checks.md) before choosing a mode.
    in doubt. Search can return raw media matches even when there is too
    little text for a grounded answer.
 
+### Asking about one location
+
+In default local mode, a single named branch, campus or depot can narrow
+the quoted passage. Put the name in a heading before its details. For
+example, if only Juniper Branch lists a phone number and the next heading
+is Lotus Branch, a request for the Lotus number should not use Juniper's.
+A quotation can extend forward through consecutive fields, within 480
+characters and one segment. It stops at a blank line or another recognized
+location. A title may supply the site name when the body names no site,
+but the body still needs evidence about the requested detail.
+
+Use the name as written in the source. Abbreviations, unlabeled rows and
+comparisons across branches are harder to distinguish. The rule applies
+to the built-in passage reader. It does not change search ranking or add
+location metadata to the index.
+
 To compare modes with your own data, record the question, expected evidence
 IDs and expected refusal for missing information. Compare both recall and
 citation precision. Adding more context can introduce unrelated documents.
@@ -207,6 +223,8 @@ and graph tests, cross-collection checks and examples of invalid citations.
 同时保留当前用户和知识库的权限范围。资料不足时，接口返回 `grounded: false`
 和空引用列表。英文变更问题可以同时引用描述旧状态与变更的两份记录。语句顺序依据
 文字线索，实际时间和变更后的具体值仍需核对原件。
+
+查询某个网点时，尽量写全资料里的名称。例如，莲花分店列出电话，下一行才是银杏分店的标题。此时问银杏分店的电话，默认本地摘段模式会从银杏分店开始向后找。遇到空段或另一个识别出的网点就停。每段最多 480 个字符，不跨知识片段。正文没写网点时可以参考标题，但标题里的“电话”不能证明正文有电话。简称、没有标题的行和多网点比较仍需回看原文。
 
 音视频问答依赖可用的转写、OCR 或画面描述。没有可读文本时仍可通过媒体检索找到
 原件。可选的聊天模型会接收问题和经过筛选的文字证据，启用前请核实模型服务的数据

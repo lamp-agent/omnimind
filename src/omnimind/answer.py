@@ -18,6 +18,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .lexical import norm as _normal
+from .site_scope import site_for, site_windows
 from .types import Principal
 
 if TYPE_CHECKING:
@@ -128,20 +129,27 @@ class _Passage:
     bridge: str | None = None
 
 
-def _rank(hit: dict, terms: set[str], rank: int) -> _Passage | None:
+def _rank(hit: dict, terms: set[str], rank: int, *, site: str | None = None) -> _Passage | None:
     title_terms = _terms(hit.get("title", "")) & terms
     top = None
     text = hit["text"][:32000]
-    windows = _windows(text)
-    # A short paragraph can carry several facts with intervening sentences.
-    # Narrower windows win ties, so a complete paragraph is used only if useful.
-    if len(text) <= _MAX_WINDOW:
-        windows = chain(windows, (text.strip(),))
+    attributes = terms - _terms(site) if site else set()
+    if site:
+        windows = site_windows(text, hit.get("title", ""), site, _MAX_WINDOW, _windows)
+    else:
+        windows = _windows(text)
+        # A short paragraph can carry several facts with intervening sentences.
+        # Narrower windows win ties, so a complete paragraph is used only if useful.
+        if len(text) <= _MAX_WINDOW:
+            windows = chain(windows, (text.strip(),))
     for quote in windows:
         observed = _terms(quote)
         if not observed:
             continue
         local = observed & terms
+        if attributes and attributes.isdisjoint(local):
+            # A file title can identify a site but cannot supply its phone number or fee.
+            continue
         match = local | title_terms
         # Penalize matches found only in the file name and prefer concise excerpts.
         quality = (
@@ -205,7 +213,7 @@ _TRANSITION = re.compile(r"\b(?:change|replace|swap|switch|update|upgrade|move|c
 
 
 def _history_pair(
-    query: str, passages: list[_Passage], names: set[str]
+    query: str, passages: list[_Passage], names: set[str], *, extend: bool = True
 ) -> tuple[_Passage, _Passage] | None:
     """Look for an explicit update even when a historical hit covers the entire query."""
     if not (_RECENCY.search(query) or _TRANSITION.search(query) or _UPDATE.search(query)):
@@ -251,6 +259,8 @@ def _history_pair(
                 continue
             # An acknowledgment can introduce the replacement in the next sentence.
             # Keep that detail only inside this segment and the normal quote budget.
+            if not extend:
+                return first, last
             source = last.hit["text"][:32000]
             for window in _windows(source):
                 if not window.startswith(last.quote):
@@ -263,7 +273,9 @@ def _history_pair(
     return None
 
 
-def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) -> dict:
+def _extract(
+    query: str, terms: set[str], passages: list[_Passage], limit: int, *, scoped=False
+) -> dict:
     """Greedily cover complementary parts of the question without padding results."""
     names = {
         term
@@ -282,7 +294,7 @@ def _extract(query: str, terms: set[str], passages: list[_Passage], limit: int) 
     if (
         not required_numbers
         and len(clauses) == 1
-        and (pair := _history_pair(query, passages, names))
+        and (pair := _history_pair(query, passages, names, extend=not scoped))
     ):
         if limit < 2:
             return _abstain(query)
@@ -567,7 +579,9 @@ def _read_passages(kb, who, query, collection, limit, reader, hops):
         return read(kb, who, query, collection, hops)
     hits = kb.search(who, query, collection=collection, limit=min(36, max(12, limit * 2)))
     terms = _terms(query)
-    ranked = [part for i, hit in enumerate(hits) if (part := _rank(hit, terms, i))]
+    url = os.getenv("OMNIMIND_ANSWER_URL", "").strip()
+    site = site_for(query) if reader == "default" and not url else None
+    ranked = [part for i, hit in enumerate(hits) if (part := _rank(hit, terms, i, site=site))]
     ranked.sort(key=lambda p: p.quality, reverse=True)
     seen = {p.hit["id"]: p for p in ranked}
     if hops == "2":
@@ -580,14 +594,13 @@ def _read_passages(kb, who, query, collection, limit, reader, hops):
                 if hit["id"] in seen:
                     neighbor = seen[hit["id"]]
                     neighbor.bridge = neighbor.bridge or seed.hit["id"]
-                elif part := _rank(hit, terms, len(ranked)):
+                elif part := _rank(hit, terms, len(ranked), site=site):
                     part.bridge = seed.hit["id"]
                     seen[hit["id"]] = part
                     ranked.append(part)
         ranked.sort(key=lambda p: p.quality, reverse=True)
     if not ranked:
         return _abstain(query)
-    url = os.getenv("OMNIMIND_ANSWER_URL", "").strip()
     if reader == "context":
         from .context_reader import read
 
@@ -603,4 +616,4 @@ def _read_passages(kb, who, query, collection, limit, reader, hops):
             )
         ]
         return _synthesize(url, query, usable[: min(limit, 12)]) if usable else _abstain(query)
-    return _extract(query, terms, ranked, limit)
+    return _extract(query, terms, ranked, limit, scoped=site is not None)
