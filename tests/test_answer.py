@@ -161,6 +161,81 @@ def test_software_terms_can_still_use_ordinary_passage_reading(question, text):
     assert answer(Store(hit("app", text)), USER, question)["answer"] == text + " [1]"
 
 
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        (
+            "What was the 2026 rental fee at the Canyon studio?",
+            "The 2025 rental fee at the Canyon studio was £10. The 2026 fee at the Canal studio is £12.",
+        ),
+        (
+            "落日剧场的演出票取票截止时间是什么时候？",
+            "晨光剧场的演出票取票截止时间是16点。落日剧场的演出票请到三楼取票。",
+        ),
+        (
+            "What time does the last tram depart from the Aspen campus?",
+            "The first tram departs from the Aspen campus at 07:50.",
+        ),
+        (
+            "When does the morning tour begin at Gull Gallery?",
+            "Gull Gallery is near the lake. The afternoon tour begins at 3 pm.",
+        ),
+        ("柳林校区的班车几点出发？", "柳林校区的班车从北门出发。"),
+        ("What is the ZT-17 rate at Haze Depot?", "Haze Depot sets the OP-17 rate at 42 credits."),
+        (
+            "Which badge do River Grove staff use at the Central desk?",
+            "At the Central desk, River Bend staff use a grey badge. River Grove staff sign a form.",
+        ),
+    ],
+)
+def test_named_site_qualifiers_stay_with_the_active_record(question, text):
+    assert not answer(Store(hit("one", text)), USER, question)["grounded"]
+
+
+@pytest.mark.parametrize(
+    ("question", "text", "value", "excluded"),
+    [
+        (
+            "2026年青洲社区的“风信”计划每人可领取多少棵柳树苗？",
+            "“风信”计划的柳树苗按人发放。2025年港口社区每人领两棵。2026年青洲社区每人可领取四棵。",
+            "四棵",
+            "两棵",
+        ),
+        (
+            "What does the Laurel desk at Sea Glass Studio use for Silver Lake deliveries?",
+            "Sea Glass Studio uses two desks for Silver Lake deliveries. The Laurel desk uses a linen bag. The Pine desk uses a box.",
+            "linen bag",
+            "box",
+        ),
+        (
+            "What is the pickup address of Ridge Branch?",
+            "The pickup address of Ridge Branch is Counter Three in Atrium Hall.",
+            "Counter Three",
+            None,
+        ),
+        (
+            "What time does the first tram depart from the Aspen campus?",
+            "The first tram departs from the Aspen campus at 07:50.",
+            "07:50",
+            None,
+        ),
+        (
+            "青禾茶社河岸店的招牌茶是什么？",
+            "青禾茶社有多个品种。东门店的招牌茶是乌龙。河岸店的招牌茶是茉莉花茶。",
+            "茉莉花茶",
+            "乌龙",
+        ),
+    ],
+)
+def test_shared_topic_is_supported_by_a_local_site_quote(question, text, value, excluded):
+    result = answer(Store(hit("one", text)), USER, question)
+    assert result["grounded"] and value in result["answer"]
+    assert not excluded or excluded not in result["answer"]
+    assert len(result["supports"]) == 1
+    support = result["supports"][0]
+    assert value in text[support["start"] : support["end"]] == support["quote"]
+
+
 def test_filter_conflicting_year_and_handle_headings():
     older = hit("a", "Aurora annual revenue in 2020 was $60.")
     new = hit("b", "Aurora annual revenue 2021\n$110.")

@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from itertools import chain
 
 from .lexical import norm
 
 _EN_SITE = re.compile(
     r"\b(?:branch office|branch|campus|depot|warehouse|clinic|office|outlet|store|"
-    r"station|hub|kiosk|plant|terminal|facility|site)\b",
+    r"station|hub|kiosk|plant|terminal|facility|site|room|desk|counter)\b",
+    re.I,
+)
+_EN_VENUE = re.compile(
+    r"\b(?:gallery|theat(?:re|er)|studio|library|museum|hall|hotel|arena|jetty|airport|"
+    r"school|hospital|lab|laboratory|centre|center)\b",
     re.I,
 )
 _EN_BOUNDARY = frozenset(
@@ -22,11 +28,15 @@ _EN_LEAD = re.compile(r"\b(?:at|in|of|from|near|for|the)\s+", re.I)
 _TECH_BRANCH = re.compile(r"\b(?:git|repository|checkout|commit|rebase|pull request)\b", re.I)
 _ZH_SITE = re.compile(
     r"分公司|办事处|营业部|营业厅|服务站|服务点|维修点|自提点|分行|支行|分店|分部|分校|"
-    r"校区|园区|厂区|分馆|分院|门店|网点|仓库"
+    r"校区|园区|厂区|分馆|分院|门店|网点|仓库|集合点|取货点|售票处|服务台|会议室"
+)
+_ZH_VENUE = re.compile(
+    r"剧场|剧院|社区|营地|影城|影院|会场|酒店|展馆|图书馆|博物馆|医院|机场|"
+    r"中心|学校|学院|乐园|展厅|店(?!员|主|长|铺|面)|站(?!点|牌|台|在)"
 )
 # Keep 和 in place names such as 和平路. Match whole names rather than endings.
 _ZH_BREAK = re.compile(
-    r"请告诉我|请问|(?:帮我|请|麻烦)?查(?:询|一下|下|查)?|想知道|关于|分别|哪一个|哪个|什么|每个|"
+    r"请告诉我|请问|参加|前往|探访|[0-9]{4}年|(?:帮我|请|麻烦)?查(?:询|一下|下|查)?|想知道|关于|分别|哪一个|哪个|什么|每个|"
     r"[的在去到从给是]|[^\u3400-\u9fff0-9a-z-]"
 )
 _SEPARATOR = re.compile(r"(?:\r\n?|\n)(?:[ \t]*(?:\r\n?|\n))*|(?<=[;；。！？!?])|(?<=\.)(?=\s)")
@@ -47,24 +57,106 @@ def _english_name(prefix: str) -> str:
     return " ".join(reversed(words)).casefold()
 
 
-def _sites(value: str) -> set[str]:
-    """A bare site noun is not a name. Bound the prefix examined for each label."""
+def _sites(value: str, *, requested: str | None = None) -> set[str]:
+    """Prefer the specific room or branch over the venue in which it operates."""
     sites = set()
     text = norm(value)
-    for label in _ZH_SITE.finditer(text):
-        prefix = text[max(0, label.start() - 40) : label.start()]
-        head = _ZH_BREAK.split(prefix.rstrip())[-1]
-        if 1 <= len(head) <= 12 and head not in {"哪", "各", "所有", "其他", "该", "这", "那"}:
-            sites.add(head + label.group())
-    for label in _EN_SITE.finditer(value):
-        prefix = value[max(0, label.start() - 80) : label.start()]
-        head = _english_name(prefix)
-        if head:
-            sites.add(head + " " + label.group().casefold())
+    rooms = (" room", " desk", " counter")
+    for zh, en in ((_ZH_SITE, _EN_SITE), (_ZH_VENUE, _EN_VENUE)):
+        last_name, last_start = "", -1
+        for label in zh.finditer(text):
+            prefix = text[max(0, label.start() - 40) : label.start()]
+            head = _ZH_BREAK.split(prefix.rstrip())[-1]
+            if len(label.group()) == 1 and len(head) < 2:
+                continue
+            if 1 <= len(head) <= 12 and head not in {"哪", "各", "所有", "其他", "该", "这", "那"}:
+                start = label.start() - len(head)
+                # A store name can include the name of its parent shop.
+                if start == last_start:
+                    sites.discard(last_name)
+                last_name, last_start = head + label.group(), start
+                sites.add(last_name)
+        for label in en.finditer(value):
+            prefix = value[max(0, label.start() - 80) : label.start()]
+            if label.group().casefold() in {"room", "desk", "counter"}:
+                # Descriptions such as "at the reception desk" can occur
+                # inside a branch record without introducing a new owner.
+                last = prefix.split()[-1:]
+                if not last or not last[0][0].isupper():
+                    continue
+            head = _english_name(prefix)
+            if head:
+                sites.add(head + " " + label.group().casefold())
+        if sites:
+            # A venue can be in the same sentence as its pickup counter or
+            # room number. Keep separate branches distinct even within a row.
+            if requested in sites and not requested.endswith(rooms):
+                return {s for s in sites if not s.endswith(rooms)}
+            if requested is None or not all(s.endswith(rooms) for s in sites):
+                break
     return sites
 
 
-def site_for(query: str) -> str | None:
+_PROPER = re.compile(r"(?<![\w-])[A-Z][a-z]+(?:[ -][A-Z][a-z]+){0,4}\b")
+_TITLES = re.compile(r'[“「《"]([^”」》"\n]{2,48})[”」》"]')
+_OPPOSITES = (
+    ("first", "last"),
+    ("morning", "afternoon", "evening"),
+    ("weekday", "weekend"),
+    ("adult", "child"),
+)
+_NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
+_CODE = re.compile(r"(?<![a-z0-9_-])[a-z]{1,16}[-_]?\d+[a-z0-9_-]*(?![a-z0-9_-])")
+_ASK_DEADLINE = re.compile(r"截止|最晚|最迟|\b(?:deadline|cut[- ]?off)\b")
+_DEADLINE = re.compile(
+    r"截止|截至|最迟|最晚|之前|结束|停止|闭馆|到期|"
+    r"\b(?:deadline|cut[- ]?off|closes?|ends?|due|before|until|latest|by)\b"
+)
+_ASK_CLOCK = re.compile(r"\bwhat time\b|几点")
+_CLOCK = re.compile(
+    r"\b(?:midnight|noon|[0-9]{1,2}[:.][0-9]{2}|[0-9]{1,2} *(?:am|pm))\b|"
+    r"(?:[0-9]{1,2}:[0-9]{2}|[0-9一二三四五六七八九十两]+[点时])"
+)
+
+
+@dataclass(frozen=True)
+class Site:
+    name: str
+    topics: tuple[str, ...]
+    excluded: tuple[re.Pattern, ...]
+    clock: bool
+    deadline: bool
+    identifiers: frozenset[str]
+
+    def compatible(self, quote: str) -> bool:
+        text = norm(quote)
+        if not _CLOCK.search(text) and (self.clock or self.deadline and not _DEADLINE.search(text)):
+            return False
+        if not self.identifiers <= set(_NUMBER.findall(text) + _CODE.findall(text)):
+            return False
+        if any(p.search(text) for p in self.excluded):
+            return False
+        # A later mention of the requested group cannot correct a statement
+        # attributed to a different group with a similar name.
+        for topic in self.topics:
+            if " " not in topic or topic in self.name:
+                continue
+            head = topic.split()[0]
+            for candidate in _PROPER.findall(quote):
+                parts = candidate.casefold().split()
+                if len(parts) > 1 and parts[0] == head and topic not in " ".join(parts):
+                    return False
+        return True
+
+    def introduction(self, text: str) -> str:
+        """A common title can precede all branches, but must not carry another row's data."""
+        first = _SEPARATOR.split(text, maxsplit=1)[0].strip()
+        if len(first) > 160 or re.search(r"[\d:=¥￥$£€]", norm(first)) or _sites(first):
+            return ""
+        return norm(first)
+
+
+def site_for(query: str) -> Site | None:
     """A comparison can require more than one site. Keep the usual reader for those."""
     targets = _sites(query)
     if len(targets) != 1:
@@ -74,28 +166,64 @@ def site_for(query: str) -> str | None:
         return None
     if target.endswith(" branch") and _TECH_BRANCH.search(query):
         return None
-    return target
+    # Only short names and quoted titles can supply background context.
+    # A date, item code or requested detail still belongs to the active row.
+    topics = [norm(m.group()) for m in _PROPER.finditer(query) if m.start()]
+    topics.extend(norm(t) for t in _TITLES.findall(query))
+    normalized = norm(query)
+    words = {w.removesuffix("s") for w in re.findall(r"[a-z]+", normalized)}
+    if "children" in words:
+        words.add("child")
+    excluded = []
+    for group in _OPPOSITES:
+        requested = words.intersection(group)
+        if len(requested) == 1:
+            for word in group:
+                if word not in requested:
+                    pattern = r"child(?:ren)?" if word == "child" else word + "s?"
+                    excluded.append(re.compile(rf"\b{pattern}\b"))
+    return Site(
+        target,
+        tuple(topics),
+        tuple(excluded),
+        bool(_ASK_CLOCK.search(normalized)),
+        bool(_ASK_DEADLINE.search(normalized)),
+        frozenset(_NUMBER.findall(normalized) + _CODE.findall(normalized)),
+    )
 
 
-def site_windows(text: str, title: str, site: str, limit: int, fallback):
+def site_windows(text: str, title: str, site: str, limit: int, fallback, introduction: str):
     """Start at the named row. Include following fields up to a new site or blank line."""
     cursor = 0
     start = None
     seen = False
     for sep in chain(_SEPARATOR.finditer(text), (None,)):
         end = sep.start() if sep else len(text)
-        sites = _sites(text[cursor:end])
+        sites = _sites(text[cursor:end], requested=site)
         if sites:
             seen = True
-            start = cursor if sites == {site} else None
+            owns = sites == {site}
+            # A shared organization at the start of a paragraph can supply
+            # the omitted prefix of a local Chinese name, never a changed prefix.
+            if len(sites) == 1 and not owns:
+                short = next(iter(sites))
+                prefix = site.removesuffix(short)
+                owns = (
+                    len(short) >= 3
+                    and "\u3400" <= short[0] <= "\u9fff"
+                    and 2 <= len(prefix) < len(site)
+                    and prefix in introduction
+                )
+            start = cursor if owns else None
         if start is not None and end - start <= limit and text[cursor:end].strip():
             yield text[start:end].strip()
         if sep:
             if sep.group().replace("\r\n", "\n").count("\n") > 1:
                 start = None
+                introduction = ""
             cursor = sep.end()
 
     # A title can qualify an otherwise unnamed record. A different site in
     # the body always takes precedence over the title.
-    if not seen and _sites(title) == {site}:
+    if not seen and _sites(title, requested=site) == {site}:
         yield from fallback(text)

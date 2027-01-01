@@ -109,6 +109,7 @@ def test_default_mode_uses_no_external_configuration(monkeypatch):
     monkeypatch.setenv("OMNIMIND_ENCODER", "unused-provider")
     report = evaluate()
     assert report["reader"] == "default" and "model" not in report
+    assert "outcomes" not in report
     assert report["counts"]["combined"]["multi"]["n"] == 8
     assert report["counts"]["combined"]["missing"]["n"] == 28
     assert report["counts"]["combined"]["single"]["n"] == 28
@@ -131,7 +132,15 @@ def test_frozen_site_panel_has_balanced_languages_and_separate_source_facts(monk
             assert fact["values"] and all(v in docs[fact["source"]] for v in fact["values"])
 
     monkeypatch.setenv("OMNIMIND_ANSWER_URL", "https://invalid.example/no-provider")
-    report = evaluate(panel="sites")
+    report = evaluate(panel="sites", outcomes=True)
+    decisions = report["outcomes"]
+    assert set(decisions) == {c["id"] for c in cases}
+    assert all(isinstance(v, bool) for v in decisions.values())
+    counts = report["counts"]["combined"]
+    assert sum(decisions.values()) == (
+        counts["single"]["only_expected_sources_and_all_facts"]
+        + counts["missing"]["correct_refusals"]
+    )
     assert report["suite"] == "reader-sites-v1"
     assert report["fixture_sha256"] == checks.SITES_DIGEST
     assert report["counts"]["combined"]["single"]["n"] == 16

@@ -118,6 +118,12 @@ characters and one segment. It stops at a blank line or another recognized
 location. A title may supply the site name when the body names no site,
 but the body still needs evidence about the requested detail.
 
+In a short record a shared heading can identify a program or parent
+organization. The question's numbers and codes must appear in the selected
+passage. If a question asks about the first service of the day, a sentence
+about the last service cannot fill in the time. See the [location checks](reader-checks.md#locations-and-branches--不同地点的资料)
+for examples and limits.
+
 Use the name as written in the source. Abbreviations, unlabeled rows and
 comparisons across branches are harder to distinguish. The rule applies
 to the built-in passage reader. It does not change search ranking or add
@@ -224,7 +230,7 @@ and graph tests, cross-collection checks and examples of invalid citations.
 和空引用列表。英文变更问题可以同时引用描述旧状态与变更的两份记录。语句顺序依据
 文字线索，实际时间和变更后的具体值仍需核对原件。
 
-查询某个网点时，尽量写全资料里的名称。例如，莲花分店列出电话，下一行才是银杏分店的标题。此时问银杏分店的电话，默认本地摘段模式会从银杏分店开始向后找。遇到空段或另一个识别出的网点就停。每段最多 480 个字符，不跨知识片段。正文没写网点时可以参考标题，但标题里的“电话”不能证明正文有电话。简称、没有标题的行和多网点比较仍需回看原文。
+查询某个网点时，尽量写全资料里的名称。例如，莲花分店列出电话，下一行才是银杏分店的标题。此时问银杏分店的电话，默认本地摘段模式会从银杏分店开始向后找。遇到空段或另一个识别出的网点就停。每段最多 480 个字符，不跨知识片段。正文没写网点时可以参考标题，但标题里的“电话”不能证明正文有电话。短资料的开头可以说明共同的活动或机构，问题里的数字和编号仍要在引用的段落中找到。问首班车时，只提到末班车的时刻不能作答。简称、没有标题的行和多网点比较仍需回看原文。
 
 音视频问答依赖可用的转写、OCR 或画面描述。没有可读文本时仍可通过媒体检索找到
 原件。可选的聊天模型会接收问题和经过筛选的文字证据，启用前请核实模型服务的数据

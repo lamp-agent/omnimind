@@ -18,7 +18,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .lexical import norm as _normal
-from .site_scope import site_for, site_windows
+from .site_scope import Site, site_for, site_windows
 from .types import Principal
 
 if TYPE_CHECKING:
@@ -129,13 +129,24 @@ class _Passage:
     bridge: str | None = None
 
 
-def _rank(hit: dict, terms: set[str], rank: int, *, site: str | None = None) -> _Passage | None:
+def _rank(hit: dict, terms: set[str], rank: int, *, site: Site | None = None) -> _Passage | None:
     title_terms = _terms(hit.get("title", "")) & terms
     top = None
     text = hit["text"][:32000]
-    attributes = terms - _terms(site) if site else set()
+    attributes = terms - _terms(site.name) if site else set()
+    background = []
+    shared = set()
     if site:
-        windows = site_windows(text, hit.get("title", ""), site, _MAX_WINDOW, _windows)
+        intro = site.introduction(text) if len(text) <= _MAX_WINDOW else ""
+        windows = site_windows(text, hit.get("title", ""), site.name, _MAX_WINDOW, _windows, intro)
+        if len(text) <= _MAX_WINDOW:
+            source = _normal(text)
+            shared = _terms(site.name) & _terms(intro) & terms
+            if any(t in intro and t not in site.name for t in site.topics):
+                shared = _terms(intro) & terms
+            background = [
+                _terms(t) & terms for t in site.topics if t not in site.name and t in source
+            ]
     else:
         windows = _windows(text)
         # A short paragraph can carry several facts with intervening sentences.
@@ -146,11 +157,22 @@ def _rank(hit: dict, terms: set[str], rank: int, *, site: str | None = None) -> 
         observed = _terms(quote)
         if not observed:
             continue
+        if site:
+            if not site.compatible(quote):
+                continue
+            # Short inflected verbs such as "uses" and "fits" also occur in row labels.
+            observed.update(w[:-1] for w in tuple(observed) if len(w) == 4 and w.endswith("s"))
         local = observed & terms
         if attributes and attributes.isdisjoint(local):
             # A file title can identify a site but cannot supply its phone number or fee.
             continue
-        match = local | title_terms
+        match = local | title_terms | shared
+        if background:
+            # A shared topic can identify the record. Never repair a partial
+            # name in one row by borrowing the rest of the name from another.
+            if any(name & local and name - local for name in background):
+                continue
+            match = match.union(*background)
         # Penalize matches found only in the file name and prefer concise excerpts.
         quality = (
             (len(local) + 0.45 * len(match - local)) / max(1, len(terms))
@@ -581,6 +603,8 @@ def _read_passages(kb, who, query, collection, limit, reader, hops):
     terms = _terms(query)
     url = os.getenv("OMNIMIND_ANSWER_URL", "").strip()
     site = site_for(query) if reader == "default" and not url else None
+    if site and re.search(r"\bhow many\b", query, re.I):
+        terms.discard("many")
     ranked = [part for i, hit in enumerate(hits) if (part := _rank(hit, terms, i, site=site))]
     ranked.sort(key=lambda p: p.quality, reverse=True)
     seen = {p.hit["id"]: p for p in ranked}

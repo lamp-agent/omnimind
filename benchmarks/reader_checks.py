@@ -141,7 +141,11 @@ def _summaries(rows: list[tuple[dict, dict]]) -> dict:
 
 
 def evaluate(
-    reader: str = "default", model: Path | None = None, *, panel: str = "business"
+    reader: str = "default",
+    model: Path | None = None,
+    *,
+    panel: str = "business",
+    outcomes: bool = False,
 ) -> dict:
     """Run one mode per invocation. Only a requested span run loads a neural reader."""
     if reader not in {"default", "span"} or (reader == "span") != (model is not None):
@@ -211,6 +215,15 @@ def evaluate(
         kb.close()
         report["answer_seconds_including_first_load"] = round(elapsed, 3)
         report["counts"] = _summaries(rows)
+        if outcomes:
+            report["outcomes"] = {
+                case["id"]: bool(
+                    row["only_expected_sources_and_all_facts"]
+                    if case["facts"]
+                    else row["correct_refusals"]
+                )
+                for case, row in rows
+            }
         return report
 
 
@@ -220,10 +233,15 @@ def main() -> None:
     parser.add_argument("--reader", choices=("default", "span"), default="default")
     parser.add_argument("--model", type=Path, help="Pinned local snapshot for the span run")
     parser.add_argument("--output", type=Path, help="New aggregate JSON report")
+    parser.add_argument(
+        "--outcomes",
+        action="store_true",
+        help="Include pass or fail by case ID for paired comparisons",
+    )
     args = parser.parse_args()
     if (args.reader == "span") != (args.model is not None):
         parser.error("Supply --model exactly when selecting --reader span")
-    report = evaluate(args.reader, args.model, panel=args.panel)
+    report = evaluate(args.reader, args.model, panel=args.panel, outcomes=args.outcomes)
     if args.output:
         with args.output.open("x", encoding="utf-8") as out:
             print(json.dumps(report, indent=2, ensure_ascii=False), file=out)
