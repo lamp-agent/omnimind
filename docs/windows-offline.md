@@ -21,12 +21,18 @@ The kit installs the base package into a private Python environment next to the 
 
 Personal files and indexes live under `%LOCALAPPDATA%\OmniMind\Offline\Library`. Only **4** or `--create` creates the directory. If a previous installation had data and the directory is missing, restore from backup before reopening the service. The launcher ignores inherited OmniMind settings and uses the local encoder and local tenant. For a different library use the [standard launcher](local.md). This service allows writes without a login on loopback. Use a trusted personal computer. Follow the [deployment guide](deployment.md) for shared access.
 
-Before upgrading, stop the personal service and use [backup and restore](recovery.md). The commands below are for a fresh PowerShell window opened in the extracted folder. Choose a new destination outside the library.
+Before upgrading, stop the personal service. As the library owner, open a fresh PowerShell window in the **old** extracted folder. The [backup and restore](recovery.md) commands run directly, outside the launcher. They refuse inherited grant settings. The first three lines clear those settings in this window only. Repeat them before restoring in a new window. Choose a new destination outside the library.
 
 ~~~powershell
+$env:OMNIMIND_ACCESS_FILE = $null
+$env:OMNIMIND_TOKEN = $null
+$env:OMNIMIND_MCP_TOKEN = $null
 $env:OMNIMIND_HOME = Join-Path $env:LOCALAPPDATA 'OmniMind\Offline\Library'
 .\runtime\Scripts\omnimind.exe backup "$HOME\OmniMind-snapshot-01"
+if ($LASTEXITCODE -ne 0) { throw 'Backup failed' }
 ~~~
+
+Check that `ok` is true and keep a copy on another disk. Extract the new kit separately. Run `.\OmniMind.cmd --check` and, after it succeeds, `.\OmniMind.cmd --personal`. Verify a saved citation and its original file.
 
 ## Build from a release checkout
 
@@ -63,7 +69,11 @@ The reported SHA-256 identifies the ZIP produced from these inputs. Distribute t
 
 1. 核对 ZIP 摘要，把整个包解压到可写的新目录。保留 `wheels` 和清单。双击 `OmniMind.cmd`，选择 **3** 安装并自检。安装中断后请重新解压到空目录。
 2. 选择 **1** 进入[临时展览](tour.md#中文说明)，初次建库选 **4**，打开已有个人库选 **2**。如果以前存过资料而目录不见了，请先恢复。如果默认端口被占用，在解压目录用 PowerShell 改用空闲端口。首次建库运行 `.\OmniMind.cmd --create --port 8877`，以后运行 `.\OmniMind.cmd --personal --port 8877`，展览用 `.\OmniMind.cmd --tour --port 8877`。在控制台按 **Ctrl+C** 退出。
-3. 个人库保存在 `%LOCALAPPDATA%\OmniMind\Offline\Library`，重新打开会沿用原来的数据。升级前停掉服务并按上方示例[单独备份](recovery.md#中文说明)。安装目录中的 `runtime` 无需迁移。离线时可直接按随包 `README.txt` 核对备份和恢复步骤。
+3. 个人库保存在 `%LOCALAPPDATA%\OmniMind\Offline\Library`，重新打开会沿用原来的数据。安装目录中的 `runtime` 无需迁移。
+
+升级前停掉服务，用个人库所有者的账户在**旧版解压目录**新开 PowerShell 窗口，按[上方命令](#install-on-a-disconnected-computer)备份到库外尚不存在的目录。备份和恢复命令会检查终端继承的授权设置，发现令牌或授权文件设置就会停止。前三行只清除当前窗口的这些设置。另开窗口恢复时也请先执行这三行。详见[备份与恢复](recovery.md#中文说明)，离线时可查阅随包 `README.txt`。
+
+确认备份结果中 `ok` 为 `true`，再将快照另存到其他磁盘。把新版解压到新目录，运行 `.\OmniMind.cmd --check`。自检成功后用 `.\OmniMind.cmd --personal` 打开原库，核对一条旧引用和对应原件。
 
 离线启动器使用内置编码器和本机租户，会忽略现有的 OmniMind 环境变量。要继续使用已有的其他资料库，请使用[常规入口](local.md)。个人库只监听本机回环地址，同机用户可直接读写。多人使用请另行[配置共享服务](deployment.md#中文说明)。
 

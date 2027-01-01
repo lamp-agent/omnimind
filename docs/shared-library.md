@@ -23,13 +23,17 @@ Keep the stable evidence ID in the answer along with the visible title, version,
 
 ## Connect the three clients
 
-1. **Desk.** In a private shell, run `omnimind grant helpdesk editor -c published-manuals --write`. Issue a separate read grant for each MCP host, for example `omnimind grant helpdesk codex -c published-manuals`. Combine the returned `access_file.tokens` entries in the `tokens` array of the file named by `OMNIMIND_ACCESS_FILE`. Keep each plaintext token private. [Start one service](deployment.md) with a persistent `OMNIMIND_HOME`. Open `/` with the editor token and select the collection.
+**Already have a personal library?** Stop the personal launcher. If moving hosts, [back up and restore](recovery.md) first. Set `OMNIMIND_HOME` to the library's absolute path, keep the original encoder and set `OMNIMIND_TENANT` to the original tenant (default `local`). Run `omnimind status --require-existing` with the current CLI. Check `tenant`, `collections` and document counts. Use those names in grants, MCP settings and LampOS mappings. A grant does not move documents.
+
+Each `omnimind grant` command prints a private token. Run it in a private shell without session logging and give the token only to its client. For the [English quickstart](../README.md#try-it-locally), a read grant would be `omnimind grant local codex -c exhibit`. The walkthrough below uses `helpdesk` and `published-manuals`.
+
+1. **Desk.** Use `omnimind grant helpdesk editor -c published-manuals --write` for the editor. Issue a separate read grant for each MCP host, for example `omnimind grant helpdesk codex -c published-manuals`. Merge only the returned `access_file.tokens` entries into the `tokens` array of the [access file](server.md#identity-and-deployment). Set `OMNIMIND_HOME` and `OMNIMIND_ACCESS_FILE` to absolute paths. Start locally with `omnimind serve --require-existing` for an existing library or `omnimind serve` for a new one. For remote access, [configure HTTPS](deployment.md#https-behind-a-local-reverse-proxy). Open `/` with the editor token and select the collection.
 2. **Codex, Claude or OpenClaw.** Register [`omnimind-mcp` over stdio](mcp.md) with `OMNIMIND_MCP_URL` set to the service origin, `OMNIMIND_MCP_TENANT=helpdesk` and `OMNIMIND_MCP_COLLECTIONS=published-manuals`. Supply the matching read token as `OMNIMIND_MCP_TOKEN`.
 3. **LampOS.** Follow the [bridge setup](../integrations/lampos/README.md) to configure signed calls and register the extension. Map the business tenant, app, Agent, account and actual participant to the same knowledge scope. Grant `omnimind_search` and `omnimind_evidence` to `manual-expert`. The business backend keeps calling `/v1/agent-api/agents/manual-expert/messages`.
 
 For fault codes, grant the LampOS Agent `omnimind_lookup` and `omnimind_review`. MCP has `kb_lookup` and `kb_review`. Send the same model and firmware tags in both calls. [Check the exact lines](evidence-review.md) and surface conflicts to the caller. A desk user or MCP client can [resolve one ticket](tickets.md) directly. For the same workflow on LampOS, explicitly grant `omnimind_ticket` and pass the original question. The optional `omnimind_policy` tool checks [policies](policies.md) by department and business date. Both require explicit grants in the caller's `tools` list. Assign a separate subject to each service to track [calls, latency and citations](usage.md). Keep the [query cache](query-cache.md) scoped to the service. Each client still needs a grant.
 
-Before opening the chat client, [test its read grant](mcp.md#check-a-shared-connection) with `omnimind mcp-check --code E17 -c published-manuals`. Replace `E17` with an actual code in the manual.
+Before opening the chat client, [test its read grant](mcp.md#check-a-shared-connection) with `omnimind mcp-check --code E17 -c published-manuals`. Use a real code and collection. For an existing library, reopen a saved citation in each authorized client before resuming writes.
 
 ## Link a business answer to the desk
 
@@ -67,13 +71,15 @@ Atomically remove the MCP token record, then the LampOS grant, from their respec
 
 业务 Agent 可以收到原文摘录和证据编号，默认不会获得原始媒体文件。不要把当前参与者的对话历史混入其他人的会话。若需要新增客户端，复用同一检索和证据接口，单独发放访问权限。
 
-将 PDF 上传到租户 `helpdesk` 的 `published-manuals` 集合。工作台对话、MCP 客户端和 LampOS 业务 Agent 各自授权，可以引用同一段原文。
+**已有个人库时**，先停掉个人启动器。换机器请先[备份并恢复](recovery.md#中文说明)。将 `OMNIMIND_HOME` 指向资料库的绝对路径，沿用原编码器，将 `OMNIMIND_TENANT` 设为原租户（默认为 `local`）。用新版命令行运行 `omnimind status --require-existing`，核对 `tenant`、`collections` 和文档数。授权、MCP 设置和 LampOS 映射都要使用实际租户和集合。授权不会迁移资料。
 
-1. **工作台。** 在私密终端用 `omnimind grant helpdesk editor -c published-manuals --write` 创建编辑授权。每个 MCP 客户端单独创建只读授权，例如 `omnimind grant helpdesk codex -c published-manuals`。将各次输出的 `access_file.tokens` 条目合并到 `OMNIMIND_ACCESS_FILE` 指向的文件的 `tokens` 数组，各自保管明文令牌。指定持久化的 `OMNIMIND_HOME`，[启动服务](deployment.md)，在根路径 `/` 输入编辑令牌并选择集合。
+每次运行 `omnimind grant` 都会输出明文令牌。请在不记录输出的私密终端操作，只把令牌交给对应的客户端。[中文入门示例](../README.zh-CN.md#在本机运行)对应的只读授权是 `omnimind grant local codex -c 展览`。下面以租户 `helpdesk`、集合 `published-manuals` 为例。
+
+1. **工作台。** 用 `omnimind grant helpdesk editor -c published-manuals --write` 创建编辑授权。给每个 MCP 客户端单独创建只读授权，例如 `omnimind grant helpdesk codex -c published-manuals`。只将各次输出中的 `access_file.tokens` 条目合并到[授权文件](server.md#identity-and-deployment)的 `tokens` 数组。将 `OMNIMIND_HOME` 和 `OMNIMIND_ACCESS_FILE` 设为绝对路径。本机打开已有库用 `omnimind serve --require-existing`，新建库用 `omnimind serve`。跨机器访问请[配置 HTTPS](deployment.md#https-behind-a-local-reverse-proxy)。在根路径 `/` 输入编辑令牌并选择集合。
 2. **Codex、Claude 或 OpenClaw。** 按 [MCP 指南](mcp.md) 将 `omnimind-mcp` 注册为 stdio 命令。`OMNIMIND_MCP_URL` 填服务地址，只含协议、主机和可选端口。设置 `OMNIMIND_MCP_TENANT=helpdesk` 和 `OMNIMIND_MCP_COLLECTIONS=published-manuals`，通过 `OMNIMIND_MCP_TOKEN` 注入对应的只读令牌。
 3. **LampOS。** 按[接入指南](../integrations/lampos/README.zh-CN.md)配置签名调用并安装扩展，将业务租户、应用、Agent、账户和实际参与者映射到同一知识范围。给 `manual-expert` 授予 `omnimind_search` 和 `omnimind_evidence`，业务后端继续调用 `/v1/agent-api/agents/manual-expert/messages`。
 
-打开聊天客户端前，在配置了 MCP 桥接变量的终端运行 `omnimind mcp-check --code E17 -c published-manuals`，[核对授权与引用](mcp.md#中文接入要点)。将 `E17` 换成手册里的实际编号。
+打开聊天客户端前，在配置了 MCP 桥接变量的终端运行 `omnimind mcp-check --code E17 -c published-manuals`，[核对授权与引用](mcp.md#中文接入要点)。请换成实际编号和集合。沿用原库时，恢复写入前用各个已授权客户端打开一条旧引用，核实原件和版本。
 
 处理故障码时，LampOS 可授权 `omnimind_lookup` 和 `omnimind_review`。MCP 对应 `kb_lookup` 和 `kb_review`。两次请求都传入相同的型号和固件标签，遇到冲突就把不同原文交给业务方核对。[查看示例](evidence-review.md)。工作台和 MCP 还可以[直接核对一张工单](tickets.md)。在 LampOS 调用人的 `tools` 名单中明确加入 `omnimind_ticket` 后，传入原始问题即可使用同样的核对流程。按部门和业务日期查[制度](policies.md)需明确加入 `omnimind_policy`。为不同客户端分配独立身份后，可按授权范围查看[调用量、延迟和引用记录](usage.md)。
 

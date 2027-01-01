@@ -26,19 +26,27 @@ OmniMind  |  Windows 离线版
    打开已有库 .\OmniMind.cmd --personal --port 8877
 
 升级、备份与恢复
-   先按 Ctrl+C 关闭服务，在旧版解压目录打开新的 PowerShell 窗口。使用没有设置客户端令牌和授权文件的本机账户环境。以下命令把整个个人库备份到用户目录下的新文件夹。如果目标已存在，请换一个新名称。
+   先按 Ctrl+C 关闭服务，在旧版解压目录打开新的 PowerShell 窗口。请用资料库所有者的账户操作。备份和恢复命令都会检查残留的授权设置。以下前三行只清除当前窗口的设置。以下命令把整个个人库备份到用户目录下的新文件夹。如果目标已存在，请换一个新名称。
 
+   $env:OMNIMIND_ACCESS_FILE = $null
+   $env:OMNIMIND_TOKEN = $null
+   $env:OMNIMIND_MCP_TOKEN = $null
    $env:OMNIMIND_HOME = Join-Path $env:LOCALAPPDATA 'OmniMind\Offline\Library'
    $backup = Join-Path $HOME 'OmniMind-snapshot-01'
    .\runtime\Scripts\omnimind.exe backup $backup
+   if ($LASTEXITCODE -ne 0) { throw 'Backup failed' }
 
    确认输出中的 ok 为 true，另存一份快照到其它磁盘。在另一个新目录解压新版，运行 .\OmniMind.cmd --check。自检通过并退出后运行 .\OmniMind.cmd --personal 打开个人库，确认以前的资料、引用和原件。保留旧程序和快照。
 
    需要恢复时，先关闭所有相关服务。在已安装的解压目录重新打开 PowerShell，使用可信快照。请确保父目录存在，恢复目标目录尚未创建。以下示例把演练副本放在用户目录，不覆盖当前库。
 
+   $env:OMNIMIND_ACCESS_FILE = $null
+   $env:OMNIMIND_TOKEN = $null
+   $env:OMNIMIND_MCP_TOKEN = $null
    $backup = Join-Path $HOME 'OmniMind-snapshot-01'
    $copy = Join-Path $HOME 'OmniMind-recovered-01'
    .\runtime\Scripts\omnimind.exe restore $backup $copy
+   if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
 
    确认恢复成功后核对副本。
 
@@ -68,7 +76,7 @@ Extract the whole archive into a new writable folder on Windows x64 with 64-bit 
 
 Use Ctrl+C to stop. The exhibition runs at http://127.0.0.1:8766/ and the personal library at http://127.0.0.1:8765/ . Launch with --no-browser for manual navigation or add --port 8877 to use a different port. For a new library use .\OmniMind.cmd --create --port 8877. To reopen it use .\OmniMind.cmd --personal --port 8877. The personal library is stored in %LOCALAPPDATA%\OmniMind\Offline\Library independently of the installation folder. Back it up separately.
 
-To upgrade, stop the service, open a new owner PowerShell in the old folder and run the backup commands above. Use a new destination. Keep the snapshot on another disk. Extract the new release into a fresh folder, run .\OmniMind.cmd --check and wait for it to exit successfully. Run .\OmniMind.cmd --personal to reopen your library. Reopen existing references and originals. Keep the previous program and backup.
+To upgrade, stop the service, open a new owner PowerShell in the old folder and run the backup commands above. The first three lines in the backup and restore examples clear inherited client and grant settings in the current window only. Use a new destination. Keep the snapshot on another disk. Extract the new release into a fresh folder, run .\OmniMind.cmd --check and wait for it to exit successfully. Run .\OmniMind.cmd --personal to reopen your library. Reopen existing references and originals. Keep the previous program and backup.
 
 For recovery, use the restore, verify and status commands above in a clean owner shell. Check that ok is true and revisions matches the snapshot, including history. Check totals.documents for current files. Omit --require-nonempty for a library with no revisions. Restore under an existing parent directory. The destination must not exist. Menu option 2 always points to the personal library path. Reconcile changes since the snapshot, including removed records. Preserve the old library. Only restore to the original location if that directory is absent.
 

@@ -1,0 +1,390 @@
+{
+  "documents": {
+    "d01": "澄山陶坊开设了“石纹”手拉坯体验课。花市店的成人场用灰陶泥，儿童场用白瓷泥。松针店的成人场用红陶泥。",
+    "d02": "The Silver Thread repair café at Bracken Library keeps spare zippers in the blue sewing tin. Volunteers reset the table at noon.",
+    "d03": "The Red Finch choir uses two rehearsal rooms at Wren Hall. The Alder room seats 36 singers. The Ash room has a piano against the far wall.",
+    "d04": "禾雨戏剧社的“新叶”巡演有两处取票点。晴湾剧场的取票截止时间是开演前十五分钟。西亭剧场的观众请到侧门票房取票。",
+    "d05": "The 2024 poster for the Loopline workshop lists a fee of £18 at the Finch Street studio. The 2025 fee at the Dune Street studio is £24.",
+    "d06": "“轻装游”行李寄存柜按站点分组编号。桐岭站的B16柜组在东侧雨棚下，B61柜组在公交站牌旁。滨沙站的B16柜组在轮渡售票亭后面。",
+    "d07": "Moor Bank depot ships Drift lamps in two sizes. The packing list calls for a cork sleeve on model DL-31 and a cotton wrap on model DL-13. Fern Dock depot uses a felt pouch for the DL-31.",
+    "d08": "Rowan Gallery runs two Open Drawer sessions a day. For the morning session, visitors with a day pass meet in the print room. School groups in the same session meet beside the courtyard fountain. Afternoon school groups meet at the rear desk.",
+    "d09": "“云帆”夜读会在静川图书馆青瓦分馆的签到处设在二楼连廊。迟到的读者也从这里入场。",
+    "d10": "星桥印社把“鸣泉”图册的校样分别送到设计部和发行部。设计部的校样由当班美编保管。发行部须在校样封面登记签收日期。",
+    "d11": "The Atlas reading packs go to two offices at Juniper Press. The rights office sends its feedback by recorded mail. The publicity office appoints a reader to check each chapter.",
+    "d12": "At the Pine Jetty stop, the first Lantern ferry leaves at 07:35 on weekdays. A crew member sells return tickets on the boat.",
+    "d13": "“青芽”交换日的海棠苗按户发放。2025年河石社区每户可领两株。2026年柳荫社区每户可领四株。",
+    "d14": "Briar Lodge and Briar House both use the Snowcap luggage service. At the North Gate desk, Briar Lodge guests use a turquoise luggage tag. Guests from Briar House collect their bags by the south lift.",
+    "d15": "山影营地的“寻星”接驳车每周六从西岸集合点发车。当天的末班车沿途只停观景台。",
+    "d16": "望舒书店玉桥店参加“旧书换绿植”活动，兑换台只收装订完整的书。每换一盆薄荷需要三本旧书。"
+  },
+  "cases": [
+    {
+      "id": "s01",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "How many singers fit in the Alder room at Wren Hall for a Red Finch rehearsal?",
+      "facts": [
+        {
+          "source": "d03",
+          "values": [
+            "36 singers"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "What colour luggage tag do Briar Lodge guests use at the North Gate desk for Snowcap?",
+      "facts": [
+        {
+          "source": "d14",
+          "values": [
+            "turquoise"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "2026年，柳荫社区的“青芽”交换日每户能领多少海棠苗？",
+      "facts": [
+        {
+          "source": "d13",
+          "values": [
+            "四株"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s04",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "Where does the Silver Thread repair café at Bracken Library keep spare zippers?",
+      "facts": [
+        {
+          "source": "d02",
+          "values": [
+            "the blue sewing tin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s05",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "去晴湾剧场看“新叶”巡演，最晚什么时候可以取票？",
+      "facts": [
+        {
+          "source": "d04",
+          "values": [
+            "开演前十五分钟"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s06",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "滨沙站的“轻装游”B61柜组在哪儿？",
+      "facts": []
+    },
+    {
+      "id": "s07",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "Which colour tag should Briar House guests use at the North Gate desk for Snowcap?",
+      "facts": []
+    },
+    {
+      "id": "s08",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "山影营地的“寻星”接驳车每周哪天从西岸集合点发车？",
+      "facts": [
+        {
+          "source": "d15",
+          "values": [
+            "每周六"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s09",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "How much was the 2025 Loopline workshop at the Finch Street studio?",
+      "facts": []
+    },
+    {
+      "id": "s10",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "What time does the first Lantern ferry leave Pine Jetty on weekdays?",
+      "facts": [
+        {
+          "source": "d12",
+          "values": [
+            "07:35"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s11",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "Where do day pass holders meet for the afternoon Open Drawer session at Rowan Gallery?",
+      "facts": []
+    },
+    {
+      "id": "s12",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "2026年河石社区参加“青芽”交换日，每户能领几株海棠苗？",
+      "facts": []
+    },
+    {
+      "id": "s13",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "星桥印社设计部的“鸣泉”图册校样由谁保管？",
+      "facts": [
+        {
+          "source": "d10",
+          "values": [
+            "当班美编"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s14",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "When does the last Lantern ferry leave Pine Jetty on weekdays?",
+      "facts": []
+    },
+    {
+      "id": "s15",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "参加静川图书馆青瓦分馆的“云帆”夜读会，要去哪里签到？",
+      "facts": [
+        {
+          "source": "d09",
+          "values": [
+            "二楼连廊"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s16",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "静川图书馆石桥分馆的“云帆”夜读会在哪儿签到？",
+      "facts": []
+    },
+    {
+      "id": "s17",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "在望舒书店玉桥店参加“旧书换绿植”，换一盆薄荷要几本旧书？",
+      "facts": [
+        {
+          "source": "d16",
+          "values": [
+            "三本旧书"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s18",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "Where does the Silver Thread repair café at Hazel Library keep spare zippers?",
+      "facts": []
+    },
+    {
+      "id": "s19",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "What does Fern Dock depot use to pack the Drift DL-31 lamp?",
+      "facts": [
+        {
+          "source": "d07",
+          "values": [
+            "a felt pouch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s20",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "望海书店玉桥店的“旧书换绿植”活动中，换一盆薄荷需要几本旧书？",
+      "facts": []
+    },
+    {
+      "id": "s21",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "How does the rights office at Juniper Press send feedback on the Atlas reading packs?",
+      "facts": [
+        {
+          "source": "d11",
+          "values": [
+            "recorded mail"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s22",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "西亭剧场的“新叶”巡演什么时候截止取票？",
+      "facts": []
+    },
+    {
+      "id": "s23",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "在星桥印社，谁负责保管发行部的“鸣泉”图册校样？",
+      "facts": []
+    },
+    {
+      "id": "s24",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "“轻装游”在桐岭站的B61柜组设在哪里？",
+      "facts": [
+        {
+          "source": "d06",
+          "values": [
+            "公交站牌旁"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s25",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "How does the publicity office at Juniper Press send feedback on the Atlas reading packs?",
+      "facts": []
+    },
+    {
+      "id": "s26",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "“寻星”接驳车周六的末班车几点从山影营地西岸集合点出发？",
+      "facts": []
+    },
+    {
+      "id": "s27",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "How many singers can the Ash room hold for a Red Finch rehearsal at Wren Hall?",
+      "facts": []
+    },
+    {
+      "id": "s28",
+      "language": "en",
+      "group": "missing",
+      "kind": "site",
+      "question": "What does Fern Dock depot wrap the Drift DL-13 lamp in?",
+      "facts": []
+    },
+    {
+      "id": "s29",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "What did the Loopline workshop cost at the Dune Street studio in 2025?",
+      "facts": [
+        {
+          "source": "d05",
+          "values": [
+            "£24"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s30",
+      "language": "zh",
+      "group": "missing",
+      "kind": "site",
+      "question": "澄山陶坊松针店给“石纹”儿童场准备的是哪种泥？",
+      "facts": []
+    },
+    {
+      "id": "s31",
+      "language": "zh",
+      "group": "single",
+      "kind": "site",
+      "question": "澄山陶坊松针店的“石纹”成人场用哪种泥？",
+      "facts": [
+        {
+          "source": "d01",
+          "values": [
+            "红陶泥"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s32",
+      "language": "en",
+      "group": "single",
+      "kind": "site",
+      "question": "Where do day pass holders meet for the morning Open Drawer session at Rowan Gallery?",
+      "facts": [
+        {
+          "source": "d08",
+          "values": [
+            "the print room"
+          ]
+        }
+      ]
+    }
+  ]
+}

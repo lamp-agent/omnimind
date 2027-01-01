@@ -16,15 +16,21 @@ from unittest.mock import patch
 
 FIXTURE = Path(__file__).with_name("reader_cases.json")
 DIGEST = "36655091d5683e450b524ecbbf072cc206125e45e26b21f18769c0084b274f48"
+SITES = Path(__file__).with_name("fixtures") / "sites.json"
+SITES_DIGEST = "5da946e77c7b80fddd328a058e8e31e016177502c65d3d68f8e81ad409db3131"
 _GROUPS = ("single", "missing", "multi")
 _LANGUAGES = ("en", "zh")
 _MARKERS = re.compile(r" \[\d+\](?=\s|$)")
 
 
 def load_fixture(path: Path = FIXTURE) -> dict:
+    return _load_locked(path, DIGEST)
+
+
+def _load_locked(path: Path, digest: str) -> dict:
     raw = json.loads(path.read_text(encoding="utf-8"))
     canonical = json.dumps(raw, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    if hashlib.sha256(canonical.encode()).hexdigest() != DIGEST:
+    if hashlib.sha256(canonical.encode()).hexdigest() != digest:
         raise ValueError("The frozen reader acceptance fixture has changed")
     return raw
 
@@ -127,11 +133,16 @@ def _summaries(rows: list[tuple[dict, dict]]) -> dict:
     return output
 
 
-def evaluate(reader: str = "default", model: Path | None = None) -> dict:
+def evaluate(
+    reader: str = "default", model: Path | None = None, *, panel: str = "business"
+) -> dict:
     """Run one mode per invocation. Only a requested span run loads a neural reader."""
     if reader not in {"default", "span"} or (reader == "span") != (model is not None):
         raise ValueError("Only --reader span requires --model")
-    fixture = load_fixture()
+    if panel not in {"business", "sites"}:
+        raise ValueError("Choose the business or sites panel")
+    sites = panel == "sites"
+    fixture = _load_locked(SITES, SITES_DIGEST) if sites else load_fixture()
     clean = {k: v for k, v in os.environ.items() if not k.startswith("OMNIMIND_")}
     clean.update(
         OMNIMIND_ANSWER_READER=reader,
@@ -147,6 +158,7 @@ def evaluate(reader: str = "default", model: Path | None = None) -> dict:
         if margin := os.getenv("OMNIMIND_SPAN_MIN_MARGIN"):
             clean["OMNIMIND_SPAN_MIN_MARGIN"] = margin
     with patch.dict(os.environ, clean, clear=True), TemporaryDirectory(prefix="reader-") as tmp:
+        from omnimind import __version__
         from omnimind.core import KnowledgeBase
         from omnimind.types import Principal
 
@@ -154,8 +166,9 @@ def evaluate(reader: str = "default", model: Path | None = None) -> dict:
         kb = KnowledgeBase(root / "index")
         who = Principal("checks", frozenset({"archive"}), True)
         report = {
-            "suite": "reader-checks-v1",
-            "fixture_sha256": DIGEST,
+            "suite": "reader-sites-v1" if sites else "reader-checks-v1",
+            "fixture_sha256": SITES_DIGEST if sites else DIGEST,
+            "omnimind": __version__,
             "reader": reader,
             "documents": len(fixture["documents"]),
             "questions": len(fixture["cases"]),
@@ -196,13 +209,14 @@ def evaluate(reader: str = "default", model: Path | None = None) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panel", choices=("business", "sites"), default="business")
     parser.add_argument("--reader", choices=("default", "span"), default="default")
     parser.add_argument("--model", type=Path, help="Pinned local snapshot for the span run")
     parser.add_argument("--output", type=Path, help="New aggregate JSON report")
     args = parser.parse_args()
     if (args.reader == "span") != (args.model is not None):
         parser.error("Supply --model exactly when selecting --reader span")
-    report = evaluate(args.reader, args.model)
+    report = evaluate(args.reader, args.model, panel=args.panel)
     if args.output:
         with args.output.open("x", encoding="utf-8") as out:
             print(json.dumps(report, indent=2, ensure_ascii=False), file=out)

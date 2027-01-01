@@ -91,6 +91,16 @@ TinyRoBERTa declined all 32 Chinese questions. This includes all 14 missing
 answers but also every answerable question. Its Chinese refusal count would
 make a combined refusal metric misleading.
 
+## Locations and branches · 不同地点的资料
+
+The [sites panel](../benchmarks/fixtures/sites.json) adds 16 fictional records to a separate, fresh index. Its 32 questions split evenly between English and Chinese. Each language has eight single facts and eight questions with insufficient evidence. A similar service at another location, or a date or identifier shared by two locations, can look convincing even when the requested detail is absent. The [runner](../benchmarks/reader_checks.py) uses the same passage and citation checks described above. No extra hints or collection filters identify the intended location.
+
+~~~sh
+python -m benchmarks.reader_checks --panel sites --output work/reader-sites.json
+~~~
+
+这组题单独建库，共 16 份虚构资料。中英文各 16 问，每种语言一半有答案，一半缺少必要信息。只用普通问题和原文进行检索。若某项规定只出现在另一处网点，引用那里的原文仍然算误答。有答案时分别统计能找到来源、有原文支持、只引用指定来源和误拒答。短答还必须与目标值一致。分组看这几项，能分辨哪里缺资料、哪里串用了别处的资料。
+
 ## Reproduction
 
 From a developer checkout, run each command in its own process. The report

@@ -114,6 +114,34 @@ def test_default_mode_uses_no_external_configuration(monkeypatch):
     assert report["counts"]["combined"]["single"]["n"] == 28
 
 
+def test_frozen_site_panel_has_balanced_languages_and_separate_source_facts(monkeypatch):
+    from benchmarks import reader_checks as checks
+
+    sample = checks._load_locked(checks.SITES, checks.SITES_DIGEST)
+    docs, cases = sample["documents"], sample["cases"]
+    assert len(docs) == 16
+    assert len({c["id"] for c in cases}) == len({c["question"] for c in cases}) == 32
+    totals = Counter((c["language"], c["group"]) for c in cases)
+    assert totals == {(lang, kind): 8 for lang in ("zh", "en") for kind in ("single", "missing")}
+    facts = [f for c in cases for f in c["facts"]]
+    assert len(facts) == 16 and {f["source"] for f in facts} == set(docs)
+    for case in cases:
+        assert len(case["facts"]) == int(case["group"] == "single")
+        for fact in case["facts"]:
+            assert fact["values"] and all(v in docs[fact["source"]] for v in fact["values"])
+
+    monkeypatch.setenv("OMNIMIND_ANSWER_URL", "https://invalid.example/no-provider")
+    report = evaluate(panel="sites")
+    assert report["suite"] == "reader-sites-v1"
+    assert report["fixture_sha256"] == checks.SITES_DIGEST
+    assert report["counts"]["combined"]["single"]["n"] == 16
+    assert report["counts"]["combined"]["missing"]["n"] == 16
+    with pytest.raises(ValueError, match="panel"):
+        evaluate(panel="unknown")
+    with pytest.raises(ValueError, match="frozen"):
+        load_fixture(checks.SITES)
+
+
 def test_model_selection_is_explicit(tmp_path):
     with pytest.raises(ValueError, match="model"):
         evaluate("span")

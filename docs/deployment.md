@@ -4,28 +4,37 @@ The [Windows launcher](local.md) and `omnimind serve` both default to loopback. 
 
 ## Docker on a local machine
 
-Build the image from the checkout. The default CPU encoder runs without a model download. The image starts as UID 10001, uses `/data` for durable state and refuses a network listener without an access file. The example below runs in a POSIX shell with Docker and an installed OmniMind CLI. Use a fresh volume for the demo. If `omnimind-data` already exists, choose another name.
+This example creates a **new library** in the `omnimind-data` volume for tenant `demo`, collection `exhibit`. To [share an existing library](shared-library.md#connect-the-three-clients), keep its original tenant and collections and point the service at its data. The [native proxy setup](#https-behind-a-local-reverse-proxy) uses an existing host directory.
+
+Run the following from the checkout in a POSIX shell with Docker and the OmniMind CLI installed. The default CPU encoder needs no model download. The container runs as UID 10001 and requires an access file for its network listener. Keep the private configuration directory across restarts. If the directory or volume exists, use the restart instructions below or choose new names throughout.
 
 ```sh
-docker build -t omnimind:local .
-umask 077
-config=$(mktemp -d)
-omnimind grant demo owner --collection exhibit --write > "$config/owner.json"
-mkdir "$config/grants"
-python -c 'import sys,json; print(json.dumps(json.load(sys.stdin)["access_file"]))' \
-  < "$config/owner.json" > "$config/grants/access.json"
-# The container must be able to read the digest list. The private parent stays mode 700.
-chmod 755 "$config/grants"
-chmod 644 "$config/grants/access.json"
-docker run --rm --name omnimind-local -d -p 127.0.0.1:8765:8765 \
-  -v omnimind-data:/data -v "$config/grants:/grants:ro" \
-  -e OMNIMIND_ACCESS_FILE=/grants/access.json omnimind:local
+(
+  set -eu
+  umask 077
+  config="$HOME/.omnimind-demo"
+  docker build -t omnimind:local .
+  if docker volume inspect omnimind-data >/dev/null 2>&1; then
+    echo 'Volume omnimind-data already exists.' >&2
+    exit 1
+  fi
+  mkdir -m 700 "$config"
+  mkdir "$config/grants"
+  omnimind grant demo owner --collection exhibit --write > "$config/owner.json"
+  python -c 'import sys,json; print(json.dumps(json.load(sys.stdin)["access_file"]))' \
+    < "$config/owner.json" > "$config/grants/access.json"
+  chmod 755 "$config/grants"
+  chmod 644 "$config/grants/access.json"
+  docker run --rm --name omnimind-local -d -p 127.0.0.1:8765:8765 \
+    -v omnimind-data:/data --mount "type=bind,source=$config/grants,target=/grants,readonly" \
+    -e OMNIMIND_ACCESS_FILE=/grants/access.json omnimind:local
+)
 ```
 
-Keep `owner.json` private. It contains the generated client token. Only the digest directory is mounted into the container. Wait for `docker ps` to show a healthy container. Enter the token in the [workspace](http://127.0.0.1:8765/) and select the authorized collection `exhibit` for the first upload. You can also run this check in the same shell.
+Keep `$HOME/.omnimind-demo/owner.json` private (mode `600`). Only the `grants` directory containing the digest list is mounted. Wait for `docker ps` to show a healthy container. Enter the `token` from `owner.json` in the [workspace](http://127.0.0.1:8765/) and upload a file to `exhibit`. This check reads the token without printing it.
 
 ```sh
-python - "$config/owner.json" <<'PY'
+python - "$HOME/.omnimind-demo/owner.json" <<'PY'
 import json, sys, httpx
 with open(sys.argv[1]) as f:
     token = json.load(f)["token"]
@@ -35,19 +44,29 @@ with httpx.Client(base_url="http://127.0.0.1:8765/api/", trust_env=False) as api
     info = api.get("status").raise_for_status().json()
     print(info["tenant"], info["encoder"], info["documents"])
 PY
-docker stop omnimind-local
 ```
 
-The named volume survives shutdown. For later starts, reuse the volume and the same grant directory. Require an existing catalog so a mistyped mount fails at startup.
+Stop with `docker stop omnimind-local`. For later starts, run this block in any shell under the same account. It checks the volume and grant file before starting. `--require-existing` also checks the catalog.
 
 ```sh
-docker run --rm --name omnimind-local -d -p 127.0.0.1:8765:8765 \
-  -v omnimind-data:/data -v "$config/grants:/grants:ro" \
-  -e OMNIMIND_ACCESS_FILE=/grants/access.json omnimind:local \
-  omnimind serve --host 0.0.0.0 --require-existing
+(
+  set -eu
+  config="$HOME/.omnimind-demo"
+  docker volume inspect omnimind-data >/dev/null
+  if [ ! -s "$config/grants/access.json" ]; then
+    echo "Missing or empty grant file: $config/grants/access.json" >&2
+    exit 1
+  fi
+  docker run --rm --name omnimind-local -d -p 127.0.0.1:8765:8765 \
+    -v omnimind-data:/data --mount "type=bind,source=$config/grants,target=/grants,readonly" \
+    -e OMNIMIND_ACCESS_FILE=/grants/access.json omnimind:local \
+    omnimind serve --host 0.0.0.0 --require-existing
+)
 ```
 
-Docker may allocate an empty volume for an unknown name. Confirm the expected tenant, document counts and a known citation before opening access. To rotate grants, atomically replace the digest file on the host. A write grant also permits deletion of every revision of a source. Use separate read-only grants for agents. See [HTTP authorization](server.md), [MCP integration](mcp.md) and [LampOS deployment](../integrations/lampos/README.md).
+Confirm the tenant, document counts and a saved citation before opening access. A write grant also permits deletion of every revision of a source. Use separate read-only grants for agents. See [HTTP authorization](server.md), [MCP integration](mcp.md) and [LampOS deployment](../integrations/lampos/README.md).
+
+To rotate grants, prepare a new digest list on the host in the same directory. Set it to mode `644` **before** atomically replacing `access.json` so UID 10001 can still read it. Keep `grants` at `755` and its private parent at `700`. Keep plaintext tokens outside the mount. Recheck `/healthz` and each affected client's access.
 
 ## Readiness, access and recovery
 
@@ -103,7 +122,11 @@ The command opens the existing database read-only without loading a model. It ch
 
 在 Windows 上使用 Python 3.11 至 3.13、3.14.0 至 3.14.10 或 3.15.0 至 3.15.2 时，单进程服务会采用 Selector，避免浏览器[中断音视频请求后服务无法退出](https://github.com/python/cpython/issues/163645)。此时[最多支持 512 个套接字](https://docs.python.org/3.12/library/asyncio-platforms.html#windows)。需要更多连接时可使用 Linux 或已修复的 Python 版本。
 
-个人电脑可使用[本机启动器](local.md)。Docker 默认在容器内监听所有网卡，必须配置摘要授权文件。上方示例只把服务映射到宿主机回环地址，数据保存在独立卷中。请妥善保管宿主机上的 `owner.json`，其中包含访问令牌。只给 Agent 授予所需集合的只读权限。后续启动容器请使用上方带 `--require-existing` 的命令。挂错卷时 Docker 仍可能分配空卷，服务会拒绝初始化空库。
+个人电脑可使用[本机启动器](local.md)。[Docker 示例](#docker-on-a-local-machine)会在新卷 `omnimind-data` 中建库，使用租户 `demo` 和集合 `exhibit`，只映射到宿主机回环地址。要[共享已有库](shared-library.md#共用一份资料库)，请沿用原库的目录、租户、集合和编码器。只给 Agent 授予所需集合的只读权限。
+
+请长期保留 `$HOME/.omnimind-demo`。其中的 `owner.json` 含明文令牌，仅限本人读取。容器只挂载授权摘要所在的 `grants` 子目录。停止时用 `docker stop omnimind-local`，下次用同一账户执行上方带 `--require-existing` 的整段命令。启动后核对租户、文档数和一条已保存的引用。
+
+轮换授权时，在宿主机 `grants` 目录内准备只含授权摘要的新文件，先将权限设为 `644`，再原子替换 `access.json`，确保容器用户 UID 10001 能读取。保持 `grants` 权限为 `755`，上级私有目录为 `700`。明文令牌始终放在挂载目录外。替换后检查 `/healthz` 和相关客户端权限。
 
 [反向代理示例](#https-behind-a-local-reverse-proxy)在宿主机上直接启动服务，不会自动读取 Docker 卷。若要迁移容器中的资料，请先[备份并恢复](recovery.md)，再将 `OMNIMIND_HOME` 指向宿主机上的恢复库，沿用配套的编码器和授权文件。共享服务入口 `create_shared_app` 要求资料目录、授权文件均使用绝对路径，启动前会检查目录中的已有资料库。
 
