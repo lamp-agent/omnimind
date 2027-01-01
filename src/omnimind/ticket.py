@@ -50,7 +50,7 @@ _NAMED_MODEL = re.compile(
 # Codes such as 404 and TIMEOUT are unambiguous after an explicit label.
 # Keep unrelated numbers and ordinary words out of the implicit code list.
 _NAMED_CODE = re.compile(
-    r"(?:(?:故障|错误|报错|告警|异常|报警)(?:码|代码|编码|编号|号)[ \t]*[为是]?[ \t:：=]*|"
+    r"(?:(?:故障|错误|报错|告警|警告|异常|报警)(?:码|代码|编码|编号|号)[ \t]*[为是]?[ \t:：=]*|"
     r"(?<![a-z])(?:error|fault|alarm|diagnostic)[ _-]*code(?:[ \t]+is\b)?[ \t:：=]+|"
     r"(?:(?<![a-z])code|代码|编号)[ \t]*[:：=][ \t]*)"
     rf"[《“‘\x22']?({CODE_PATTERN})",
@@ -59,7 +59,7 @@ _NAMED_CODE = re.compile(
 # "报 E17" is a code even when E17 is also used as a document tag. A word
 # or a number alone still needs an explicit code label.
 _REPORTED_CODE = re.compile(
-    r"(?:(?:报错|告警|报警|显示|出现|报)|"
+    r"(?:(?:报错|告警|警告|异常|报警|显示|出现|报)|"
     r"(?<![a-z])(?:reports?|shows?|displays?|error|fault|alarm)\b)"
     r"[ \t:：=]*"
     rf"[《“‘\x22']?({CODE_PATTERN})",
@@ -91,16 +91,19 @@ _VERSION_PREFIXES = frozenset(
 # Ticket checks read current records only. An explicitly requested older
 # manual needs a retained citation, even if the caller supplies a field.
 _HISTORY = re.compile(
-    r"(?:上(?:一|个|一个)?版(?:本)?|前一版(?:本)?|(?:旧|老)(?:版(?:本)?)?|"
-    r"先前|之前|历史(?:版本)?|(?:修改|修订|更新|变更)前)"
+    r"上(?:一|个|一个)?版|前一版|[旧老]版|历史(?:版本|记录)|(?:先前|之前)版本?|"
+    r"(?:修改|修订|更新|变更)前|"
+    r"(?:旧|老|原|先前|之前|历史)"
     r"\s*的?\s*(?:用户|操作|维修|服务|技术|产品)?(?:手册|文档|指南|说明书|资料|处理办法)|"
     r"\b(?:old|older|previous|prior|superseded|historical)\s+"
     r"(?:(?:user|service|product|support)\s+)?(?:manual|guide|documentation|revision|edition)\b|"
-    r"\b(?:old|older|previous|prior)\s+version\s+of\s+(?:the\s+)?(?:manual|guide)\b",
+    r"\b(?:old|older|previous|prior|historical)\s+(?:version|release)\b",
     re.ASCII | re.I,
 )
 _ACTION = re.compile(
-    r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|(?:如何|怎么|怎样)操作|操作(?:步骤|方法)|应当做|"
+    r"处理|处置|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|排障|故障排除|修复|"
+    r"(?:如何|怎么|怎样|建议|推荐)操作|操作(?:步骤|方法|指引)|应当做|"
+    r"(?:排除|恢复|补救|消除)(?:办法|方法|步骤)|应急预案|"
     r"\b(?:fix|remedy|resolve|resolution|troubleshoot|what (?:should|can|do) (?:i|we) (?:do|try))\b",
     re.ASCII | re.I,
 )

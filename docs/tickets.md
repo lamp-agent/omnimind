@@ -75,6 +75,37 @@ Labels such as `department:Support` and `region:East` narrow a request. They can
 
 A `consistent` response contains the current value. With `expected`, compare `matched` or `mismatch` against the value in `answer`. On `conflict` show the cited alternatives, and on `insufficient` use `reason` to clarify the request. Both leave `answer` empty. Narrow the scope when `reason` is `truncated`. At most six evidence segments can be checked at once. Citations include the revision's ingestion time, the field and code spans, and any explicit model or version lines in `scope`. Reopen `evidence_id` and slice its stored text using zero-based Unicode character positions with an exclusive end.
 
+## 在聊天里查手册 · Asking from chat
+
+[独立聊天](chat.md)、问答、`omnimind ask` 和 `POST /api/answer` 都能识别常见的中英文故障处理问题。将上面的手册导入后，试着问“Perch v2 报 E17，怎么处理？”。对照 v3 的记录，确认回答只引用 v2 里的“打开帮助页”。如果问题只有“E17 的处理办法是什么？”，请先补齐型号和固件。旧版手册请从保存的引用打开。
+
+识别为故障处理的问题会在本地核对，默认读取“处理办法”。编号和字段分别高亮，详情保留整段，便于核对相邻记录。限定来源时，只核对所选文件。资料缺项、冲突或候选超出核对上限时，聊天不给操作建议。业务流程需要固定检查、自定义字段、核对预期值或比较冲突原文时，请直接使用工单接口。
+
+The same manual works in [chat](chat.md) and `omnimind ask`. Ask “How do I fix E17 on Perch v2?” and compare the highlighted code and field with v3. Use the structured ticket endpoint for a mandatory check, a different field name, expected-value matching or a comparison of conflicting records. An ordinary chat question can follow a different reading path when its wording does not identify a request for a remedy.
+
+### 普通聊天的对照 · Direct chat
+
+同一份模拟工单留出组，每次只提交原始问句和集合。两版使用相同的本地编码器、默认阅读方式和[评测程序](../benchmarks/chat_tickets.py)。每条引用都重新打开，与当前版本的原文和字段位置核对。两次运行均在新库中完成，Windows 和 Linux 得到完全相同的报告。
+
+| Ordinary chat · 普通聊天 | Correct with exact evidence · 答对并引用准确 | Correct refusals · 正确拒答 | Conflicts refused · 冲突拒答 | Total · 总通过 |
+| --- | ---: | ---: | ---: | ---: |
+| [0.55.0](../benchmarks/results/chat-tickets/before.json) | 0/7 | 12/12 | 2/2 | 12/19 |
+| [0.58.0](../benchmarks/results/chat-tickets/after.json) | 7/7 | 12/12 | 2/2 | 19/19 |
+
+[逐题配对](../benchmarks/results/chat-tickets/pair.json)显示新增通过 7 题，没有丢失。旧版在这组题里全部拒答。相邻故障码误引、旧版本和跨集合的单独用例见[聊天核对测试](../tests/test_ticket_answer.py)。拒答检查会检查空引用、字段标记和已知处理值，不能判定所有自由改写的建议是否恰当。
+
+The same synthetic holdout was evaluated through ordinary chat. Only the original question and collection were supplied. The earlier reader declined all 19 questions. Seven became correct answers with verified citations, and all twelve required refusals were preserved. The two conflict cases are part of those twelve. The score applies to this panel. Refusal checks cover markers, quoted evidence and known remedies, not arbitrary paraphrases.
+
+Run the harness from this checkout for both versions. Use a separate directory for the old tree, a clean environment with the project dependencies, and new output paths. The recorded baseline is [0.55.0](https://github.com/lamp-agent/omnimind/commit/de646a5555cf8fa424a283579fbfe08366aee2f3). Running against the latest source measures that revision.
+
+~~~sh
+old=$(mktemp -d)
+git archive de646a5555cf8fa424a283579fbfe08366aee2f3 | tar -x -C "$old"
+PYTHONPATH="$old/src:$PWD" python -m benchmarks.chat_tickets --split holdout --output before.json
+PYTHONPATH="$PWD/src:$PWD" python -m benchmarks.chat_tickets --split holdout --output after.json
+PYTHONPATH="$PWD/src:$PWD" python -m benchmarks.chat_tickets --compare before.json after.json
+~~~
+
 ## 离线评测
 
 在已安装项目依赖的仓库根目录运行下列命令。默认只跑开发组。每次运行都建立独立的临时文本库，退出时清理。程序使用本地 CPU，无需模型、网络或密钥。

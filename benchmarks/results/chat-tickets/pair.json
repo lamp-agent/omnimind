@@ -1,0 +1,63 @@
+{
+  "after": {
+    "omnimind": "0.58.0",
+    "summary": {
+      "answered_with_correct_evidence": 7,
+      "conflicts": 2,
+      "conflicts_refused": 2,
+      "correct_refusals": 12,
+      "false_answers": 0,
+      "grounded": 7,
+      "invalid_responses": 0,
+      "missed_answers": 0,
+      "nulls": 12,
+      "passed": 19,
+      "positives": 7,
+      "questions": 19,
+      "unsupported_answers": 0,
+      "wrong_answers": 0
+    }
+  },
+  "before": {
+    "omnimind": "0.55.0",
+    "summary": {
+      "answered_with_correct_evidence": 0,
+      "conflicts": 2,
+      "conflicts_refused": 2,
+      "correct_refusals": 12,
+      "false_answers": 0,
+      "grounded": 0,
+      "invalid_responses": 0,
+      "missed_answers": 7,
+      "nulls": 12,
+      "passed": 12,
+      "positives": 7,
+      "questions": 19,
+      "unsupported_answers": 0,
+      "wrong_answers": 0
+    }
+  },
+  "fixture_sha256": "db0d744cd9083fad9c744d00285ec010830e37233c487e22d7bf15b2f55cc7a7",
+  "paired": {
+    "all": {
+      "both_failed": 0,
+      "both_passed": 12,
+      "gained": 7,
+      "lost": 0
+    },
+    "nulls": {
+      "both_failed": 0,
+      "both_passed": 12,
+      "gained": 0,
+      "lost": 0
+    },
+    "positives": {
+      "both_failed": 0,
+      "both_passed": 0,
+      "gained": 7,
+      "lost": 0
+    }
+  },
+  "protocol": "omnimind-chat-tickets-v1",
+  "split": "holdout"
+}

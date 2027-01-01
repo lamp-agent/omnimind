@@ -1939,20 +1939,13 @@ function markedPassage(text, ranges, compact = false) {
   const node = el('p', { class: compact ? 'quote-preview' : 'excerpt' });
   let offset = 0;
   for (const { start, end } of ranges) {
-    if (compact && start - offset > 36) {
-      if (offset) node.append(points.slice(offset, offset + 18).join(''));
-      node.append('…');
-      offset = start - 18;
-    }
-    node.append(
-      points.slice(offset, start).join(''),
-      el('mark', {}, points.slice(start, end).join('')),
-    );
+    // Nearby lines may belong to another record. Only the full drawer shows that context.
+    if (!compact) node.append(points.slice(offset, start).join(''));
+    else if (offset && start > offset) node.append(' … ');
+    node.append(el('mark', {}, points.slice(start, end).join('')));
     offset = end;
   }
-  if (compact && points.length - offset > 36)
-    node.append(points.slice(offset, offset + 36).join(''), '…');
-  else node.append(points.slice(offset).join(''));
+  if (!compact) node.append(points.slice(offset).join(''));
   return node;
 }
 
@@ -2230,15 +2223,36 @@ function showReview() {
 
 function answerCard(result, reviewing, open) {
   const text = el('p');
-  for (const part of (result.answer || '').split(/(\[\d+\])/g)) {
-    const ref = part.match(/^\[([1-9]\d*)\]$/);
-    const index = ref ? Number(ref[1]) - 1 : -1;
-    const hit = result.citations[index];
-    text.append(
-      hit
-        ? btn(part, t('查看引用 ', 'View citation ') + part, null, () => open(hit, index), 'cite')
-        : part,
-    );
+  // A copied passage can contain literal keys such as [1], even at the end of a line.
+  const originals = (Array.isArray(result.supports) ? result.supports : [])
+    .map((span) => span?.quote)
+    .filter((quote) => typeof quote === 'string' && quote.includes('['))
+    .sort((a, b) => b.length - a.length);
+  let rest = result.answer || '';
+  while (rest) {
+    const original = originals.find((quote) => rest.startsWith(quote + ' ['));
+    if (original) {
+      text.append(original);
+      rest = rest.slice(original.length);
+    }
+    // Each claim ends in a server-added group such as " [1][2]" or " [1] [2]".
+    const newline = rest.indexOf('\n');
+    const line = newline < 0 ? rest : rest.slice(0, newline);
+    const refs = line.match(/ \[[1-9]\d*\](?: ?\[[1-9]\d*\])*$/)?.[0] || '';
+    text.append(line.slice(0, line.length - refs.length));
+    for (const [, space, part, number] of refs.matchAll(/( ?)(\[(\d+)\])/g)) {
+      const index = Number(number) - 1;
+      const hit = result.citations[index];
+      text.append(
+        space,
+        hit
+          ? btn(part, t('查看引用 ', 'View citation ') + part, null, () => open(hit, index), 'cite')
+          : part,
+      );
+    }
+    if (newline < 0) break;
+    text.append('\n');
+    rest = rest.slice(newline + 1);
   }
   return div(
     'answer',

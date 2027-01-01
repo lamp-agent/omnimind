@@ -186,7 +186,10 @@ def search_sources(kb, who, query, collection, limit, context_ids, include_other
 def follow_up(kb, who, query, collection, limit, context_ids):
     """Read complete, current revisions. Prior messages never become source material."""
     with selected_sources(kb, who, collection, context_ids) as (view, reader):
-        result = answer(view, reader, query, collection=collection, limit=limit)
+        # Keep the chosen revisions and the exact-field check on this transaction.
+        result = answer(
+            view, reader, query, collection=collection, limit=limit, record_source=(kb, view._db)
+        )
         if any(hit["document_id"] not in reader.revisions for hit in result["citations"]):
             raise RuntimeError("Unexpected citation outside the selected sources")
         return result

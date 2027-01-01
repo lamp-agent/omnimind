@@ -35,6 +35,14 @@ POST the following JSON to `/api/answer` using the same authorization as search.
   truth, recover a missing transcript or prove semantic entailment. A user
   should still inspect the underlying sources when a decision matters.
 
+## Checking a fault code
+
+A question such as “How do I fix E17 on Perch v2?” requests a specific field in a device manual. The chat window, `omnimind ask` and `POST /api/answer` run this [ticket check](tickets.md) locally before any passage reader or external synthesis. It requires an identifiable model and firmware in the question, matching manual tags and a single code. The default remedy label in the source is `处理办法`. To choose a different label, use the ticket API.
+
+A verified answer quotes the original field line or the value in a verified PDF cell. The supports point to the exact code and remedy within each citation. The display limit applies after checking for incomplete or conflicting records. Selected sources still restrict the check, including its model and firmware vocabulary. With no verified answer, the response has `grounded: false`, no citations and no support spans.
+
+Detection covers common Chinese and English requests for a fix. Questions about a cause, author, cost or general topic can still use the ordinary reader. For an application that always needs a record-level decision, call `POST /api/ticket` or `kb_ticket` directly.
+
 ## Choosing a reader
 
 Keep the default for questions that need multiple records. For a single short

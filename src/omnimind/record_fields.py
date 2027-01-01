@@ -10,12 +10,12 @@ from .record_scope import Declaration, RecordScope
 
 CODE_PATTERN = r"[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*"
 _CHINESE = (
-    r"(?:(?:故障|错误|报错|告警|异常|报警|问题)(?:码|代码|编码|编号|号)|"
+    r"(?:(?:故障|错误|报错|告警|警告|异常|报警|问题)(?:码|代码|编码|编号|号)|"
     r"(?:产品|商品|物料|设备|工单|条目|记录)?(?:编码|代码|编号)|"
     r"(?:产品|设备)?型号|料号|货号|序列号)"
 )
 _ENGLISH = (
-    r"(?:(?:fault|error|alarm|diagnostic|product|item|device|issue|ticket|part)[ _-]*)?"
+    r"(?:(?:fault|error|alarm|warning|alert|exception|diagnostic|product|item|device|issue|ticket|part)[ _-]*)?"
     r"(?:code|id|number|no\.?)|sku|model|p/n|serial(?: number)?|s/n|dtc"
 )
 _LABEL = re.compile(
@@ -24,9 +24,17 @@ _LABEL = re.compile(
 )
 # Short labels may also introduce prose. Require a code-shaped value with a digit.
 _SHORT_LABEL = re.compile(
-    r"(?:故障|错误|报错|问题|报警|条目|记录|error|fault|alarm|item|record)"
+    r"(?:故障|错误|报错|问题|报警|告警|异常|警告|条目|记录|"
+    r"error|err|fault|alarm|warning|alert|exception|item|record)"
     r"[ \t]*[:：=][ \t]*(?=[a-zA-Z0-9._/-]*[0-9])",
     re.ASCII | re.IGNORECASE,
+)
+# A possible code under a descriptive or qualified heading closes the
+# previous record, without assigning ownership to a guessed new code.
+_UNCERTAIN_LABEL = re.compile(
+    r"(?:故障|错误|告警|异常|警告|报警|报错|提示|显示|fault|error|alarm|warning|exception|alert)"
+    r"[^:=：\t|]{0,24}[:：=][ \t]*(?:[a-z][a-z0-9._/-]*[0-9]|[Ａ-Ｚａ-ｚ０-９]+)",
+    re.ASCII | re.I,
 )
 _CODE = re.compile(CODE_PATTERN)
 _HEADING = re.compile(r"(?:#{1,6}[ \t]+|[-*+][ \t]+|[0-9]+[.)、][ \t]+)")
@@ -80,7 +88,11 @@ def _identifier(cell: Span, target: str | None = None) -> tuple[Span | None, boo
         return Span(origin + left, code), False
     # In particular, a list such as "Code: E17, E18" has no single owner.
     first = _CODE.match(code)
-    uncertain = bool(label or (first and any(c.isdigit() for c in first[0])))
+    uncertain = bool(
+        label
+        or (first and any(c.isdigit() for c in first[0]))
+        or _UNCERTAIN_LABEL.match(text, left)
+    )
     if uncertain and target is not None:
         for item in _CODE.finditer(code):
             if item[0].lower() == target:

@@ -89,6 +89,16 @@ def test_chinese_native_table_with_compact_cjk_cells(kb, order):
     assert answer["citations"][0]["table"]["header"]["quote"] == "处理办法"
     assert _ticket(kb, code="E170", field=None)["answer"] == "重启"
 
+    key = answer["citations"][0]["evidence_id"]
+    for ids in (None, [key]):
+        chat = kb.answer(READER, "Model-X v2 报 E17，怎么处理？", context_ids=ids)
+        assert chat["grounded"] and chat["answer"] == "复位 [1]"
+        [page] = chat["citations"]
+        assert page["id"] == key and page["page"] == 1
+        assert [s["quote"] for s in chat["supports"]] == ["E17", "复位"]
+        for span in chat["supports"]:
+            assert page["text"][span["start"] : span["end"]] == span["quote"]
+
 
 def test_unembedded_font_never_confirms_a_blank_field(kb):
     # PDFium can still extract Unicode codes when the host cannot render any CJK.

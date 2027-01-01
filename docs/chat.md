@@ -6,6 +6,8 @@ Open **Chat** from the desk, or visit [the local chat window](http://127.0.0.1:8
 
 The transcript stays in memory in this tab, up to 20 turns. Reloading starts a fresh chat. When you have messages or a draft, uploading files keeps your current chat scope. Switching collections asks for confirmation before clearing the conversation and draft. Each answer request contains a question, optional collection and response limit, and an optional list of citation IDs. Earlier answers and messages are never submitted as evidence. Ordinary questions search the current collection, or all authorized collections when no collection is selected. Source selection is explicit. A pronoun such as “it” may still be ambiguous. Include the subject when needed.
 
+For a [manual with fault codes](tickets.md), try “How do I fix E17 on Perch v2?” Include the model, firmware and code in the same turn, even when following up. A verified answer quotes the remedy and highlights the matching code and field. Open the citation to see the surrounding entries. A proposed action such as resetting a device does not count as evidence. If two manuals disagree, open the ticket check to compare them.
+
 ## Python and CLI
 
 Use one current evidence ID per selected source. A source can be a text document, a PDF or an indexed media file. For recordings, text answers require a transcript or other usable supporting text. Use the separate [media reviewer](perception.md) to inspect the underlying pixels and sound with an approved model.
@@ -69,6 +71,8 @@ The server verifies every ID before searching. It keeps the first result from th
 In Python use `kb.search_sources(..., include_other_sources=True)`. For the CLI, add `--include-other-sources` to `search-sources`. The MCP tool `kb_search` and LampOS tool `omnimind_search` accept the same JSON with a maximum of ten results and expose both ranks at the top level of each hit. Use this option only with permission to search other sources. See the [follow-up evaluation](dialogue-retrieval.md).
 
 ## 中文说明
+
+[设备手册](tickets.md)可以直接问“Perch v2 报 E17，怎么处理？”。追问时也请在同一句中写清型号、固件和故障码。回答引用核实过的处理办法，点开编号可以在原文中看到故障码和对应字段。相邻条目只在详情里显示。两份手册说法不同时，可到「工单核对」逐条比较。
 
 ![限定手册后从第一个片段追问到第三个片段](assets/chat-zh.png)
 

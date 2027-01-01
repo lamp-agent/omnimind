@@ -1928,9 +1928,6 @@ html:lang(en) .file-count {
 .cite:hover {
   text-decoration: underline;
 }
-.result .quote-preview {
-  white-space: normal;
-}
 .quote-preview mark,
 .quote-panel mark {
   color: var(--ink);
