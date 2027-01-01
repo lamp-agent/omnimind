@@ -263,12 +263,13 @@ async def test_tool_grants_apply_to_each_authenticated_call(bridge, tmp_path):
 
 def test_runtime_example_matches_manifest():
     manifest = yaml.safe_load((_EXAMPLES / "lamp-extension.yaml").read_text(encoding="utf8"))
-    assert manifest["version"] == "1.12.0"
+    assert manifest["version"] == "1.13.0"
     deploy = yaml.safe_load((_EXAMPLES / "runtime.example.yaml").read_text(encoding="utf8"))
     (grant,) = json.loads((_EXAMPLES / "bridge.example.json").read_bytes())["grants"]
     destinations = {d["url"]: d for d in deploy["remote_tools"]["endpoints"]}
-    assert len(_TOOLS) == len(destinations) == len(deploy["remote_tools"]["endpoints"]) == 8
-    assert len({t["name"] for t in _TOOLS}) == 8
+    assert "tools" not in grant
+    assert len(_TOOLS) == len(destinations) == len(deploy["remote_tools"]["endpoints"]) == 9
+    assert len({t["name"] for t in _TOOLS}) == 9
     for tool in _TOOLS:
         action = tool["name"].removeprefix("omnimind_")
         assert tool["endpoint_url"].endswith(f"/integrations/lampos/{action}")
@@ -284,6 +285,7 @@ def test_runtime_example_matches_manifest():
 
 _TICKET = {"question": "Maple v2 报 E17，怎么处理？"}
 _POLICY = {"code": "TR-7", "department": "研发部", "on": "2026-04-01", "field": "住宿上限"}
+_QUOTE = {"phrase": "请开启风扇", "match": "han", "voice": "A Li"}
 _NEW_TOOLS = ["omnimind_ticket", "omnimind_policy"]
 _MANUAL = "故障码: E17\n处理办法: 复位"
 _TAGS = ("model:Maple", "v2")
@@ -308,21 +310,40 @@ def test_optional_tools_publish_bounded_native_schemas():
             assert spec["properties"][name] == review[name]
     for name in ("question", "expected"):
         assert ticket["properties"][name] == review[name]
+    quotes = schemas["omnimind_quotes"]
+    assert quotes["required"] == ["phrase"] and quotes["additionalProperties"] is False
+    props = quotes["properties"]
+    for name in ("collection", "required_tags", "evidence_ids"):
+        assert props[name] == review[name]
+    assert props["phrase"] == {**review["expected"], "minLength": 2}
+    assert props["voice"] == {**review["expected"], "maxLength": 80}
+    assert props["channel"]["enum"] == ["any", "speech", "subtitle"]
+    assert props["channel"]["default"] == "any"
+    assert props["match"]["enum"] == ["literal", "words", "han"]
+    assert props["match"]["default"] == "literal"
+    assert props["limit"] == {"type": "integer", "minimum": 1, "maximum": 5, "default": 5}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("action", "args"), [("ticket", _TICKET), ("policy", _POLICY)])
+@pytest.mark.parametrize(
+    ("action", "args", "other"),
+    [
+        ("ticket", _TICKET, "omnimind_policy"),
+        ("policy", _POLICY, "omnimind_ticket"),
+        ("quotes", _QUOTE, "omnimind_moments"),
+    ],
+)
 async def test_optional_tools_require_signed_explicit_grants(
-    bridge, tmp_path, monkeypatch, action, args
+    bridge, tmp_path, monkeypatch, action, args, other
 ):
     path = tmp_path / "bridge.json"
-    other = "omnimind_policy" if action == "ticket" else "omnimind_ticket"
+    other_tools = [t["name"] for t in _TOOLS if t["name"] != "omnimind_" + action]
     async with bridge(_Catalog()) as call:
         # The shipped grant does not declare tools. No legacy grant inherits these routes.
         assert (await call(action, args)).status_code == 403
         _replace_grant(path, media_review=True)
         assert (await call(action, args)).status_code == 403
-        for tools in ([], [other], ["omnimind_lookup", "omnimind_review"]):
+        for tools in ([], [other], ["omnimind_lookup", "omnimind_review"], other_tools):
             _replace_grant(path, tools=tools, media_review=False)
             assert (await call(action, args)).status_code == 403
         _replace_grant(path, tools=["omnimind_" + action])
@@ -346,8 +367,28 @@ async def test_optional_tools_require_signed_explicit_grants(
             assert (await call(action, {**args, **extra})).status_code == 422
         if action == "ticket":
             invalid = [{"question": " "}, {"question": "x" * 1025}, {"expected": "x" * 161}]
-        else:
+        elif action == "policy":
             invalid = [{"on": "2026-02-29"}, {"department": " "}, {"field": "生效日期"}]
+        else:
+            invalid = [
+                {"phrase": "词", "match": "literal"},
+                {"phrase": "词" * 161},
+                {"phrase": "开始了"},
+                {"phrase": "开始 会议"},
+                {"voice": " A Li"},
+                {"voice": "A" * 81},
+                {"voice": ""},
+                {"channel": "speech"},
+                {"channel": "video"},
+                {"match": "similar"},
+                {"evidence_ids": []},
+                {"evidence_ids": ["one", "one"]},
+                {"evidence_ids": [str(n) for n in range(7)]},
+                {"evidence_ids": ["not one id"]},
+                {"evidence_ids": ["X" * 129]},
+                *({"limit": n} for n in (0, 6, True, "1")),
+                *({k: None} for k in ("voice", "match", "channel", "evidence_ids", "limit")),
+            ]
         for extra in invalid:
             assert (await call(action, {**args, **extra})).status_code == 422
         _replace_grant(path, tools=[tool["name"] for tool in _TOOLS])
@@ -372,14 +413,82 @@ def records(bridge, tmp_path, monkeypatch):
     _replace_grant(tmp_path / "bridge.json", tools=_NEW_TOOLS)
     with contextlib.closing(KnowledgeBase(tmp_path / "library")) as kb:
 
-        def publish(name, text, tags=(), *, tenant="helpdesk", collection="published-manuals"):
+        def publish(
+            name, text, tags=(), *, tenant="helpdesk", collection="published-manuals", suffix=".txt"
+        ):
             who = Principal(tenant, frozenset({"*"}), True)
-            path = tmp_path / f"{name}.txt"
+            path = tmp_path / f"{name}{suffix}"
             path.write_text(text, encoding="utf8")
             doc = kb.ingest(who, path, collection, source=f"private/{name}", tags=list(tags))
             return kb.segments(who, doc["id"])[0]
 
         yield kb, publish
+
+
+@pytest.mark.asyncio
+async def test_signed_quotes_keep_the_named_turn_and_recheck_the_revision(
+    bridge, records, tmp_path
+):
+    kb, publish = records
+    path = tmp_path / "bridge.json"
+    _replace_grant(path, tools=["omnimind_quotes"])
+    text = "WEBVTT\n\n00:01.250 --> 00:03.500\n<v A Li>請開啟風扇</v><v Bo>請開啟風扇</v>"
+    cue = publish("meeting", text, ["weekly"], suffix=".vtt")
+    hidden = publish("staff", text, ["weekly"], collection="internal", suffix=".vtt")
+    filters = {**_QUOTE, "collection": "published-manuals", "required_tags": ["weekly"]}
+    empty = {"status": "insufficient", "hits": [], "truncated": False}
+    async with bridge(kb) as call:
+        response = await call("quotes", _QUOTE)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["status"] == "located" and result["truncated"] is False
+        [item] = result["hits"]
+        assert item["evidence_id"] == cue["id"] and item["version"] == 1
+        assert item["channel"] == "subtitle" and item["precision"] == "cue"
+        assert (item["start"], item["end"], item["clipped"]) == (1.25, 3.5, False)
+        assert (item["quote"], item["voice"], item["normalized"]) == ("請開啟風扇", "A Li", True)
+        assert "private/" not in response.text and not {"text", "source", "meta"} & item.keys()
+        selected = {**filters, "channel": "subtitle", "evidence_ids": [cue["id"]], "limit": 1}
+        assert (await call("quotes", selected)).json() == result
+        for change in ({"voice": "Li"}, {"voice": "a li"}, {"required_tags": ["other"]}):
+            assert (await call("quotes", {**filters, **change})).json() == empty
+        mixed = {**_QUOTE, "evidence_ids": [cue["id"], hidden["id"]]}
+        assert (await call("quotes", mixed)).status_code == 422
+
+        # Reading the original passage is a separate grant, even with a valid citation.
+        read = {"evidence_id": item["evidence_id"]}
+        assert (await call("evidence", read)).status_code == 403
+        _replace_grant(path, tools=["omnimind_quotes", "omnimind_evidence"])
+        opened = (await call("evidence", read)).json()["evidence"]
+        assert opened["text"] == item["quote"] and opened["version"] == item["version"]
+        assert (opened["start_seconds"], opened["end_seconds"]) == (item["start"], item["end"])
+        publish("meeting", text.replace("開啟", "關閉"), ["weekly"], suffix=".vtt")
+        assert (await call("quotes", filters)).json() == empty
+        assert (await call("quotes", selected)).status_code == 422
+        assert (await call("evidence", read)).json()["evidence"]["is_current"] is False
+        _replace_grant(path, tools=["omnimind_evidence"])
+        assert (await call("quotes", _QUOTE)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_signed_quotes_default_to_five_and_preserve_unsigned_text(bridge, records, tmp_path):
+    kb, publish = records
+    _replace_grant(tmp_path / "bridge.json", tools=["omnimind_quotes"])
+    text = "WEBVTT\n\n" + "\n\n".join(
+        f"00:0{i}.000 --> 00:0{i + 1}.000\nturn, left now" for i in range(6)
+    )
+    publish("tour", text, suffix=".vtt")
+    async with bridge(kb) as call:
+        result = (await call("quotes", {"phrase": "turn, left"})).json()
+        assert result["truncated"] and len(result["hits"]) == 5
+        for item in result["hits"]:
+            assert (
+                item["quote"] == "turn, left" and "voice" not in item and "normalized" not in item
+            )
+        narrow = {"phrase": "turn left", "match": "words", "limit": 1}
+        [hit] = (await call("quotes", narrow)).json()["hits"]
+        assert hit["normalized"] is True and hit["quote"] == "turn, left"
+        assert not (await call("quotes", {**narrow, "voice": "Guide"})).json()["hits"]
 
 
 @pytest.mark.asyncio

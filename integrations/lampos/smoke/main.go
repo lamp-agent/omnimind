@@ -369,7 +369,7 @@ func checkDecisions(legacy, explicit signedCall) {
 		explicit.denied(name, args)
 	}
 	explicit.denied("search", map[string]any{"query": "XR9"})
-	fmt.Println("PASS the default grant denied both new tools and the explicit grant enforced its tools and collection")
+	fmt.Println("PASS ticket and policy required an explicit grant and respected its collection")
 
 	for version, value := range map[string]string{"v3": "复位", "v4": "等待"} {
 		c := explicit.decide("ticket", ticket(version, "XR9"), "consistent", value)[0]
@@ -393,6 +393,87 @@ func checkDecisions(legacy, explicit signedCall) {
 	explicit.decide("policy", policy("P-14", "04-01"), "not_applicable", "")
 	explicit.decide("policy", policy("P-15", "02-29"), "truncated", "")
 	fmt.Println("PASS conflicting, expired and excessive policy records produced no answer")
+}
+
+func checkQuotes(legacy, explicit signedCall) {
+	const phrase = "请打开北门"
+	legacy.denied("quotes", map[string]any{"phrase": phrase})
+	explicit.denied("quotes", map[string]any{"phrase": phrase, "collection": "private-subtitles"})
+	fmt.Println("PASS the default grant denied quotes and the subtitle grant denied the private collection")
+
+	type cue struct {
+		EvidenceID         string `json:"evidence_id"`
+		DocumentID         string `json:"document_id"`
+		Collection, Title  string
+		Voice, Quote       string
+		Channel, Precision string
+		Version            int
+		Start, End         float64
+		Clipped            bool
+	}
+	locate := func(args map[string]any, count int) []cue {
+		var reply struct {
+			Status    string
+			Hits      []cue
+			Truncated *bool
+		}
+		check(json.Unmarshal(explicit.call("quotes", args), &reply))
+		status := "located"
+		if count == 0 {
+			status = "insufficient"
+		}
+		if reply.Status != status || reply.Hits == nil || len(reply.Hits) != count ||
+			reply.Truncated == nil || *reply.Truncated {
+			panic("unexpected subtitle quote results")
+		}
+		return reply.Hits
+	}
+
+	hits := locate(map[string]any{"phrase": phrase}, 2)
+	if hits[0].EvidenceID == hits[1].EvidenceID || hits[0].DocumentID != hits[1].DocumentID {
+		panic("expected distinct cues in the same subtitle revision")
+	}
+	spans := map[string][2]float64{"林老师": {1.25, 2.75}, "林老师助教": {3.5, 5}}
+	for _, hit := range hits {
+		span, ok := spans[hit.Voice]
+		if !ok || hit.Start != span[0] || hit.End != span[1] || hit.Clipped ||
+			hit.Channel != "subtitle" || hit.Precision != "cue" || hit.Quote != phrase ||
+			hit.Collection != "published-subtitles" || hit.Title != "drill.vtt" ||
+			hit.Version != 2 || hit.DocumentID == "" || hit.EvidenceID == "" {
+			panic("wrong WebVTT label, interval or revision")
+		}
+		delete(spans, hit.Voice)
+		selected := locate(map[string]any{"phrase": phrase, "voice": hit.Voice, "limit": 1}, 1)
+		if selected[0] != hit {
+			panic("voice filter changed the original subtitle citation")
+		}
+		var read struct {
+			Evidence struct {
+				result
+				Version int
+				Current bool `json:"is_current"`
+			}
+		}
+		check(json.Unmarshal(explicit.call("evidence", map[string]any{"evidence_id": hit.EvidenceID}), &read))
+		row := read.Evidence
+		if row.EvidenceID != hit.EvidenceID || row.DocumentID != hit.DocumentID ||
+			row.Collection != hit.Collection || row.Title != hit.Title || !row.Current ||
+			row.Version != hit.Version || row.Start != hit.Start || row.End != hit.End ||
+			row.Text != hit.Quote+"。" {
+			panic("subtitle evidence did not reopen the original cue")
+		}
+	}
+	fmt.Println("PASS two WebVTT labels resolved the same phrase to distinct times and reopened both version 2 citations")
+
+	plain := locate(map[string]any{"phrase": "请关闭北门"}, 1)[0]
+	if plain.Voice != "" || plain.Quote != "请关闭北门" {
+		panic("unlabelled cue acquired a voice")
+	}
+	locate(map[string]any{"phrase": "请关闭北门", "voice": "林老师"}, 0)
+	locate(map[string]any{"phrase": phrase, "voice": "林"}, 0)
+	locate(map[string]any{"phrase": phrase, "channel": "speech"}, 0)
+	locate(map[string]any{"phrase": "请打开南门"}, 0)
+	fmt.Println("PASS unlabelled text, partial names, speech and retired captions supplied no unsupported quotes")
 }
 
 type sharedFixture struct {
@@ -543,8 +624,8 @@ func main() {
 		scopes = append(scopes, "tool:"+tool.Name)
 		specs[tool.Name] = tool.RemoteToolSpec
 	}
-	if manifest.Version != "1.12.0" || len(specs) != 8 {
-		panic("expected the eight tools in version 1.12.0")
+	if manifest.Version != "1.13.0" || len(specs) != 9 {
+		panic("expected the nine tools in version 1.13.0")
 	}
 	bridge, err := remote.New(remote.Config{AllowedEndpoints: endpoints, ResolveSecret: func(dest, ref string) (string, bool) {
 		return mac, ref == "OMNIMIND"
@@ -552,7 +633,7 @@ func main() {
 	check(err)
 	defer bridge.Close()
 
-	// Give both runtimes the full manifest. The Python bridge must still
+	// Give every runtime the full manifest. The Python bridge must still
 	// enforce each Agent's own tool and collection grant.
 	owner := api.Scope{TenantID: "app.support", UserID: "customer-42"}
 	speaker := api.Participant{ActorID: owner.UserID, ActorType: "HUMAN", DisplayName: "Synthetic"}
@@ -703,4 +784,7 @@ func main() {
 	explicit, release := bind("decision-expert")
 	defer release()
 	checkDecisions(legacy, explicit)
+	subtitles, stop := bind("subtitle-expert")
+	defer stop()
+	checkQuotes(legacy, subtitles)
 }

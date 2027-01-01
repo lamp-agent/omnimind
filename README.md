@@ -70,7 +70,7 @@ For business use, [check a ticket](docs/tickets.md) against the selected manuals
 - Upload a PDF mentioning Tide to the `exhibit` collection. Choose **PDF pages** or run `omnimind search-pages "Tide" -c exhibit` to see one passage per matching PDF page. The [optional page index](docs/pages.md) adds separate image and full-text vectors without changing existing citations.
 - Choose **Docs & media** or run `omnimind search-attachments "Tide" -n 5 --attachment-limit 5`. This follows [explicit links across the document](docs/bindings.md#find-attachments-across-a-document), keeping both the search hit and the exact passage that introduced the file.
 - [Compare two to six originals](docs/perception.md#compare-specific-originals) with an explicitly configured reviewer. The response must cite every selected item. Only send media that the model service is authorized to receive.
-- Connect Codex, Claude and OpenClaw to one backend via [fourteen read-only MCP tools](docs/mcp.md). Business agents can call [eight LampOS tools](integrations/lampos/README.md) through the Agent API. Grant each caller its own collections. The two tools for support tickets and dated policies require explicit approval in the tool list.
+- Connect Codex, Claude and OpenClaw to one backend via [fourteen read-only MCP tools](docs/mcp.md). Business agents can call [nine LampOS tools](integrations/lampos/README.md) through the Agent API. Grant each caller its own collections. Explicitly grant the tools for [timed quotes](docs/moment-quotes.md), support tickets and dated policies as needed.
 
 ## Modes and boundaries
 

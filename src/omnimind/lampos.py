@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .activity import admit_lamp, observed
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
+from .moment_quotes import MomentQuoteRequest, locate_quotes
 from .policy import PolicyRequest, resolve_policy
 from .storage import check_collection
 from .ticket import TicketRequest, resolve_ticket
@@ -47,7 +48,7 @@ _DEFAULT_TOOLS = (
     "omnimind_lookup",
     "omnimind_review",
 )
-_TOOLS = (*_DEFAULT_TOOLS, "omnimind_ticket", "omnimind_policy")
+_TOOLS = (*_DEFAULT_TOOLS, "omnimind_ticket", "omnimind_policy", "omnimind_quotes")
 
 
 class _Strict(BaseModel):
@@ -161,6 +162,10 @@ class _Sequence(_Strict):
     collection: str | None = Field(None, min_length=1, max_length=80)
     limit: int = Field(3, ge=1, le=5)
     max_gap: float = Field(60.0, ge=0, le=21600, allow_inf_nan=False)
+
+
+class _Quotes(MomentQuoteRequest):
+    limit: int = Field(5, ge=1, le=5)
 
 
 class _Moments(_Strict):
@@ -421,13 +426,15 @@ def router(kb: KnowledgeBase) -> APIRouter:
     policy = _Policy(Path(os.environ["OMNIMIND_LAMP_CONFIG"]))
     api = APIRouter(prefix=_PREFIX, tags=["LampOS"])
 
-    async def resolve(request: Request, action: Literal["ticket", "policy"]) -> dict:
+    resolvers = {
+        "ticket": (TicketRequest, resolve_ticket),
+        "policy": (PolicyRequest, resolve_policy),
+        "quotes": (_Quotes, locate_quotes),
+    }
+
+    async def resolve(request: Request, action: Literal["ticket", "policy", "quotes"]) -> dict:
         who, raw, _ = await policy.authorize(request, action)
-        model, resolver = (
-            (TicketRequest, resolve_ticket)
-            if action == "ticket"
-            else (PolicyRequest, resolve_policy)
-        )
+        model, resolver = resolvers[action]
         try:
             q = model.model_validate_json(raw)
             # The tool schema accepts omitted optional filters, never null filters.
@@ -448,6 +455,10 @@ def router(kb: KnowledgeBase) -> APIRouter:
     @api.post("/policy")
     async def policy_field(request: Request) -> dict:
         return await resolve(request, "policy")
+
+    @api.post("/quotes")
+    async def quotes(request: Request) -> dict:
+        return await resolve(request, "quotes")
 
     @api.post("/lookup")
     async def lookup_code(request: Request) -> dict:

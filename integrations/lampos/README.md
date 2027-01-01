@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Two Agents sharing public records with separate private collections](agents/README.md#two-agents-in-one-application)
 
-Give a business Agent access to selected knowledge collections through the existing LampOS Agent API. Extension 1.12.0 publishes eight read-only HTTP tools. The service checks every call against the verified participant and the knowledge grant. **The two new tools require explicit grants.** Existing configurations keep their original access.
+Give a business Agent access to selected knowledge collections through the existing LampOS Agent API. Extension 1.13.0 publishes nine read-only HTTP tools. The service checks every call against the verified participant and the knowledge grant. **Timed quotes, ticket checks and policy checks require explicit grants.** Existing configurations keep their original access.
 
 Run the [five support cases](acceptance/README.md#five-support-cases) to verify the complete lookup and field review workflow, including conflicting sources and two actors on one account. Use [the local model acceptance test](acceptance/README.md) to check whether an Agent can find a manual, reopen the evidence and cite its ID through the Agent API. It runs with a temporary gateway and two synthetic manuals.
 
@@ -14,6 +14,7 @@ For one-question support workflows, [display the committed tool receipt](../../d
 | `omnimind_evidence` | `evidence_id` from an authorized hit, optional `offset` and `related_limit` (0–10, default 0) | `evidence` with up to 6,000 characters, a `truncated` flag and `next_offset` for continuation. Positive `related_limit` adds `related` |
 | `omnimind_sequence` | Two distinct event descriptions `first` and `then`. Optional `collection`, `max_gap` in seconds (0–21,600, default 60), `limit` (1–5, default 3) | `pairs` with two evidence excerpts under `first` and `then`, the `gap` in seconds and a ranking `score` |
 | `omnimind_moments` | A single `query` (1–2,048 characters). Optional `collection`, `max_gap` in seconds (0–21,600, default 3), `min_query_score` (0–1, omitted by default), `limit` (1–5, default 3) | `moments` with `document_id`, `start`, `end`, `score` and citable `segments` from the current revision |
+| `omnimind_quotes` | `phrase` (2–160 characters). Optional `channel`, WebVTT `voice`, `match`, `collection`, `required_tags`, `evidence_ids` and `limit` (1–5, default 5) | `status`, `truncated` and timed `hits` with the original quote, evidence ID, revision and any explicit voice label |
 | `omnimind_lookup` | A complete `code`, optional `collection`, `required_tags` and `limit` (1–10, default 5) | `hits` with current evidence IDs, quotes and character offsets, plus `truncated` |
 | `omnimind_review` | `evidence_ids` and either `field` with optional `code` and `expected` or a media `question` with optional `require_channels`. Optional `collection` and `required_tags` | `status`, `citations`, `missing_ids` and an `answer` for supported media observations |
 | `omnimind_ticket` | One support `question`, optionally with `code`, `field`, `expected`, `collection` and `required_tags` | The value for the specified product, firmware and fault code, with status, reason and citations |
@@ -21,7 +22,7 @@ For one-question support workflows, [display the committed tool receipt](../../d
 
 Use `{"query":"warranty period","group_by":"document","limit":3}` to compare up to three documents. Each hit is the highest-ranked matching segment for one document. Omit `group_by` or set it to `"evidence"` to retrieve multiple matching pages or clips from the same document. You can combine either mode with an authorized reference ID and the usual collection or modality filters.
 
-All eight tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
+All nine tools include an opaque `document_id` with each evidence record. It identifies a specific revision, even when two documents share a title. A new revision gets a new ID. Use `evidence_id` for citations, evidence expansion and similarity search. The document ID cannot be used in its place.
 
 ### Check a ticket or policy in one call
 
@@ -125,6 +126,20 @@ Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read
 
 For a sequence query, the smoke fixture accepts `{"first":"red","then":"blue","max_gap":0.5}`. Both windows belong to the same current audio or video revision. The gap runs from the end of the first window to the start of the second. The service returns at most one pair per revision. Cite both `evidence_id` values and their `start_seconds` and `end_seconds`. Use `omnimind_evidence` to expand either excerpt beyond 450 characters. Empty results mean the retriever found no qualifying pair. Events within one window or overlapping windows cannot form a pair.
 
+### Check a line from a meeting
+
+Import [briefing.vtt](../../examples/meeting/briefing.vtt) into a collection the Agent can read. Give that Agent and participant explicit access to `omnimind_quotes`. To open the original line, also grant `omnimind_evidence`. Calls still go through the LampOS Agent API. The following JSON is the tool input.
+
+~~~json
+{"phrase":"send the draft","voice":"Lin Chen","channel":"subtitle"}
+~~~
+
+The expected hit is at 5–8 seconds. A second speaker uses the same phrase at 9–12 seconds. Open the returned `evidence_id` to check the full sentence before attributing a promise. When the caller specifies a label, retain it even if the result is empty. A label indicates what the captions say about the speaker. It does not verify identity.
+
+Omit unused fields. Use `"match":"han"` for Chinese script variants and cite the returned spelling. Explicit `evidence_ids` must all be current, authorized and timed. If `truncated` is true, narrow the search. An empty result cannot establish that nobody said the words. [Matching and timing details](../../docs/moment-quotes.md).
+
+### Find a sequence of events
+
 Use `omnimind_moments` when the caller provides one description, such as `{"query":"red then blue","max_gap":0.5}`. It can return one matching window or a sequence of windows from one audio or video revision. The outer `start` and `end` are seconds from the start of the recording. `max_gap` limits the time between successive windows. Each segment keeps its own `start_seconds`, `end_seconds`, `evidence_id` and up to 256 characters. Use `omnimind_evidence` and the segment's `next_offset` to continue.
 
 Version 1.3.1 adds an optional `min_query_score` to `omnimind_moments`. Omit it to keep the original behavior. Supply a finite number from 0 to 1 only after checking examples from your own library with the same encoder. For illustration, `{"query":"red then blue","min_query_score":0.4}` returns `{"moments":[]}` if the best dense match for the **entire query** across the authorized audio and video segments in scope scores below 0.4. At or above 0.4, the tool returns the usual candidates, including those whose own scores are lower. The threshold applies once per request. This example value is specific to the illustration and should not be reused as a default for other libraries.
@@ -167,7 +182,7 @@ Each grant can restrict the available tools. For example, add both keys below to
 {"tools":["omnimind_lookup","omnimind_review"],"media_review":false}
 ```
 
-`tools` is the complete allowlist. Use distinct published names. An empty list blocks every route. Omitting it permits only the original six tools, subject to the other checks. Both `omnimind_ticket` and `omnimind_policy` require explicit entries. Add any existing tools the Agent should keep. To allow only the two new checks, add this to the matching grant.
+`tools` is the complete allowlist. Use distinct published names. An empty list blocks every route. Omitting it permits only the original six tools, subject to the other checks. `omnimind_quotes`, `omnimind_ticket` and `omnimind_policy` each require an explicit entry. Add any existing tools the Agent should keep. To allow only ticket and policy checks, add this to the matching grant.
 
 ```json
 {"tools":["omnimind_ticket","omnimind_policy"]}
@@ -221,7 +236,7 @@ Content-Type: application/yaml
 
 Query `GET /v1/agent-api/plugins?app_id=support` for the installation inventory. Grant the Agent the required tool names in its effective policy.
 
-For 1.12.0, deploy OmniMind first. Register `/integrations/lampos/ticket` and `/integrations/lampos/policy` with the proxy and Runtime before installing the eight-tool manifest. Enable each new tool in the Agent policy and in the exact participant's `tools` list. An omitted list keeps both disabled, including after a 1.11.x upgrade.
+For 1.13.0, deploy OmniMind first. Register `/integrations/lampos/quotes` with the proxy and Runtime before installing the nine-tool manifest. Enable the tool in the Agent policy and in the exact participant’s `tools` list. Existing grants keep their current access. From versions before 1.12.0, also register the `/integrations/lampos/ticket` and `/integrations/lampos/policy` endpoints.
 
 From 1.10.x, update the manifest to use `require_channels` and check each media grant. From 1.9.x, also repeat the exact code on field checks after lookup.
 

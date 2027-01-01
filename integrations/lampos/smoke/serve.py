@@ -41,6 +41,15 @@ def configure(home: Path, port: int) -> None:
                 "tools": ["omnimind_ticket", "omnimind_policy"],
             }
         )
+        if not sys.argv[1:]:
+            cfg["grants"].append(
+                {
+                    **legacy,
+                    "agent_id": "subtitle-expert",
+                    "collections": ["published-subtitles"],
+                    "tools": ["omnimind_quotes", "omnimind_evidence"],
+                }
+            )
     elif len(cfg["grants"]) != 2 or any(
         set(rule["tools"]) != {"omnimind_lookup", "omnimind_evidence"} for rule in cfg["grants"]
     ):
@@ -154,6 +163,25 @@ def add_decisions(kb, who, home: Path) -> None:
     publish("private-deadline", policy("2028-01-01", end, "内部"), collection="internal")
 
 
+def add_subtitles(kb, who, home: Path) -> None:
+    """Only the current revision in the granted collection should supply quotes."""
+    path = home / "drill.vtt"
+    path.write_text(
+        "WEBVTT\n\n00:00:01.250 --> 00:00:02.750\n<v 林老师>请打开南门。</v>\n",
+        encoding="utf8",
+    )
+    kb.ingest(who, path, "published-subtitles")
+    path.write_text(
+        "WEBVTT\n\n"
+        "00:00:01.250 --> 00:00:02.750\n<v 林老师>请打开北门。</v>\n\n"
+        "00:00:03.500 --> 00:00:05.000\n<v 林老师助教>请打开北门。</v>\n\n"
+        "00:00:06.000 --> 00:00:07.000\n请关闭北门。\n",
+        encoding="utf8",
+    )
+    for group in ("private-subtitles", "published-subtitles"):
+        kb.ingest(who, path, group)
+
+
 def fixture_app(home: Path):
     from omnimind.core import KnowledgeBase
     from omnimind.server import create_app
@@ -195,6 +223,8 @@ def fixture_app(home: Path):
     add_decisions(kb, who, home)
     add_movie(kb, who, home)
     add_floor_plan(kb, who, home)
+    if not sys.argv[1:]:
+        add_subtitles(kb, who, home)
     return create_app(kb)
 
 

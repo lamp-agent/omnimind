@@ -2,7 +2,7 @@
 
 [English](README.md) · [两个 Agent 共用一座库，私有资料分开授权](agents/README.md)
 
-业务系统继续通过 LampOS Agent API 调用 Agent。1.12.0 版扩展提供八个只读工具。知识库每次收到请求，都会核对实际调用者的身份和可读范围。**新增的工单和制度核对必须逐项授权**，升级不会扩大原有权限。
+业务系统继续通过 LampOS Agent API 调用 Agent。1.13.0 版扩展提供九个只读工具。知识库每次收到请求，都会核对实际调用者的身份和可读范围。**原话定位、工单核对和制度核对必须逐项授权**，升级不会扩大原有权限。
 
 可用[五个售后案例](acceptance/README.zh-CN.md#五个售后案例)验收查编号、字段核对、资料冲突及同一账号下两名参与者的权限。可用[业务 Agent 实测指南](acceptance/README.zh-CN.md)检查模型能否用中文提问、检索手册、核实原文并给出证据编号。验收使用临时网关和两份合成手册，不接触生产业务账号。
 
@@ -14,6 +14,7 @@
 | `omnimind_evidence` | `evidence_id`，可选 `offset` 和 `related_limit`（0 至 10，默认 0） | 最多 6,000 个字符的证据内容。长段落可用 `next_offset` 继续读取。`related_limit` 大于 0 时附带 `related` |
 | `omnimind_sequence` | 用 `first` 和 `then` 分别描述两个不同事件。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 60）和 `limit`（1 至 5 组，默认 3） | `pairs` 中每组包含 `first` 和 `then` 两条证据、间隔秒数 `gap` 和排序分数 `score` |
 | `omnimind_moments` | 一句 `query`（1 至 2,048 字符）。可选 `collection`、`max_gap`（0 至 21,600 秒，默认 3）、`min_query_score`（0 至 1，默认省略）和 `limit`（1 至 5 组，默认 3） | `moments` 中每组包含 `document_id`、`start`、`end`、`score` 和来自当前版本的原始片段引用 `segments` |
+| `omnimind_quotes` | `phrase`（2 至 160 字符）。可选 `channel`、WebVTT 署名 `voice`、`match`、`collection`、`required_tags`、`evidence_ids`、`limit`（1 至 5，默认 5） | `status`、`truncated` 和 `hits`，每条保留原话、证据 ID、版本、起止秒数和字幕中明确标注的姓名 |
 | `omnimind_lookup` | 完整编码 `code`，可选 `collection`、`required_tags` 和 `limit`（1 至 10，默认 5） | `hits` 中包含当前证据 ID、原文及字符位置，`truncated` 标明结果是否截断 |
 | `omnimind_review` | 指定 `evidence_ids`，按 `field` 核对字段（可附 `code` 和 `expected`），或用 `question` 复核原始音画（可附 `require_channels`）。可选 `collection` 和 `required_tags` | 核对结果 `status`、引用 `citations`、缺少依据的 `missing_ids` 和有依据的音画回答 `answer` |
 | `omnimind_ticket` | 工单原话 `question`，可选 `code`、`field`、`expected`、`collection` 和 `required_tags` | 对应型号、固件版本和故障码的字段值、核对状态、原因及引用 |
@@ -21,7 +22,7 @@
 
 比较不同文档时，可以调用 `omnimind_search` 并传入 `{"query":"保修期限","group_by":"document","limit":3}`。返回最多三份文档，每份保留排名最高的匹配片段。省略 `group_by` 或传 `"evidence"` 时，同一文档可返回多个匹配页或片段。两种模式都可搭配已授权的证据 ID、集合和模态筛选。
 
-八个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
+九个工具的每条证据都带有随机生成的 `document_id`，即使标题相同也能区分不同文档。它标识一个具体版本，修订后会变化。引用片段、展开原文和相似检索都要使用 `evidence_id`，不能用文档 ID 代替。
 
 ### 一次调用核对工单或制度
 
@@ -125,6 +126,20 @@
 
 查询事件顺序时，联调视频可用 `{"first":"red","then":"blue","max_gap":0.5}` 查找先出现红色、再出现蓝色的片段。两个片段来自同一份音频或视频的同一当前版本，间隔从第一段结束算到第二段开始。每个版本最多返回一组。引用时分别列出两条 `evidence_id` 和各自的 `start_seconds`、`end_seconds`。摘录超过 450 字符时，可用 `omnimind_evidence` 分别展开。空结果只代表未找到符合条件的组合。同一时间窗内或时间窗重叠的两个事件无法组成一对。
 
+### 查一段会议原话
+
+把[会议字幕](../../examples/meeting/briefing.vtt)导入 Agent 可读的集合。在 Agent 权限和实际参与者的授权中加入 `omnimind_quotes`，需要展开原文时同时授予 `omnimind_evidence`。业务系统继续调用 LampOS Agent API。下面是 Agent 传给工具的参数。
+
+~~~json
+{"phrase":"周四能交海报","voice":"顾言","channel":"subtitle"}
+~~~
+
+第 1 至 4 秒中，林岚问能否交海报，顾言回答周四交初稿、周五定终稿。两个人都用了“周四能交海报”这几个字。保留姓名筛选，用返回的 `evidence_id` 展开原句，再核对交付范围。署名来自字幕，不能据此验证本人身份。
+
+可选字段不用时请省略。简繁通查时可加 `"match":"han"`，引用时保留返回的原字形。指定的 `evidence_ids` 必须全部来自有权访问的当前版本并带有时间。若 `truncated` 为真，先缩小范围。结果为空只表示没有找到匹配的定时文本，请保留原有筛选条件。[核对原话和时间范围](../../docs/moment-quotes.md#音视频原话定位)。
+
+### 查找连续事件
+
 用户只提供一句描述时，可调用 `omnimind_moments`。例如，在联调视频中查询 `{"query":"red then blue","max_gap":0.5}`。每个候选时间段可以由同一份音频或视频的一个或多个片段组成。外层 `start` 和 `end` 是从文件开头算起的秒数，`max_gap` 限制相邻匹配片段的间隔。每段保留各自的 `start_seconds`、`end_seconds`、`evidence_id` 和最多 256 字符的摘录。需要继续读取时，将该片段的 `next_offset` 作为 `omnimind_evidence` 的 `offset`。
 
 1.3.1 版为 `omnimind_moments` 增加了可选参数 `min_query_score`，不传时行为与以前一致。它只接受 0 至 1 之间的有限数值。例如 `{"query":"red then blue","min_query_score":0.4}` 会在当前授权和筛选范围内，用**完整问句**检索音视频片段。如果最佳向量相似度低于 0.4，整次查询返回 `{"moments":[]}`。达到或超过 0.4 时，保留原有候选结果，即使其中某个时间段或片段自身的分数低于 0.4 也会保留。0.4 只是示例，不能直接套用到其他知识库。请使用自己的资料、查询样本和实际编码模型校准阈值。
@@ -167,7 +182,7 @@ omnimind search "Tide sound exhibit" -c published-manuals
 {"tools":["omnimind_lookup","omnimind_review"],"media_review":false}
 ```
 
-`tools` 是完整的允许名单，填写已发布的工具全名，不能重复。空数组禁用全部工具。省略该项时，只允许原有六个工具，其他授权检查仍生效。新增的 `omnimind_ticket` 和 `omnimind_policy` 必须显式列出。如果还需要保留原有工具，也请一并列入。只需两项新功能时，在对应的授权对象中加入以下配置。
+`tools` 是完整的允许名单，填写已发布的工具全名，不能重复。空数组禁用全部工具。省略该项时，只允许原有六个工具，其他授权检查仍生效。`omnimind_quotes`、`omnimind_ticket` 和 `omnimind_policy` 必须显式列出。如果还需要保留原有工具，也请一并列入。只需工单和制度核对时，在对应的授权对象中加入以下配置。
 
 ```json
 {"tools":["omnimind_ticket","omnimind_policy"]}
@@ -210,7 +225,7 @@ omnimind search "Tide sound exhibit" -c published-manuals
 
 ### 安装完整扩展
 
-先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将八个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
+先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将九个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
 
 由业务后端通过 LampOS 的应用管理身份发送以下请求。沿用平台规定的应用与操作者身份请求头，正文直接发送扩展清单的完整 YAML。
 
@@ -221,7 +236,7 @@ Content-Type: application/yaml
 
 通过 `GET /v1/agent-api/plugins?app_id=support` 查询安装记录。按需授予 Agent 清单中的工具权限。
 
-升级到 1.12.0 时，先部署新版 OmniMind。在反向代理和 Runtime 中加入 `/integrations/lampos/ticket` 和 `/integrations/lampos/policy`，再安装八项工具的清单。要启用其中一项，请在 Agent 权限和实际参与者对应的知识库 `tools` 名单中同时授权。从 1.11.x 升级后，未填写 `tools` 的配置依然无法调用这两个新工具。
+升级到 1.13.0 时，先部署新版 OmniMind。在反向代理和 Runtime 中加入 `/integrations/lampos/quotes`，再安装九项工具的清单。启用原话定位时，在 Agent 权限和实际参与者对应的知识库 `tools` 名单中同时授权。原有授权继续生效。从早于 1.12.0 的版本升级，还需添加 `/integrations/lampos/ticket` 和 `/integrations/lampos/policy` 路径。
 
 从 1.10.x 升级时，请更新清单以使用 `require_channels`，开启媒体模型前逐条检查媒体权限。从 1.9.x 升级时，还要让 Agent 在查编号后沿用同一编号核对字段。
 

@@ -45,7 +45,7 @@ omnimind ingest examples/meeting/briefing.vtt -c meetings
 omnimind quotes "send the draft" --voice "Lin Chen" -c meetings
 ~~~
 
-The hit quotes “send the draft” at 5–8 seconds. The line attributed to Alex at 9–12 seconds also contains these words. Omit `--voice` to see both. The same filter works in the workspace and in `POST /api/search/quotes` or the MCP tool `kb_quotes`.
+The hit quotes “send the draft” at 5–8 seconds. The line attributed to Alex at 9–12 seconds also contains these words. Omit `--voice` to see both. The same filter works in the workspace and in `POST /api/search/quotes` or the MCP tool `kb_quotes`. For a [LampOS Agent](../integrations/lampos/README.md#check-a-line-from-a-meeting), explicitly grant `omnimind_quotes`.
 
 ~~~json
 {"phrase":"send the draft","voice":"Lin Chen","collection":"meetings"}
@@ -180,7 +180,7 @@ omnimind ingest examples/meeting/briefing.vtt -c meetings
 omnimind quotes "周四能交海报" --voice "顾言" -c meetings
 ~~~
 
-在 HTTP 和 MCP 中，传入 `{"phrase":"周四能交海报","voice":"顾言","collection":"meetings"}`。姓名按字幕上的完整标注匹配，区分大小写。可用 1–80 个可打印字符，去掉首尾空格，内部连续空格视为一个。可以用默认的 `any` 或指定 `subtitle`，不能和只查转写的 `speech` 搭配。
+使用 [LampOS Agent](../integrations/lampos/README.zh-CN.md#查一段会议原话) 时，需单独授权 `omnimind_quotes`。在 HTTP、MCP 和 LampOS 工具中，传入 `{"phrase":"周四能交海报","voice":"顾言","collection":"meetings"}`。姓名按字幕上的完整标注匹配，区分大小写。可用 1–80 个可打印字符，去掉首尾空格，内部连续空格视为一个。可以用默认的 `any` 或指定 `subtitle`，不能和只查转写的 `speech` 搭配。
 
 只有新导入的 WebVTT 文件或读到的 WebVTT 内嵌字幕轨能提供署名。整段由同一人说时，可写 `<v 顾言>周四交初稿。`。多人共用一条字幕时，请分别用 `<v 姓名>…</v>` 包住每个人的话。时间仍以原字幕为准。署名取自文件，无法验证说话人的真实身份。未署名、归属不清或只有转写时，按姓名筛选会跳过这些内容。
 
