@@ -18,6 +18,13 @@ FIXTURE = Path(__file__).with_name("reader_cases.json")
 DIGEST = "36655091d5683e450b524ecbbf072cc206125e45e26b21f18769c0084b274f48"
 SITES = Path(__file__).with_name("fixtures") / "sites.json"
 SITES_DIGEST = "5da946e77c7b80fddd328a058e8e31e016177502c65d3d68f8e81ad409db3131"
+HOLDOUT = SITES.with_name("sites-holdout.json")
+HOLDOUT_DIGEST = "241b5b6efbbb4ce99242ea7ca610b7d73cb9db278056dd8745b40e60277204b7"
+_PANELS = {
+    "business": ("reader-checks-v1", FIXTURE, DIGEST),
+    "sites": ("reader-sites-v1", SITES, SITES_DIGEST),
+    "sites-holdout": ("reader-sites-holdout-v1", HOLDOUT, HOLDOUT_DIGEST),
+}
 _GROUPS = ("single", "missing", "multi")
 _LANGUAGES = ("en", "zh")
 _MARKERS = re.compile(r" \[\d+\](?=\s|$)")
@@ -139,10 +146,10 @@ def evaluate(
     """Run one mode per invocation. Only a requested span run loads a neural reader."""
     if reader not in {"default", "span"} or (reader == "span") != (model is not None):
         raise ValueError("Only --reader span requires --model")
-    if panel not in {"business", "sites"}:
-        raise ValueError("Choose the business or sites panel")
-    sites = panel == "sites"
-    fixture = _load_locked(SITES, SITES_DIGEST) if sites else load_fixture()
+    if panel not in _PANELS:
+        raise ValueError("Unknown reader panel")
+    suite, path, digest = _PANELS[panel]
+    fixture = _load_locked(path, digest)
     clean = {k: v for k, v in os.environ.items() if not k.startswith("OMNIMIND_")}
     clean.update(
         OMNIMIND_ANSWER_READER=reader,
@@ -166,8 +173,8 @@ def evaluate(
         kb = KnowledgeBase(root / "index")
         who = Principal("checks", frozenset({"archive"}), True)
         report = {
-            "suite": "reader-sites-v1" if sites else "reader-checks-v1",
-            "fixture_sha256": SITES_DIGEST if sites else DIGEST,
+            "suite": suite,
+            "fixture_sha256": digest,
             "omnimind": __version__,
             "reader": reader,
             "documents": len(fixture["documents"]),
@@ -209,7 +216,7 @@ def evaluate(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--panel", choices=("business", "sites"), default="business")
+    parser.add_argument("--panel", choices=tuple(_PANELS), default="business")
     parser.add_argument("--reader", choices=("default", "span"), default="default")
     parser.add_argument("--model", type=Path, help="Pinned local snapshot for the span run")
     parser.add_argument("--output", type=Path, help="New aggregate JSON report")
