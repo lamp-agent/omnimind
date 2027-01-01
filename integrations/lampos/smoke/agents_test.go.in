@@ -583,7 +583,7 @@ func checkOmniAgentHistory(t *testing.T, history []eventInfo, rec store.IngressR
 	finish(strings.Join(lines, "\n"))
 }
 
-type omniAgentAsk func(agent, key, question string) ([]eventInfo, store.IngressReceipt)
+type omniAgentAsk func(agent, key, question string) ([]eventInfo, store.IngressReceipt, map[string]json.RawMessage)
 
 func installOmniAgentApp(t *testing.T, ctx context.Context, tools *businessTools, manifestYAML []byte, agents []string, prompt string) (omniAgentAsk, func()) {
 	t.Helper()
@@ -624,11 +624,13 @@ func installOmniAgentApp(t *testing.T, ctx context.Context, tools *businessTools
 
 	const viewer = "customer-42"
 	sessions, runs := map[string]bool{}, map[string]bool{}
-	get := func(path string, out any) {
+	get := func(path string, out any) json.RawMessage {
 		t.Helper()
-		omniAgentsCheck(t, json.Unmarshal(request("GET", path, viewer, nil, http.StatusOK), out))
+		raw := request("GET", path, viewer, nil, http.StatusOK)
+		omniAgentsCheck(t, json.Unmarshal(raw, out))
+		return raw
 	}
-	ask := func(agent, key, question string) ([]eventInfo, store.IngressReceipt) {
+	ask := func(agent, key, question string) ([]eventInfo, store.IngressReceipt, map[string]json.RawMessage) {
 		t.Helper()
 		sessionKey, messageID := agent+"-"+key, agent+"-"+key+"-first"
 		post := request("POST", "/agents/"+agent+"/messages", viewer, map[string]any{
@@ -641,13 +643,15 @@ func installOmniAgentApp(t *testing.T, ctx context.Context, tools *businessTools
 			t.Fatal("expected fresh session and run receipts")
 		}
 		sessions[rec.SessionID], runs[rec.RunID] = true, true
+		// Retain the exact Agent API responses for the installed business reader.
+		wire := map[string]json.RawMessage{"receipt": post}
 		for {
 			var run struct {
 				ID, Status string
 				SessionID  string `json:"session_id"`
 				Trigger    string `json:"trigger_external_message_id"`
 			}
-			get("/runs/"+rec.RunID, &run)
+			wire["run"] = get("/runs/"+rec.RunID, &run)
 			if run.ID != rec.RunID || run.SessionID != rec.SessionID || run.Trigger != messageID {
 				t.Fatal("run does not identify the submitted message")
 			}
@@ -668,15 +672,15 @@ func installOmniAgentApp(t *testing.T, ctx context.Context, tools *businessTools
 			sessionInfo
 			Viewer api.SessionViewer
 		}
-		get(path, &session)
+		wire["session"] = get(path, &session)
 		if session.ID != rec.SessionID || session.AppID != "support" || session.AgentID != agent || session.AgentVersion != 1 ||
 			session.ExternalSessionKey != sessionKey || session.Topology != "GROUP" || session.Viewer.ActorID != viewer ||
 			session.Viewer.UserID != viewer || session.Viewer.AppID != "support" || session.Viewer.TenantID != "app.support" {
 			t.Fatal("unexpected session identity or Agent version")
 		}
 		var events []eventInfo
-		get(path+"/events?limit=100", &events)
-		return events, rec
+		wire["events"] = get(path+"/events?limit=100", &events)
+		return events, rec, wire
 	}
 	return ask, func() {
 		t.Helper()
@@ -696,7 +700,7 @@ func runOmniAgentAPI(t *testing.T, ctx context.Context, tools *businessTools, ma
 		"Look up the code and open each hit. For a saved ID, read it directly. Cite each quote and version.")
 	ask := func(agent, key, question string, expected ...omniExpectedPassage) {
 		t.Helper()
-		events, rec := send(agent, key, question)
+		events, rec, _ := send(agent, key, question)
 		checkOmniAgentHistory(t, events, rec, question, expected)
 	}
 	checkCurrent := func(key string, shared omniExpectedPassage) {
@@ -725,6 +729,7 @@ func runOmniSubtitleAPI(t *testing.T, ctx context.Context, tools *businessTools,
 	ask, remove := installOmniAgentApp(t, ctx, tools, manifest, []string{agent},
 		"Find the exact labelled subtitle with omnimind_quotes and open its evidence_id with omnimind_evidence. Cite the label, interval, version and text.")
 	var document, previous string
+	var checks []map[string]any
 	for _, tc := range []struct {
 		key, voice string
 		start, end float64
@@ -733,7 +738,7 @@ func runOmniSubtitleAPI(t *testing.T, ctx context.Context, tools *businessTools,
 		{"assistant", "林老师助教", 3.5, 5},
 	} {
 		question := fmt.Sprintf("Find the WebVTT [%s] caption containing %s. Open and cite it.", tc.voice, omniSubtitlePhrase)
-		events, rec := ask(agent, tc.key, question)
+		events, rec, wire := ask(agent, tc.key, question)
 		pair, finish := omniAgentHistory(t, events, rec, question, 2)
 		var found omniAgentLookup
 		pair("omnimind_quotes", map[string]string{"voice": tc.voice, "phrase": omniSubtitlePhrase}, &found)
@@ -756,7 +761,37 @@ func runOmniSubtitleAPI(t *testing.T, ctx context.Context, tools *businessTools,
 			t.Fatal("stored evidence did not reopen the exact current subtitle cue")
 		}
 		finish(fmt.Sprintf("%s [%.2f-%.2f s] drill.vtt v2 [%s]\n%s。", tc.voice, tc.start, tc.end, cue.ID, omniSubtitlePhrase))
+		checks = append(checks, map[string]any{
+			"wire": wire,
+			"turn": map[string]any{
+				"app_id": "support", "agent_id": agent, "agent_version": 1,
+				"user_id": "customer-42", "actor_id": "customer-42",
+				"external_session_key": agent + "-" + tc.key, "external_message_id": agent + "-" + tc.key + "-first",
+				"question": question, "phrase": omniSubtitlePhrase, "voice": tc.voice,
+			},
+			"citation": map[string]any{
+				"evidence_id": cue.ID, "document_id": cue.Document, "title": "drill.vtt", "version": 2,
+				"collection": "published-subtitles", "modality": "text", "channel": "subtitle",
+				"voice": tc.voice, "quote": omniSubtitlePhrase, "text": omniSubtitlePhrase + "。",
+				"precision": "cue", "clipped": false, "start": tc.start, "end": tc.end,
+			},
+		})
 	}
+	// The local pipe carries the committed history, never a model's reconstruction.
+	const replay = `import json, sys
+from omnimind.lampos_receipts import QuoteTurn
+for case in json.load(sys.stdin):
+    card = QuoteTurn(**case["turn"]).card(**case["wire"])
+    if card != {"status": "located", "citations": [case["citation"]]}:
+        raise SystemExit("The subtitle card changed the verified source")
+`
+	data, err := json.Marshal(checks)
+	omniAgentsCheck(t, err)
+	cmd := exec.CommandContext(ctx, os.Getenv("OMNI_ACCEPTANCE_PYTHON"), "-I", "-B", "-X", "utf8", "-c", replay)
+	cmd.Stdin = bytes.NewReader(data)
+	cmd.Stderr = os.Stderr
+	omniAgentsCheck(t, cmd.Run())
+	t.Log("The installed QuoteTurn reader reopened both six-event Agent API receipts")
 	remove()
 	t.Log("Two WebVTT labels resolved to different cues in the same revision and matched the saved tool events")
 }

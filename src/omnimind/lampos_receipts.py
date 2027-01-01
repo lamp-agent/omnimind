@@ -1,4 +1,4 @@
-"""Read a ticket or policy card from authenticated LampOS Agent API responses.
+"""Read a ticket, policy or subtitle card from authenticated LampOS Agent API responses.
 
 Pass the original backend request and the responses fetched as that same viewer.
 This is a presentation helper, not an authentication or authorization service.
@@ -57,6 +57,12 @@ def _object(raw):
 
 
 @dataclass(frozen=True, kw_only=True)
+class _Exchange:
+    arguments: dict
+    result: dict
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Turn:
     """Expected identity and request for one fresh GROUP session, from the backend."""
 
@@ -93,9 +99,9 @@ class _Turn:
         """Return a JSON-ready card, or raise ValueError without displaying an uncertain turn."""
         try:
             self._identity(receipt, session, run)
-            arguments = self._arguments()
-            tool = self._reply(receipt, events, arguments)
-            return self._render(tool, arguments)
+            pairs = self._exchanges(receipt, events)
+            _need(pairs[0].arguments == self._arguments(), "tool arguments")
+            return self._render(*pairs)
         except (
             AttributeError,
             IndexError,
@@ -107,6 +113,7 @@ class _Turn:
             raise ValueError("Incomplete LampOS receipt data") from None
 
     def _identity(self, receipt, session, run):
+        event_count = 2 + 2 * len(self._tools)
         _need(
             _same(receipt, seq_no=1, delivery_mode="TRIGGER_RUN", duplicate=False)
             and all(_text(receipt[x]) for x in ("event_id", "session_id", "run_id")),
@@ -122,8 +129,8 @@ class _Turn:
                 topology="GROUP",
                 status="ACTIVE",
                 kind="TASK_SUBSESSION",
-                active_head_seq_no=4,
-                last_seq_no=4,
+                active_head_seq_no=event_count,
+                last_seq_no=event_count,
                 fork_point_seq_no=0,
                 lineage_revision=0,
             )
@@ -162,8 +169,9 @@ class _Turn:
             "completed run",
         )
 
-    def _reply(self, receipt, events, arguments):
-        order = (("user", "TEXT"), ("assistant", "TOOL"), ("tool", "TOOL"), ("assistant", "TEXT"))
+    def _exchanges(self, receipt, events):
+        steps = (("assistant", "TOOL"), ("tool", "TOOL")) * len(self._tools)
+        order = (("user", "TEXT"), *steps, ("assistant", "TEXT"))
         _need(isinstance(events, list) and len(events) == len(order), "event count")
         for n, (e, (role, modality)) in enumerate(zip(events, order, strict=True), 1):
             # Business events can omit run_id. The run links back to the first external message.
@@ -196,7 +204,7 @@ class _Turn:
                     "agent",
                 )
         _need(len({e["id"] for e in events}) == len(events), "duplicate event")
-        user, proposal, result, final = events
+        user, final = events[0], events[-1]
         _need(
             _same(
                 user,
@@ -210,29 +218,32 @@ class _Turn:
             and not user["participant"].get("reply_to_external_message_id"),
             "question",
         )
-        _need(
-            not final.get("tool")
-            and not result.get("participant")
-            and not result.get("external_message_id"),
-            "unexpected event",
-        )
-        request, reply = proposal["tool"], result["tool"]
-        _need(
-            not request.get("ToolCallID")
-            and not reply.get("ToolCalls")
-            and len(request["ToolCalls"]) == 1
-            and len(reply["Parts"]) == 1,
-            "call count",
-        )
-        call, part = request["ToolCalls"][0], reply["Parts"][0]
-        _need(
-            _same(call, Name=self._tool_name)
-            and _text(call["ID"])
-            and _object(call["Arguments"]) == arguments,
-            "tool arguments",
-        )
-        _need(_same(reply, ToolCallID=call["ID"]) and not part.get("ImageURL"), "tool response")
-        return _object(part["Text"])
+        _need(not final.get("tool"), "unexpected final tool")
+        pairs, used = [], set()
+        for name, proposal, result in zip(self._tools, events[1:-1:2], events[2:-1:2], strict=True):
+            _need(
+                not result.get("participant") and not result.get("external_message_id"),
+                "unexpected event",
+            )
+            request, reply = proposal["tool"], result["tool"]
+            _need(
+                not request.get("ToolCallID")
+                and not reply.get("ToolCalls")
+                and len(request["ToolCalls"]) == 1
+                and len(reply["Parts"]) == 1,
+                "call count",
+            )
+            call, part = request["ToolCalls"][0], reply["Parts"][0]
+            _need(
+                _same(call, Name=name) and _text(call["ID"]) and call["ID"] not in used,
+                "tool call",
+            )
+            used.add(call["ID"])
+            _need(_same(reply, ToolCallID=call["ID"]) and not part.get("ImageURL"), "tool response")
+            pairs.append(
+                _Exchange(arguments=_object(call["Arguments"]), result=_object(part["Text"]))
+            )
+        return pairs
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -244,7 +255,7 @@ class TicketTurn(_Turn):
     required_tags: tuple[str, ...] | list[str] = ()
     field: str | None = None
 
-    _tool_name = "omnimind_ticket"
+    _tools = ("omnimind_ticket",)
 
     def __post_init__(self):
         from .ticket import TicketRequest
@@ -265,8 +276,8 @@ class TicketTurn(_Turn):
         return args
 
     @staticmethod
-    def _render(tool, arguments):
-        return _card(tool, arguments)
+    def _render(ticket):
+        return _card(ticket.result, ticket.arguments)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -280,7 +291,7 @@ class PolicyTurn(_Turn):
     collection: str | None = None
     required_tags: tuple[str, ...] | list[str] = ()
 
-    _tool_name = "omnimind_policy"
+    _tools = ("omnimind_policy",)
 
     def __post_init__(self):
         from .policy import PolicyRequest
@@ -300,10 +311,48 @@ class PolicyTurn(_Turn):
         return args
 
     @staticmethod
-    def _render(tool, arguments):
+    def _render(policy):
         from .lampos_policy import policy_card
 
-        return policy_card(tool, arguments)
+        return policy_card(policy.result, policy.arguments)
+
+
+@dataclass(frozen=True, kw_only=True)
+class QuoteTurn(_Turn):
+    """One named literal subtitle hit, reopened by its exact evidence ID in the same turn."""
+
+    phrase: str
+    voice: str
+    collection: str | None = None
+    required_tags: tuple[str, ...] | list[str] = ()
+    channel: str | None = None
+
+    _tools = ("omnimind_quotes", "omnimind_evidence")
+
+    def __post_init__(self):
+        from .moment_quotes import MomentQuoteRequest
+
+        super().__post_init__()
+        _need(_text(self.voice) and self.channel in (None, "subtitle"), "subtitle selection")
+        _need(isinstance(self.required_tags, (tuple, list)), "subtitle tags")
+        object.__setattr__(self, "required_tags", tuple(self.required_tags))
+        MomentQuoteRequest.model_validate(self._arguments())
+
+    def _arguments(self):
+        args = {"phrase": self.phrase, "voice": self.voice}
+        if self.channel is not None:
+            args["channel"] = self.channel
+        if self.collection is not None:
+            args["collection"] = self.collection
+        if self.required_tags:
+            args["required_tags"] = list(self.required_tags)
+        return args
+
+    @staticmethod
+    def _render(located, opened):
+        from .lampos_quotes import quote_card
+
+        return quote_card(located.arguments, located.result, opened.arguments, opened.result)
 
 
 def _span(row, name="quote"):

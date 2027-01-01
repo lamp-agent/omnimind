@@ -134,6 +134,8 @@ Import [briefing.vtt](../../examples/meeting/briefing.vtt) into a collection the
 {"phrase":"send the draft","voice":"Lin Chen","channel":"subtitle"}
 ~~~
 
+For a single named cue in an independent WebVTT file, a business backend can [verify the two tool results together](../../docs/lampos-quotes.md#show-a-verified-subtitle-in-a-lampos-app). This returns a source card with the complete line and timestamp, even when the Agent omits a detail from its final message.
+
 The expected hit is at 5–8 seconds. A second speaker uses the same phrase at 9–12 seconds. Open the returned `evidence_id` to check the full sentence before attributing a promise. When the caller specifies a label, retain it even if the result is empty. A label indicates what the captions say about the speaker. It does not verify identity.
 
 Omit unused fields. Use `"match":"han"` for Chinese script variants and cite the returned spelling. Explicit `evidence_ids` must all be current, authorized and timed. If `truncated` is true, narrow the search. An empty result cannot establish that nobody said the words. [Matching and timing details](../../docs/moment-quotes.md).

@@ -11,9 +11,9 @@ from urllib.parse import quote
 
 from httpx import Client, Timeout, TimeoutException
 
-from omnimind.lampos_receipts import PolicyTurn, TicketTurn
+from omnimind.lampos_receipts import PolicyTurn, QuoteTurn, TicketTurn
 
-Turn = TicketTurn | PolicyTurn
+Turn = TicketTurn | PolicyTurn | QuoteTurn
 _PENDING = {"QUEUED", "RUNNING", "WAITING_REMOTE_JOB", "WAITING_SUBAGENTS", "WAITING_TIMER"}
 _STOPPED = {
     "WAITING_APPROVAL",

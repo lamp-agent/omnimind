@@ -105,7 +105,7 @@ python -I -B integrations/lampos/smoke/agents.py --lamp ../lampos
 
 程序还会启动两个独立的临时 LampOS 网关，分别验收两套清单。
 
-- 完整扩展安装九项工具。手册助手通过两个 Agent API 会话查询“林老师”和“林老师助教”分别在什么时候说了“请打开北门”。系统逐条回查字幕，核对保存的事件、版本和最终引文。两条原话分别位于 1.25–2.75 秒和 3.5–5 秒。署名来自字幕文件。
+- 完整扩展安装九项工具。手册助手通过两个 Agent API 会话查询“林老师”和“林老师助教”分别在什么时候说了“请打开北门”。系统逐条回查字幕，核对保存的事件、版本和最终引文。两条原话分别位于 1.25–2.75 秒和 3.5–5 秒。署名来自字幕文件。程序还会把两个会话各自的六条事件交给[业务端回执读取器](../../../docs/lampos-quotes.md)，确认两张卡片都与原件一致。
 - 双工具示例创建两个 Agent，通过 Agent API 发起六次独立会话。编辑者修订手册后，两个 Agent 都要能查到同一份新版，并用保存的旧引用读回原文。
 
 两边都会卸载扩展并核对清单。检查使用真实 Gateway 和本地脚本给出的工具选择，无需业务账号。已在上方版本和 [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc) 上跑通。模型如何选择工具请用[业务验收](../acceptance/README.zh-CN.md)单独检查。
@@ -129,7 +129,7 @@ The [local check](#本机核验) works offline with a matching OmniMind installa
 
 The command also starts two independent LampOS gateways.
 
-- The full nine-tool extension runs two Agent API sessions. The Agent searches for the same phrase under two different WebVTT labels, `林老师` and `林老师助教`. It reopens both citations. The saved tool events and final references must identify the two cues at 1.25–2.75 and 3.5–5 seconds in revision 2.
+- The full nine-tool extension runs two Agent API sessions. The Agent searches for the same phrase under two different WebVTT labels, `林老师` and `林老师助教`. It reopens both citations. The saved tool events and final references must identify the two cues at 1.25–2.75 and 3.5–5 seconds in revision 2. The installed [business reader](../../../docs/lampos-quotes.md#show-a-verified-subtitle-in-a-lampos-app) must reproduce both source cards from the two six-event histories.
 - The two-tool example creates two Agents and runs six separate Agent API sessions. Both Agents must find the same revision after a manual update and reopen the saved citation from the earlier version.
 
 Both gateways verify extension removal. The command uses scripted tool choices and runs on both the pinned checkout and [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc). Use the [Agent API evaluation](../acceptance/README.md) to measure model decisions.
