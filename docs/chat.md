@@ -8,6 +8,8 @@ The transcript stays in memory in this tab, up to 20 turns. Reloading starts a f
 
 For a [manual with fault codes](tickets.md), try “How do I fix E17 on Perch v2?” Include the model, firmware and code in the same turn, even when following up. A verified answer quotes the remedy and highlights the matching code and field. Open the citation to see the surrounding entries. A proposed action such as resetting a device does not count as evidence. If two manuals disagree, open the ticket check to compare them.
 
+For a [dated policy field](policies.md), include the policy ID, department, business date and exact field name. Try `Policy TR-7, Engineering, 2026-10-31, Lodging limit` on the English example. The date is the one you supply, and the citation identifies the applicable entry.
+
 ## Python and CLI
 
 Use one current evidence ID per selected source. A source can be a text document, a PDF or an indexed media file. For recordings, text answers require a transcript or other usable supporting text. Use the separate [media reviewer](perception.md) to inspect the underlying pixels and sound with an approved model.
@@ -73,6 +75,8 @@ In Python use `kb.search_sources(..., include_other_sources=True)`. For the CLI,
 ## 中文说明
 
 [设备手册](tickets.md)可以直接问“Perch v2 报 E17，怎么处理？”。追问时也请在同一句中写清型号、固件和故障码。回答引用核实过的处理办法，点开编号可以在原文中看到故障码和对应字段。相邻条目只在详情里显示。两份手册说法不同时，可到「工单核对」逐条比较。
+
+查[制度记录](policies.md)时可以输入“TR-7 研发部 2026-10-08 住宿上限是多少？”。当次输入需要写全编号、部门、业务日期和字段名。打开引用能看到对应的有效期。
 
 ![限定手册后从第一个片段追问到第三个片段](assets/chat-zh.png)
 

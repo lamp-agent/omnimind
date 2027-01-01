@@ -43,6 +43,10 @@ A verified answer quotes the original field line or the value in a verified PDF 
 
 Detection covers common Chinese and English requests for a fix. Questions about a cause, author, cost or general topic can still use the ordinary reader. For an application that always needs a record-level decision, call `POST /api/ticket` or `kb_ticket` directly.
 
+## Checking a dated policy
+
+For the [English example](policies.md), use `Policy TR-7, Engineering, 2026-10-31, Lodging limit`. A recognized check uses the current records in the selected scope, applies the supplied business date and cites the exact field with four additional spans for its applicability. A missing date or multiple applicable entries leave the answer ungrounded. For arbitrary field names, eligibility workflows or a mandatory check, call `POST /api/policy` with explicit parameters. The policy reader verifies a literal field. Determining eligibility remains a separate decision.
+
 ## Choosing a reader
 
 Keep the default for questions that need multiple records. For a single short
