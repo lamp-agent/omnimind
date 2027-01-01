@@ -6,7 +6,7 @@ from contextlib import closing
 
 import pytest
 
-from omnimind import cli, folder_sync, storage
+from omnimind import cli, folder_sync, originals, storage
 from omnimind.core import KnowledgeBase
 from omnimind.folder_sync import files, sync_folder, watch_folder
 from omnimind.types import Principal
@@ -76,6 +76,35 @@ def test_repeated_and_reversed_ticks_never_overlap_revision_intervals(kb, folder
     for moment, term in [(2, "violet"), (3, "indigo"), (4, None), (5, "orchid")]:
         hits = kb.search(READER, "violet indigo orchid", mode="lexical", as_of=_tick(moment))
         assert [h["text"] for h in hits] == ([] if term is None else [term])
+    assert verify(kb.root, READER)["ok"]
+
+
+def test_rename_retirement_cannot_predate_its_replacement_even_on_retry(kb, folder, monkeypatch):
+    waits = []
+    monkeypatch.setattr(storage, "monotonic", lambda: sum(waits))
+    monkeypatch.setattr(storage, "sleep", waits.append)
+    now = iter([_tick(10), _tick(30)])
+    monkeypatch.setattr(storage, "_utc_now", lambda: next(now, _tick(20)))
+    first = put(folder, "old.txt")
+    assert run(kb, folder)["ok"]
+    first.rename(folder / "new.txt")
+    for added in (1, 0):
+        report = run(kb, folder, retire_missing=True, resume=True)
+        assert not report["ok"] and report["counts"]["retired"] == 0
+        assert report["counts"]["added"] == added
+        assert any(item.get("reason") == "clock_not_advanced" for item in report["items"])
+        assert {d["title"] for d in kb.documents(READER)} == {"old.txt", "new.txt"}
+    monkeypatch.setattr(storage, "_utc_now", lambda: _tick(31))
+    assert run(kb, folder, retire_missing=True, resume=True)["counts"]["retired"] == 1
+    for point, names in [
+        (10, {"old.txt"}),
+        (20, {"old.txt"}),
+        (29, {"old.txt"}),
+        (30, {"new.txt", "old.txt"}),
+        (31, {"new.txt"}),
+    ]:
+        hits = kb.search(READER, "violet", mode="lexical", as_of=_tick(point))
+        assert {hit["title"] for hit in hits} == names
     assert verify(kb.root, READER)["ok"]
 
 
@@ -654,20 +683,23 @@ def test_rename_does_not_hide_a_missing_original(kb, folder):
     assert kb.documents(READER) == [doc] and not original.exists()
 
 
-def test_archive_hash_once_per_object_only_with_retirement_candidates(kb, folder, monkeypatch):
+def test_archive_hash_once_per_reused_object_and_before_retirement(kb, folder, monkeypatch):
     put(folder, "one.txt")
     put(folder, "two.txt")
     removed = put(folder, "three.txt")
     reads = []
-    read = files._read_path
+    read = originals._read_path
 
     def count_archive(path, *args):
         if path.parent == kb.objects:
             reads.append(path)
         return read(path, *args)
 
-    monkeypatch.setattr(files, "_read_path", count_archive)
+    monkeypatch.setattr(originals, "_read_path", count_archive)
     assert run(kb, folder, retire_missing=True)["ok"]
+    # The second and third source reuse one physical original in this pass.
+    assert len(reads) == 1
+    reads.clear()
     assert run(kb, folder, retire_missing=True)["ok"]
     removed.unlink()
     assert run(kb, folder)["ok"]

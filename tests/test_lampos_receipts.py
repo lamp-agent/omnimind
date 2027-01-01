@@ -108,9 +108,9 @@ def test_conflicting_values_in_one_passage_are_not_collapsed_by_id(wire):
     assert {c["value"] for c in card["citations"]} == {REMEDY, "更换滚轮"}
 
 
-@pytest.mark.parametrize("partial", [True, False])
-def test_insufficient_does_not_publish_partial_evidence_or_model_guess(wire, partial):
-    reason = "missing_field" if partial else "no_match"
+@pytest.mark.parametrize("reason", ["missing_field", "no_match", "historical_request"])
+def test_insufficient_does_not_publish_partial_evidence_or_model_guess(wire, reason):
+    partial = reason == "missing_field"
     _result(
         wire,
         status="insufficient",

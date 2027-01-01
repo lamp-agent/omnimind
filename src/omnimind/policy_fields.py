@@ -30,7 +30,7 @@ _CLOCK = re.compile(r"(?<![0-9])(?:[01][0-9]|2[0-3])[:：][0-5][0-9](?![0-9])")
 _ASSIGNMENT = re.compile(r"[:：=＝]")
 # A Chinese conjunction alone can be part of a name. Require an organizational suffix.
 _DEPT_SEPARATOR = (
-    r"[,，、;；|/／&＆]|\s+(?i:or|and)\s+"
+    r"[,，、;；|｜/／&＆+＋]|\s+(?i:or|and)\s+"
     r"|(?:(?<=[部处室科组局院所办队])|(?<=中心))\s*(?:以及|[及和与或])(?=\s*\S)"
 )
 _OUTPUT = re.compile(r"^(?:字段|value)\.", re.IGNORECASE)

@@ -85,6 +85,10 @@ FIELDS = """c.seq,c.id,c.doc AS document_id,c.modality,c.text,c.start,c.end,c.pa
 JOIN = " chunks c JOIN documents d ON d.id=c.doc "
 
 
+class RevisionChanged(RuntimeError):
+    """A conditional removal was requested for a revision that is no longer current."""
+
+
 class ClockNotAdvanced(RuntimeError):
     """Publication would overlap a previous revision."""
 
@@ -537,7 +541,7 @@ class Catalog:
                         break
             return result
 
-    def delete(self, who: Principal, document_id: str) -> None:
+    def delete(self, who: Principal, document_id: str, *, if_current: bool = False) -> None:
         """Delete a complete lineage, avoiding resurrection of older evidence."""
         if not who.write:
             raise PermissionError("Read-only grant")
@@ -545,6 +549,10 @@ class Catalog:
             unreferenced = []
             with self.connection(write=True) as db:
                 row = self._by_id(db, who, document_id)
+                # Compare the caller's selected revision in the same transaction
+                # that removes the lineage. An earlier UI check can become stale.
+                if if_current and row["retired_at"] is not None:
+                    raise RevisionChanged("Document changed. Refresh before deleting.")
                 key = who.tenant, row["collection"], row["source"]
                 where = " WHERE tenant=? AND collection=? AND source=?"
                 blobs = db.execute(

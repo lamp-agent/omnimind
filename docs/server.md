@@ -136,7 +136,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /documents/{id}/segments` | Ordered evidence in one revision. Use `?offset=0&limit=20` for pagination. Limit 1–100. |
 | `GET /documents/{id}/versions` | All revisions of that source, newest first |
 | `GET /documents/{id}/content` | Original bytes. Supports HEAD and byte ranges |
-| `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204 |
+| `DELETE /documents/{id}` | Deletes **all revisions** of the source. Returns 204. Add `?if_current=true` to require the selected revision to be current when deletion commits. A superseded or retired selection returns 409. Refresh and confirm the current revision before retrying. |
 | `GET /usage` | [Per-grant counts and latency](usage.md) for this worker |
 | `POST /policy` | [Policy check](policies.md) by `code`, `department`, `on` (YYYY-MM-DD) and `field`. Optionally narrow by `collection` and `required_tags`. Only `consistent` contains an answer. |
 | `POST /ticket` | [Support decision](tickets.md) from a `question` with optional `collection`, `required_tags`, `code`, `field` and `expected` |
@@ -210,7 +210,7 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 
 服务默认使用本机回环地址。打开首页后可导入资料、上传查询样本、查看原件和引文。访问 `/api/docs` 可离线展开每个接口的参数，`/api/openapi.json` 提供机器可读契约。[读写示例](#a-round-trip)会上传测试文件。请在启动测试服务时指定独立的 `OMNIMIND_HOME` 和端口，切换客户端工作目录无法隔离写入。
 
-- 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。
+- 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。 多人共用时建议带 `?if_current=true`，要求删除时仍为选中的当前版本。工作台会自动带上这个参数。资料已更新或撤下时返回 409，刷新后重新确认。省略参数时，用历史版本编号也能删除整组资料。
 - 搜索返回的 `id` 对应证据，`document_id` 对应原件。使用带时区的 `as_of` 查询历史版本。音视频时间使用秒，文档页码从 1 开始。
 - 网页「检索」默认显示匹配片段。勾选「每份资料一条」后，每个 `document_id` 只显示排名最高的片段。附件查询也支持此选项。网页上传以文件名作为来源，同一租户和集合中用同名文件上传新内容会发布新版本。若两份同名资料都需独立检索，请分集合上传，或通过接口传入不同的 `source`。
 - 有写权限时，在文本或 PDF 片段中选中原文，点击「关联媒体」，也可在弹窗内选字。选择同一知识库中的图片、音频或视频片段，核对预览后点击「确认关联」。两端均需为当前版本。再次关联同一对片段会更新选文范围。

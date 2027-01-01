@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import sqlite3
@@ -13,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .media import SUPPORTED_EXTENSIONS
+from .originals import Changed, _fingerprint, _read_path
 from .page_index import _valid as valid_page_vector
 from .page_index import join_page
 from .storage import scope
@@ -188,14 +188,19 @@ def verify(
                 else:
                     original = objects / (digest + suffix)
                     try:
-                        if original.is_symlink() or not original.is_file():
-                            issue("missing_original", doc)
-                        elif original.stat().st_size != size:
+                        fingerprint = _fingerprint(original.lstat())
+                        if fingerprint[2] != size:
                             issue("size", doc)
                         elif not quick:
-                            with original.open("rb") as stream:
-                                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                                    issue("sha256", doc)
+                            actual = _read_path(original, fingerprint)
+                            if _fingerprint(original.lstat()) != fingerprint:
+                                issue("changed_original", doc)
+                            elif actual != digest:
+                                issue("sha256", doc)
+                    except FileNotFoundError:
+                        issue("missing_original", doc)
+                    except Changed:
+                        issue("invalid_original", doc)
                     except OSError:
                         issue("unreadable_original", doc)
                 count = 0

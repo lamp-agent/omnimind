@@ -21,6 +21,7 @@ _REASONS = {
     "multiple_codes",
     "no_code",
     "unknown_field",
+    "historical_request",
     "truncated",
     "no_match",
     "missing_field",

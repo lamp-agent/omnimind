@@ -225,7 +225,25 @@ def test_invalid_request_cannot_turn_into_an_empty_match(args):
 
 @pytest.mark.parametrize(
     "separator",
-    ["/", "／", "，", "、", "；", " or ", " AND ", "&", "＆", "及", "和", "与", " 以及 "],
+    [
+        "/",
+        "／",
+        "，",
+        "、",
+        "；",
+        "|",
+        "｜",
+        "+",
+        "＋",
+        " or ",
+        " AND ",
+        "&",
+        "＆",
+        "及",
+        "和",
+        "与",
+        " 以及 ",
+    ],
 )
 def test_do_not_discard_a_potentially_applicable_list(separator):
     for departments in (f"运营部{separator}法务部", f"财务部{separator}运营部"):

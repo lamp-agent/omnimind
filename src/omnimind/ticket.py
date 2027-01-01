@@ -25,6 +25,10 @@ if TYPE_CHECKING:
     from .storage import Catalog
     from .types import Principal
 
+# A fullwidth keyboard can produce "ｖ２" or "Ｅ１８". Fold only ASCII-width
+# variants for parsing. In particular, do not fold arbitrary compatibility
+# numerals or rewrite the user's question, document tags or source text.
+_WIDTH = {i: i - 0xFEE0 for i in range(0xFF01, 0xFF5F)} | {0x3000: ord(" ")}
 _WORD = re.compile(CODE_PATTERN)
 _VERSION = re.compile(r"v\d+(?:[._-]\d+)*(?:-[a-z]+\d*)?", re.ASCII | re.I)
 _NAMED_FIRMWARE = re.compile(
@@ -63,13 +67,37 @@ _REPORTED_CODE = re.compile(
 )
 # A product immediately before the firmware may be outside the visible tag
 # vocabulary. Do not silently carry another product across that combination.
-_BEFORE_VERSION = re.compile(rf"(?<![a-z0-9._/-])({CODE_PATTERN})[ \t]+(?=v[0-9])", re.ASCII | re.I)
+_SEPARATOR = r"""[\s,，;；:：。"“”‘’'「」()（）【】]"""
+_BEFORE_VERSION = re.compile(
+    rf"(?<![a-z0-9._/-])({CODE_PATTERN}){_SEPARATOR}+(?=v[0-9])", re.ASCII | re.I
+)
+_HAN_NAME = r"[\u3400-\u9fff]+(?:[/、][\u3400-\u9fff]+)*"
 _CJK_BEFORE_VERSION = re.compile(
-    r"(?:^|[\s,，;；:：])([\u3400-\u9fff]+)[ \t]+(?=v[0-9])", re.ASCII | re.I
+    rf"(?:^|{_SEPARATOR})({_HAN_NAME})(?={_SEPARATOR}+v[0-9])", re.ASCII | re.I
+)
+_AFTER_VERSION = re.compile(
+    rf"(?<![a-z0-9._/-]){_VERSION.pattern}\s*[(（]\s*({_HAN_NAME}|{CODE_PATTERN})\s*[)）]",
+    re.ASCII | re.I,
+)
+_BEFORE_REPORT = re.compile(rf"(?:^|{_SEPARATOR})({_HAN_NAME}){_SEPARATOR}*$")
+_USING_MODEL = re.compile(
+    r"(?:请问)?(?:客户|用户|我们|我|这边)?(?:目前|现在|正在)?(?:使用|用)(?:的)?[是为]"
 )
 _VERSION_PREFIXES = frozenset(
     "at build firmware for from fw in is of on release running to using version with "
-    "固件 固件版本 版本 版本号 软件版本 使用 用的是 使用的是 运行的是 在 升级到 更新到".split()
+    "固件 固件版本 版本 版本号 软件版本 使用 运行的是 在 升级到 更新到 请问 你好 您好 请教 "
+    "客户反馈 客户咨询 用户反馈 用户咨询 设备异常".split()
+)
+# Ticket checks read current records only. An explicitly requested older
+# manual needs a retained citation, even if the caller supplies a field.
+_HISTORY = re.compile(
+    r"(?:上(?:一|个|一个)?版(?:本)?|前一版(?:本)?|(?:旧|老)(?:版(?:本)?)?|"
+    r"先前|之前|历史(?:版本)?|(?:修改|修订|更新|变更)前)"
+    r"\s*的?\s*(?:用户|操作|维修|服务|技术|产品)?(?:手册|文档|指南|说明书|资料|处理办法)|"
+    r"\b(?:old|older|previous|prior|superseded|historical)\s+"
+    r"(?:(?:user|service|product|support)\s+)?(?:manual|guide|documentation|revision|edition)\b|"
+    r"\b(?:old|older|previous|prior)\s+version\s+of\s+(?:the\s+)?(?:manual|guide)\b",
+    re.ASCII | re.I,
 )
 _ACTION = re.compile(
     r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|(?:如何|怎么|怎样)操作|操作(?:步骤|方法)|应当做|"
@@ -135,22 +163,44 @@ def _mixed_code(word):
     return any(c.isdigit() for c in word) and any(c.isalpha() for c in word)
 
 
-def _parse(db, who, request):
+def _model_names(question):
+    """Keep product cues separate from the ASCII code tokenizer and caller's filters."""
+    earlier = []
+
+    def separate_code(match):
+        # In "银杏报E17" and "型号为银杏报E17" the report verb ends the name.
+        if match.re is _REPORTED_CODE and not _mixed_code(match[1]):
+            return match[0]
+        if name := _BEFORE_REPORT.search(match.string, 0, match.start()):
+            earlier.append(name[1])
+        return " " + match[1]
+
+    text = _REPORTED_CODE.sub(separate_code, _NAMED_CODE.sub(separate_code, question))
+    declared = {value.lower() for value in _NAMED_MODEL.findall(text)}
+    adjacent = set()
+    for cue in earlier + _CJK_BEFORE_VERSION.findall(text) + _AFTER_VERSION.findall(text):
+        if _NAMED_MODEL.fullmatch(cue):
+            continue
+        prefix = _USING_MODEL.match(cue)
+        name = cue[prefix.end() :] if prefix else cue
+        if name.endswith(("机型", "型号")) and len(name) > 2:
+            name = name[:-2]
+        if name and name not in _VERSION_PREFIXES:
+            adjacent.add(name.lower())
+    return declared, adjacent
+
+
+def _parse(db, who, request, question):
     # Make a labeled bare number participate in exactly the same checks as v3.
     # An explicit caller filter cannot erase a conflicting version in the question.
-    question = _NAMED_FIRMWARE.sub(lambda item: " v" + item[1], request.question)
+    question = _NAMED_FIRMWARE.sub(lambda item: " v" + item[1], question)
     question = _VERSION_BOUNDARY.sub(" ", question)
     raw = _WORD.findall(question)
     words = {word.lower(): word for word in raw}
-    declared = {value.lower() for value in _NAMED_MODEL.findall(question)}
-    adjacent = {
-        name
-        for name in _CJK_BEFORE_VERSION.findall(question)
-        if name not in _VERSION_PREFIXES and not _NAMED_MODEL.fullmatch(name)
-    }
+    declared, adjacent = _model_names(question)
     # The code tokenizer only returns ASCII words. For a Chinese name require
     # an exact, visible product tag before inferring a filter from the text.
-    chinese = adjacent | {name for name in declared if re.fullmatch(r"[\u3400-\u9fff]+", name)}
+    chinese = {name for name in adjacent | declared if re.fullmatch(r"[\u3400-\u9fff]+", name)}
     known = _matching_tags(db, who, request.collection, words.keys() | chinese)
     for name in sorted(chinese):
         products = {t for t in known.get(name, ()) if RecordScope.tag_kind(t)[0] == "model"}
@@ -241,7 +291,8 @@ def resolve_ticket(
 
 
 def _resolve(kb, db, who, request, bind_code):
-    code, tags, reason = _parse(db, who, request)
+    question = request.question.translate(_WIDTH)
+    code, tags, reason = _parse(db, who, request, question)
     field = request.field or "处理办法"
     output = dict(
         status="insufficient",
@@ -256,11 +307,11 @@ def _resolve(kb, db, who, request, bind_code):
         citations=[],
         missing_ids=[],
     )
+    if _HISTORY.search(question):
+        return {**output, "reason": "historical_request"}
     if reason:
         return output
-    if request.field is None and (
-        not _ACTION.search(request.question) or _OTHER.search(request.question)
-    ):
+    if request.field is None and (not _ACTION.search(question) or _OTHER.search(question)):
         return {**output, "reason": "unknown_field"}
     filters = dict(collection=request.collection, required_tags=tags)
     selected = _lookup_rows(db, who, LookupRequest(code=code, limit=6, **filters))

@@ -34,6 +34,7 @@ from .evidence_review import LookupRequest, ReviewRequest, lookup, review_eviden
 from .moment_quotes import MomentQuoteRequest, locate_quotes
 from .policy import PolicyRequest, resolve_policy
 from .regions import RegionRequest, locate_regions
+from .storage import RevisionChanged
 from .ticket import TicketRequest, resolve_ticket
 from .types import Principal
 
@@ -600,9 +601,12 @@ def create_app(
         return kb.versions(who, document_id)
 
     @api.delete("/documents/{document_id}", status_code=204)
-    def delete(who: Who, document_id: str) -> Response:
-        """Remove the whole source including all its historical revisions."""
-        kb.delete(who, document_id)
+    def delete(who: Who, document_id: str, if_current: bool = False) -> Response:
+        """Remove all revisions. With if_current, return 409 if this revision is no longer current."""
+        try:
+            kb.delete(who, document_id, if_current=if_current)
+        except RevisionChanged as exc:
+            raise HTTPException(409, str(exc)) from exc
         return Response(status_code=204)
 
     @api.head("/documents/{document_id}/content", include_in_schema=False)

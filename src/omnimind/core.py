@@ -22,6 +22,7 @@ from .answer import answer
 from .audio_index import SoundIndex
 from .embeddings import Encoder, is_e5
 from .enrich import Enricher
+from .originals import InvalidOriginal, Originals
 from .storage import Catalog, document_view, publication_time, scope
 from .types import Principal, Segment
 
@@ -185,6 +186,7 @@ class KnowledgeBase(Catalog):
         title: str | None = None,
         source: str | None = None,
         tags: list[str] | None = None,
+        _originals: Originals | None = None,
         _before_publish: Callable[[sqlite3.Connection, sqlite3.Row | None, str], None]
         | None = None,
     ) -> dict:
@@ -205,6 +207,9 @@ class KnowledgeBase(Catalog):
         suffix = path.suffix.lower()
         if path.is_symlink() or not path.is_file():
             raise ValueError("Expected a regular file")
+        originals = _originals or Originals(self.objects, full=True)
+        if originals.root != self.objects:
+            raise ValueError("Originals must belong to this library")
         key = (who.tenant, collection, source)
         current = """SELECT * FROM documents WHERE tenant=? AND collection=? AND source=?
                         AND retired_at IS NULL"""
@@ -222,18 +227,25 @@ class KnowledgeBase(Catalog):
             signature = digest.hexdigest()
 
             def unchanged(old):
-                return old and (
+                if old is None or (
                     old["digest"],
                     old["suffix"],
                     old["title"],
                     old["tags"],
                     old["extractor"],
-                ) == (signature, suffix, title, encoded, extractor)
+                ) != (signature, suffix, title, encoded, extractor):
+                    return False
+                if old["size"] != size:
+                    raise InvalidOriginal
+                return originals.check(signature, suffix, size, verify=True)
 
             with self.connection() as db:
                 old = db.execute(current, key).fetchone()
                 if unchanged(old):
                     return document_view(old)
+                # Hash reusable originals before expensive extraction and outside the
+                # writer lock. Check their identity again at publication.
+                originals.check(signature, suffix, size, required=False, verify=True)
                 count = self._stage(db, copy, title, tags)
                 # Keep TEMP batch, drop any stale read snapshot, serialize publication only.
                 db.commit()
@@ -311,9 +323,15 @@ class KnowledgeBase(Catalog):
                     db.execute(
                         "UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='epoch'"
                     )
-                    obj = self.objects / (signature + suffix)
-                    if not obj.exists():
-                        os.replace(copy, obj)
+                    if not originals.check(signature, suffix, size, required=False, verify=True):
+                        # A missing file shared by other sources or historical revisions
+                        # is an integrity error. Only publish a genuinely new original.
+                        if db.execute(
+                            "SELECT 1 FROM documents WHERE digest=? AND suffix=? AND id<>? LIMIT 1",
+                            (signature, suffix, doc),
+                        ).fetchone():
+                            raise InvalidOriginal
+                        os.replace(copy, self.objects / (signature + suffix))
                     result = document_view(self._by_id(db, who, doc))
                     db.commit()
                     return result

@@ -18,6 +18,8 @@ The snapshot contains `manifest.json`, `snapshot.sqlite3` and `objects/`. Commit
 
 A snapshot contains the actual source material, including sensitive information in uploaded files, titles and source labels. Protect it like the live volume. Use trusted private storage and an independent copy on another device. A SHA-256 digest detects accidental changes. It does not authenticate an untrusted backup.
 
+Reimporting an identical file checks the size and SHA-256 of the archived original before returning a saved revision or reusing those bytes for a new one. If the catalog references a missing or damaged original, the importer reports an error and leaves the affected records unchanged. Run `omnimind verify` and restore a known good copy into an empty directory. Originals must be regular files without symbolic or hard links. Both quick and full checks enforce this.
+
 ## Rehearse recovery
 
 If the backup failed, stop here. Choose a fresh snapshot name and retry. An existing snapshot can belong to an earlier run.
@@ -114,6 +116,7 @@ Compare counts, samples, originals and grants. A rebuild issues new document and
 - 用 `omnimind --version` 可直接查看安装版本。若目标库不存在，命令行检索、编号查询和内嵌 MCP 服务会停止，不会创建空库。`status` 和 `serve` 默认可新建库，升级时使用 `--require-existing`，启动前会检查目录中的数据库。
 - 备份期间仍可检索。复制数据库和所需原件时，发布、撤回与删除操作会等待写锁，等待超过 120 秒可能超时。建议在业务低峰操作。压缩和完整校验在备份副本中进行，不占用原库的写锁。
 - 备份读取 SQLite 已提交的变更，保留可回查的历史资料。相同摘要和扩展名的原件只复制一份。授权文件、外部配置、权重、临时目录与检索缓存需分别管理。备份本身含原始资料和用户填写的来源信息，应放在受保护的存储中，另存一份到独立设备。摘要用于发现损坏，只恢复来源可信的备份。
+- 重复入库或为其他来源复用原件时，先检查归档文件大小和 SHA-256。若已有记录引用的原件缺失或损坏，入库会报错并保留原记录。先运行 `omnimind verify`，再把可用快照恢复到空目录。归档原件应为独立的普通文件，快速和完整校验都会检查符号链接与硬链接。
 - 两次输出的摘要、租户数、版本数、片段数和原件数应一致。恢复后会生成新的内部资料库标识，原证据编号保持不变。
 - 空集合也能通过普通的完整性校验。`verify --require-nonempty` 要求能看到至少一个资料版本，包含保留的历史版本。`lookup --require-hit` 要求当前版本中能查到编号。两项检查未达到要求时，命令以状态码 2 退出。
 - 备份前记下 `evidence_id`，恢复后可用 `omnimind lookup E17 -c manuals --expect-evidence 证据ID` 要求返回相同的引用。默认查前 5 条，最多用 `-n 10` 查前 10 条。未通过时先看 `truncated` 和筛选条件。查历史引用请用 `omnimind evidence 证据ID`，`is_current` 为 `false` 表示已不是当前版本。以上检查和 `versions`、`attachments` 都不需要加载原模型。 `versions` 使用 `evidence` 返回的 `document_id`。`attachments` 只列出当前文本或 PDF 片段的关联附件，历史片段返回空列表时仍可打开原文。

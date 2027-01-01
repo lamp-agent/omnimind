@@ -6,6 +6,8 @@
 
 ## 打开保存的引用
 
+对话里的每个来源都显示引用时的版本号。比如第一轮引用 v1，资料更新后新一轮引用 v2，点击各自的引用可以分别回到当时的原文。
+
 在片段或文件详情里点「复制引用」。下次在侧栏点「打开引用」或按 **Alt+O**，粘贴整条引用，按 **Enter** 打开。手机上先展开左上角菜单。也可以直接粘贴 Agent 返回的 32 位证据 ID 或文件 ID。按 **Esc** 关闭。
 
 工作台按编号读取你有权查看的原版本，不受左侧当前知识库筛选的限制。证据 ID 打开原片段，文件 ID 打开整份文件的详情。资料更新或撤下后，保留的原版本会标出「历史版本」。粘贴文字里的标题、页码和时间只供参考。音视频回到片段起点，逐字位置可用[逐字定位](moment-quotes.md)核对。没有访问权限或原版本已删除时，无法打开引用。
@@ -47,6 +49,10 @@
 
 搜索小写英文短语时，可以选择「英文逗号」。例如输入 `check the inlet` 也能找到 `check, the inlet`。结果会保留原话并标注逗号停顿。此选项只查单行，语音中的额外匹配需要逐词时间。查多行字幕时请选择「原文匹配」。
 
+## 删除前确认版本
+
+删除框会列出当前版本号、集合与来源。确认后，这一来源的所有历史版本和引用都会一并失效。如果同事已上传新版，工作台会保留新旧资料、刷新文件列表并提示重新核对。需要暂时下架文件夹中的资料时，请使用[同步撤下](folder-sync.md)，仍能从原引用回查。
+
 ## 按版本核实
 
 进入「文件管理」，可以同时筛选类型、多个标签和关键词。文件必须包含全部选中的标签。精确标签区分大小写，关键词可匹配标题、来源和标签中的一部分。
@@ -54,6 +60,10 @@
 打开保留了多个版本的文件，展开「对照修订记录」。选择另一份修订，查看文件、标签和片段数变化。输入序号或用箭头切换片段。高亮从第一处到最后一处文字差异，内部可能包含相同文字。重新分段会改变同一序号的内容，核对时可打开各自的原件。手册修订号和产品固件版本分别显示。
 
 ## Workspace
+
+Chat citations show the revision number alongside the title. If a source changes between turns, open each citation to compare the original passages.
+
+Before deleting a source, check the current revision and collection in the confirmation dialog. Deletion removes the full revision history. If another editor publishes a new revision in the meantime, the workspace keeps both revisions and refreshes the list. Review the new one before trying again. To remove synced material from current results while preserving citations, use [folder retirement](folder-sync.md).
 
 Start `omnimind serve` and open the [local workspace](http://127.0.0.1:8765/), or use the address printed at startup. Choose a collection, then select a shortcut below the search box or use the search method menu.
 

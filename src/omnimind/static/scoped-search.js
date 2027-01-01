@@ -381,6 +381,10 @@ function createScopedSearch({
         '请确认唯一的型号与固件版本，并填写原始标签。',
         'Specify one model and one firmware version using their exact tags.',
       ),
+      historical_request: t(
+        '工单只核对当前手册。要查旧版，请按 Alt+O 打开当时的引用。',
+        'Tickets check current manuals. Press Alt+O to open a citation from the earlier revision.',
+      ),
       unknown_field: t(
         '请展开上方选项，填写手册中的字段名。',
         'Specify the exact field name from the manual above.',

@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..media import modality_for
+from ..originals import Changed, InvalidOriginal, Originals
 from ..storage import ClockNotAdvanced, scope
 from ..types import Principal
 from .catalog import CatalogView, Conflict
-from .files import Changed, InvalidOriginal, Originals, scan
+from .files import scan
 
 if TYPE_CHECKING:
     from ..core import KnowledgeBase
@@ -109,6 +110,7 @@ def _publish(catalog, tree, key, row, tags, check_grant, dry_run, originals):
             title=title,
             tags=tags,
             _before_publish=claim,
+            _originals=originals,
         )
         if not claimed:
             # An identical upload won the race. Never adopt its document ID.
@@ -232,6 +234,7 @@ def sync_folder(
             relative = tree.files[key][0] if key in tree.files else key
             record(relative, "errors", reason="invalid_original")
     present = {}
+    latest_present = ""
     for key in sorted(tree.files):
         if key in invalid:
             continue
@@ -242,6 +245,7 @@ def sync_folder(
             )
             if retire_missing and not dry_run:
                 present[key] = doc["id"]
+                latest_present = max(latest_present, doc["created_at"])
             record(relative, action, doc=doc)
         except _GrantChanged:
             raise
@@ -271,7 +275,7 @@ def sync_folder(
                         tree.check_missing(key)
                     originals.recheck()
                 else:
-                    catalog.retire(tree, missing, check_grant, present, originals)
+                    catalog.retire(tree, missing, check_grant, present, originals, latest_present)
             except _GrantChanged:
                 raise
             except Conflict as exc:

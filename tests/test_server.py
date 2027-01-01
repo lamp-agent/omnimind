@@ -150,6 +150,48 @@ async def test_authenticated_boundary(tmp_path, monkeypatch):
         assert (await client.get("/api/status")).status_code == 401
 
 
+@pytest.mark.parametrize("conditional", [True, False])
+async def test_concurrent_edit_requires_fresh_delete_confirmation(
+    tmp_path, monkeypatch, conditional
+):
+    from omnimind.core import KnowledgeBase
+
+    tokens = [grant("team", name, write=name != "reader") for name in ("a", "b", "reader")]
+    tokens.append(grant("other", "other", write=True))
+    access = tmp_path / "grants.json"
+    access.write_text(json.dumps({"tokens": tokens}))
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(access))
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    docs = "/api/documents"
+    async with _client(KnowledgeBase(tmp_path / "store")) as client:
+        paths = []
+        bodies = [b"first manual", b"second manual"]
+        for who, body in zip(("a", "b"), bodies, strict=True):
+            client.headers["authorization"] = "Bearer " + who
+            upload = await client.post(
+                docs, data={"collection": "demo"}, files={"file": ("manual.txt", body)}
+            )
+            assert upload.status_code == 200
+            paths.append(docs + "/" + upload.json()["id"])
+        old, new = paths
+        stale = old + "?if_current=true"
+        for who, status in [("reader", 403), ("other", 404), ("a", 409)]:
+            client.headers["authorization"] = "Bearer " + who
+            response = await client.delete(stale)
+            assert response.status_code == status
+        assert response.json() == {"detail": "Document changed. Refresh before deleting."}
+        assert (await client.delete(new + "?if_current=unknown")).status_code == 422
+        for path, body in zip(paths, bodies, strict=True):
+            assert (await client.get(path + "/content")).content == body
+        assert len((await client.get(new + "/versions")).json()) == 2
+        # An unconditional API call may still remove the lineage by any retained ID.
+        delete = new + "?if_current=true" if conditional else old
+        assert (await client.delete(delete)).status_code == 204
+        for path in paths:
+            assert (await client.get(path)).status_code == 404
+
+
 async def test_authenticated_knowledge_roundtrip(tmp_path, monkeypatch):
     """Exercise the real index, authorization, previews, media queries, and revisions."""
     import io

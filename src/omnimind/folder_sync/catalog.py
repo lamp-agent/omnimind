@@ -10,9 +10,10 @@ from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..originals import Changed
 from ..storage import publication_time
 from ..types import Principal
-from .files import Changed, scan
+from .files import scan
 
 if TYPE_CHECKING:
     from ..core import KnowledgeBase
@@ -134,11 +135,15 @@ class CatalogView:
         if stale:
             raise Conflict(stale)
 
-    def retire(self, tree, missing, check_grant, present, originals):
+    def retire(self, tree, missing, check_grant, present, originals, latest_present):
         """All retirements use one transaction. They preserve evidence and original bytes."""
         with self.kb._writer, self.kb.connection(write=True) as db:
             self._check_present(db, present, tree.identity)
-            now = publication_time(max(row["created_at"] for row in missing.values()))
+            # A rename publishes the new path first. If UTC moves backwards,
+            # withdrawing the old path too early would leave a gap in as-of
+            # searches. Unchanged heads matter when retrying a stalled pass.
+            latest_missing = max(row["created_at"] for row in missing.values())
+            now = publication_time(max(latest_present, latest_missing))
             for key, row in missing.items():
                 tree.check_missing(key)
                 changed = db.execute(

@@ -879,6 +879,11 @@ function listFiles(limit = 50) {
 }
 $('filter').oninput = () => listFiles();
 function remove(doc) {
+  const finish = (message) => {
+    if (confirm.isConnected) $('modal').close();
+    notify(message);
+    return refresh();
+  };
   const confirm = el(
     'button',
     {
@@ -886,22 +891,28 @@ function remove(doc) {
       onclick: async () => {
         confirm.disabled = true;
         try {
-          await api('/api/documents/' + enc(doc.id), { method: 'DELETE' });
-          if (
-            chat.sources.some(
-              (hit) =>
-                hit.document_id === doc.id ||
-                (hit.collection === doc.collection && hit.source === doc.source),
-            )
-          )
-            invalidateChatScope();
-          $('modal').close();
-          notify(t('文件已删除', 'File deleted'));
-          await refresh();
+          await api('/api/documents/' + enc(doc.id) + '?if_current=true', { method: 'DELETE' });
         } catch (err) {
+          if (err.status === 409)
+            return finish(
+              t(
+                '文件已变更，未删除。请核对最新版本后重新确认。',
+                'File changed. Nothing was deleted. Check the latest version and confirm again.',
+              ),
+            );
           confirm.disabled = false;
           warning.textContent = errorText(err);
+          return;
         }
+        if (
+          chat.sources.some(
+            (hit) =>
+              hit.document_id === doc.id ||
+              (hit.collection === doc.collection && hit.source === doc.source),
+          )
+        )
+          invalidateChatScope();
+        return finish(t('文件已删除', 'File deleted'));
       },
     },
     t('确认删除', 'Delete all versions'),
@@ -915,10 +926,11 @@ function remove(doc) {
         'p',
         {},
         t(
-          `将从「${doc.collection}」删除「${doc.title}」及其全部历史版本，是否继续？`,
-          `Delete “${doc.title}” and all its versions from “${doc.collection}”?`,
+          `将从「${doc.collection}」删除「${doc.title}」的当前版本 v${doc.version} 及同一来源的全部历史版本，是否继续？`,
+          `Delete the current version (v${doc.version}) of “${doc.title}” in “${doc.collection}” and all previous versions of the same source?`,
         ),
       ),
+      doc.source !== doc.title ? small(t('来源 ', 'Source ') + doc.source) : null,
       /^folder\/[a-f0-9]{32}\//.test(doc.source)
         ? el(
             'p',
@@ -2128,18 +2140,20 @@ function chatSource(hit, open, index) {
   const title = [number + reviewLabel(hit), segment, version].filter(Boolean).join(' · ');
   const name = [
     hit.title,
-    index == null ? version : where(hit) || segment,
+    index == null ? '' : where(hit) || segment,
     !state.scope && hit.collection,
   ]
     .filter(Boolean)
     .join(' · ');
-  return btn(
+  const source = btn(
     el('span', { class: 'truncate' }, number + name),
     title,
     typeOf(hit),
     open,
     'chat-source',
   );
+  source.append(el('span', { class: 'chat-version' }, version));
+  return source;
 }
 
 function chatControls() {

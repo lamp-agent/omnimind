@@ -555,6 +555,12 @@ main {
   width: 15px;
   color: var(--teal);
 }
+.chat-version {
+  flex: none;
+  color: var(--teal);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .chat-source:hover {
   background: var(--wash);
   color: var(--ink);

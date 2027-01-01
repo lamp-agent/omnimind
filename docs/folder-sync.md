@@ -44,7 +44,9 @@ A rename creates a new source at the new relative path. The old one follows the 
 
 Each pass checks that this folder's current archived originals are present, regular files without links and match their expected sizes. When a pass can retire missing documents, including in a preview, it also checks SHA-256 once per distinct original before acquiring the retirement lock. This covers both retained files and retirement candidates. Allow extra read time for large archives.
 
-When `clock_not_advanced` appears, the machine's UTC clock has not passed the source's last publication or withdrawal. The writer rechecks the time for up to half a second. If it still cannot record a later time, it leaves that revision unchanged. A failed retirement keeps the entire missing set searchable. Check the host clock, then repeat the scan. Other file updates that already succeeded are retained.
+When publishing new or changed files, the importer verifies the bytes of an existing original before sharing it with another source or revision. During the same pass, further uses of that original recheck its file identity and metadata. A routine scan of unchanged files still avoids rereading the archived bytes. Run `omnimind verify` to check stored content, including historical versions.
+
+When `clock_not_advanced` appears, the machine's UTC clock has not passed the source's last publication or withdrawal. The writer rechecks the time for up to half a second. If it still cannot record a later time, it leaves that revision unchanged. A failed retirement keeps the entire missing set searchable. Check the host clock, then repeat the scan. Other file updates that already succeeded are retained. After a rename, retirement also waits for a time later than the creation of the replacement. A retry includes already published files, so historical searches continue to find the old name until the new one is available.
 
 An `invalid_original` error blocks retirement. Run `omnimind verify --collection support` with the affected collection name and check the [recovery instructions](recovery.md) before retrying. Sync does not repair damaged originals. Use a full verification to check historical revisions or detect same-size damage between retirements.
 
@@ -94,7 +96,9 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 
 每轮同步会检查本资料夹当前版本的归档原件是否存在、是否为无链接的普通文件、大小是否正确。如有待撤下的资料且允许撤下，预演和实际执行都会在撤下事务开始前额外核验归档原件的 SHA-256。保留和待撤下的资料都会检查，同一份原件每轮只读取一次。大资料库需要预留相应的读取时间。
 
-出现 `clock_not_advanced` 时，系统时间还没有超过上次发布或撤下的时间。写入程序会在半秒内重试。时间仍未恢复时，保留当前版本。若批量撤下遇到这个问题，本次缺失的文件都会留在检索结果中。请检查主机时钟后重试。先前已成功的其他文件更新会保留。
+新增和更新的文件如果要共用已有的归档原件，入库前会核对这份原件的内容。单轮内再次复用时，检查文件标识和元数据是否变化。普通扫描中，未变化的文件仍然无需重新读取归档原件。
+
+出现 `clock_not_advanced` 时，系统时间还没有超过上次发布或撤下的时间。写入程序会在半秒内重试。时间仍未恢复时，保留当前版本。若批量撤下遇到这个问题，本次缺失的文件都会留在检索结果中。请检查主机时钟后重试。先前已成功的其他文件更新会保留。 例如文件改名后，只有当前时间晚于新文件的发布时间，旧文件才会撤下。下一轮重试时仍会检查这个时间，保证按历史时间回查时至少能找到其中一个名称。
 
 如报告出现 `invalid_original`，本轮暂停撤下。请将 `omnimind verify --collection support` 中的集合名替换成实际名称，核查原件并按[恢复说明](recovery.md)处理后再试。同步不会自动修复原件。需要检查历史版本或排查普通同步无法发现的等长损坏时，请执行完整校验。
 
