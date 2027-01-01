@@ -148,10 +148,11 @@ def _index(kb, documents, *, max_new=None):
     }
 
 
-def _score(ids, relevant):
-    if not relevant or len(ids) > K or len(ids) != len(set(ids)):
+def _score(ids, relevant, *, slots=False):
+    if not relevant or len(ids) > K or (not slots and len(ids) != len(set(ids))):
         raise ValueError("Expected distinct top-ten posts and at least one judgment")
-    ranks = [i for i, key in enumerate(ids, 1) if key in relevant]
+    # Repeated snippets consume their actual positions but earn no extra gain.
+    ranks = [i for i, key in enumerate(ids, 1) if key in relevant and key not in ids[: i - 1]]
     gains = sum(1 / math.log2(r + 1) for r in ranks)
     ideal = sum(1 / math.log2(i + 2) for i in range(min(len(relevant), K)))
     return {
@@ -303,6 +304,63 @@ def _measure(kb, panel, allowed):
     return {
         **_quality_report(scores, times, "lexical", "hybrid"),
         "rankings_sha256": {mode: _digest(rows) for mode, rows in rankings.items()},
+    }
+
+
+def _compare_views(kb, panel, allowed):
+    from .public_views import VIEWS, search_views
+
+    pages = search_views(kb, READER, panel.questions, allowed)
+    times = {view: [p.ns for p in rows] for view, rows in pages.items()}
+    scores, details, ranks, positions = {}, {}, {}, {}
+    for view, rows in pages.items():
+        n = len(rows)
+        scores[view] = []
+        for key, page in zip(panel.questions, rows, strict=True):
+            ids = page.posts[:K]
+            relevant = panel.relevant[key]
+            values = _score(ids, relevant, slots=True)
+            values["hit@5"] = int(any(k in relevant for k in ids[:5]))
+            scores[view].append(values)
+        posts = [p.posts[:K] for p in rows]
+        details[view] = {
+            "mean_posts_at_10": round(sum(len(set(ids)) for ids in posts) / n, 5),
+            "mean_slots_at_10": round(sum(map(len, posts)) / n, 5),
+            "queries_with_repeats_at_10": sum(len(set(ids)) < len(ids) for ids in posts),
+            "mean_returned": round(sum(len(p.posts) for p in rows) / n, 5),
+            "mean_response_bytes": round(sum(p.size for p in rows) / n, 2),
+            "citations_checked": sum(bool(p.posts) for p in rows),
+        }
+        ranks[view] = _digest(list(zip(panel.questions, posts, strict=True)))
+        positions[view] = _digest(
+            [
+                (key, list(zip(p.posts, p.positions, strict=True)))
+                for key, p in zip(panel.questions, rows, strict=True)
+            ]
+        )
+
+    # Compare at matched limits, the two window sizes, and the benchmark vs desk defaults.
+    comparisons = []
+    methods = {}
+    for i, j in ((0, 1), (0, 2), (0, 3), (1, 2), (2, 3)):
+        a, b = VIEWS[i], VIEWS[j]
+        report = _quality_report({k: scores[k] for k in (a, b)}, times, a, b)
+        methods.update(report.pop("methods"))
+        comparisons.append(
+            {
+                **report,
+                "changed_top_10_posts": sum(
+                    x.posts[:K] != y.posts[:K] for x, y in zip(pages[a], pages[b], strict=True)
+                ),
+            }
+        )
+    return {
+        "views_protocol": "omnimind-tex-asgi-slots-v1",
+        "methods": methods,
+        "views": details,
+        "comparisons": comparisons,
+        "rankings_sha256": ranks,
+        "returned_slots_sha256": positions,
     }
 
 
@@ -584,6 +642,7 @@ def evaluate(
     compare_fts=False,
     compare_channels=False,
     compare_repeats=False,
+    compare_views=False,
 ):
     if max_new is not None and (not index_only or max_new < 1):
         raise ValueError("Use --max-new with --index-only and a positive count")
@@ -591,6 +650,15 @@ def evaluate(
         raise ValueError("Expected a vector cache in 0..65536 MiB")
     config = _configuration(encoder, gemma_path, device, dtype)
     config["OMNIMIND_CACHE_MB"] = str(cache_mb)
+    if compare_views and (
+        index_only
+        or check_data
+        or compare_rerank is not None
+        or compare_fts
+        or compare_channels
+        or compare_repeats
+    ):
+        raise ValueError("View comparison requires scored queries without other comparisons")
     if compare_repeats:
         if (
             index_only
@@ -670,7 +738,9 @@ def evaluate(
                 query_cache_mib=query_mb, candidate_cache_entries=0, rerank_cache_entries=0
             )
             report["access"] = _grants(kb, panel, allowed)
-            if compare_repeats:
+            if compare_views:
+                report.update(_compare_views(kb, panel, allowed))
+            elif compare_repeats:
                 report.update(_compare_repeats(kb, panel, allowed))
             elif compare_channels:
                 report.update(_compare_channels(kb, panel, allowed))
@@ -720,6 +790,11 @@ def main():
         "--compare-repeats",
         action="store_true",
         help="Compare candidate reuse on repeat searches. Gemma reuses the query vector in both arms.",
+    )
+    mode.add_argument(
+        "--compare-views",
+        action="store_true",
+        help="Compare HTTP API and desk result windows with and without document grouping",
     )
     mode.add_argument("--index-only", action="store_true")
     mode.add_argument("--check-data", action="store_true")

@@ -62,6 +62,106 @@ def tiny(tmp_path, monkeypatch):
     return tmp_path, rows
 
 
+def test_original_slots_charge_for_repeats_without_extra_gain():
+    stats = run._score(["other", "other", "yes", "yes", "second"], {"yes", "second"}, slots=True)
+    assert stats["hit@1"] == 0 and stats["hit@10"] == 1
+    assert stats["recall@10"] == 1 and stats["mrr@10"] == 1 / 3
+    assert stats["ndcg@10"] == (1 / 2 + 1 / math.log2(6)) / (1 + 1 / math.log2(3))
+    assert run._score(["yes"] * 10, {"yes", "second"}, slots=True)["recall@10"] == 0.5
+
+
+def test_views_compare_the_same_queries_via_read_only_http_and_guard_positions(tiny, monkeypatch):
+    from benchmarks import public_views as views
+
+    root, _ = tiny
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(root / "never-read"))
+    opts = dict(data=root, corpus="full", queries="all")
+    control = run.evaluate(**opts)
+    measured = run.evaluate(**opts, compare_views=True)
+    assert os.getenv("OMNIMIND_ACCESS_FILE") == str(root / "never-read")
+    assert measured["rankings_sha256"]["document_10"] == control["rankings_sha256"]["hybrid"]
+    assert set(measured["methods"]) == set(measured["views"]) == set(views.VIEWS)
+    for view in views.VIEWS:
+        assert measured["methods"][view]["latency"]["calls"] == 3
+        assert measured["methods"][view]["hit@5"] == 1
+        detail = measured["views"][view]
+        assert detail["citations_checked"] == 3
+        assert detail["queries_with_repeats_at_10"] == 0
+        assert detail["mean_response_bytes"] > 0
+    assert len(measured["comparisons"]) == 5
+    assert all(pair["changed_top_10_posts"] == 0 for pair in measured["comparisons"])
+    for key in ("reader", "orange pencil", "blue notebook", "never-read", "Bearer"):
+        assert key not in json.dumps(measured)
+    with patch.object(views, "_validate", side_effect=RuntimeError("wrong page")):
+        with pytest.raises(RuntimeError, match="wrong page"):
+            run.evaluate(**opts, compare_views=True)
+    assert os.getenv("OMNIMIND_ACCESS_FILE") == str(root / "never-read")
+
+
+def test_view_order_and_window_defaults():
+    from benchmarks import public_views as views
+
+    assert views._request("evidence_10", "x")[0] == {"query": "x", "collection": "tex"}
+    assert views._request("evidence_20", "x")[0] == {
+        "query": "x",
+        "collection": "tex",
+        "mode": "hybrid",
+        "limit": 20,
+    }
+    for position in zip(*views._ORDER, strict=True):
+        assert sorted(position) == list(range(4))
+    assert (
+        len({(a, b) for order in views._ORDER for a, b in zip(order, order[1:], strict=False)})
+        == 12
+    )
+
+
+def test_repeated_post_is_valid_only_in_distinct_evidence_slots():
+    from benchmarks import public_views as views
+
+    base = dict(
+        id="e1",
+        document_id="d",
+        source="post",
+        version=1,
+        collection="tex",
+        is_current=True,
+        scores={},
+    )
+    hits = [base, dict(base, id="e2")]
+    allowed = {"d": "post"}
+    model = views._request("evidence_20", "x")[1]
+    assert views._validate(hits, allowed, model) == ["post", "post"]
+    with pytest.raises(RuntimeError, match="Repeated post"):
+        views._validate(hits, allowed, views._request("document_20", "x")[1])
+    with pytest.raises(RuntimeError, match="repeated evidence"):
+        views._validate([base, base], allowed, model)
+    for fields in (
+        {"version": 2},
+        {"is_current": False},
+        {"document_id": "hidden"},
+        {"collection": "outside"},
+        {"source": "unexpected"},
+    ):
+        with pytest.raises(RuntimeError, match="Unexpected catalog"):
+            views._validate([dict(base, **fields)], allowed, model)
+
+
+def test_view_comparison_excludes_other_protocols(tmp_path):
+    for key in (
+        "check_data",
+        "index_only",
+        "compare_repeats",
+        "compare_channels",
+        "compare_fts",
+        "compare_rerank",
+        "rerank_budget",
+    ):
+        with pytest.raises(ValueError):
+            run.evaluate(data=tmp_path, compare_views=True, **{key: True})
+    assert not list(tmp_path.iterdir())
+
+
 def test_fixed_panel_preserves_labels_and_ignores_row_order(tiny):
     directory, rows = tiny
     panel = data.load(directory)
