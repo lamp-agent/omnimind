@@ -112,6 +112,18 @@ _DEADLINE = re.compile(
     r"截止|截至|最迟|最晚|之前|结束|停止|闭馆|到期|"
     r"\b(?:deadline|cut[- ]?off|closes?|ends?|due|before|until|latest|by)\b"
 )
+_ASK_AMOUNT = re.compile(
+    r"\b(?:how many|how much|what (?:is |was )?the (?:price|fee|cost|capacity))\b|"
+    r"多少|几(?:人|位|名|个|次|元|件|张|份|台|天|小时)"
+)
+_AMOUNT = re.compile(
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|zero|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|free|unlimited|none|"
+    r"no charge|complimentary)\b|[零一二三四五六七八九十两百千]+(?:人|位|名|个|次|元|件|"
+    r"张|份|台|天|小时|本|周|棵|株|把|套|辆|种|日|年|间|只|箱|桶|包|瓶|公里|分钟)|"
+    r"免费|不限|无需付费"
+)
 _ASK_CLOCK = re.compile(r"\bwhat time\b|几点")
 _CLOCK = re.compile(
     r"\b(?:midnight|noon|[0-9]{1,2}[:.][0-9]{2}|[0-9]{1,2} *(?:am|pm))\b|"
@@ -125,6 +137,7 @@ class Site:
     topics: tuple[str, ...]
     excluded: tuple[re.Pattern, ...]
     clock: bool
+    amount: bool
     deadline: bool
     identifiers: frozenset[str]
 
@@ -132,7 +145,10 @@ class Site:
         text = norm(quote)
         if not _CLOCK.search(text) and (self.clock or self.deadline and not _DEADLINE.search(text)):
             return False
-        if not self.identifiers <= set(_NUMBER.findall(text) + _CODE.findall(text)):
+        numbers = set(_NUMBER.findall(text))
+        if self.amount and not numbers - self.identifiers and not _AMOUNT.search(text):
+            return False
+        if not self.identifiers <= numbers | set(_CODE.findall(text)):
             return False
         if any(p.search(text) for p in self.excluded):
             return False
@@ -187,35 +203,54 @@ def site_for(query: str) -> Site | None:
         tuple(topics),
         tuple(excluded),
         bool(_ASK_CLOCK.search(normalized)),
+        bool(_ASK_AMOUNT.search(normalized)),
         bool(_ASK_DEADLINE.search(normalized)),
         frozenset(_NUMBER.findall(normalized) + _CODE.findall(normalized)),
     )
+
+
+def _belongs_to(site: str, names: set[str], row: str, introduction: str) -> bool:
+    """Accept a shorter branch name only with an explicit parent in the same record."""
+    if names == {site}:
+        return True
+    if len(names) != 1:
+        return False
+    local = next(iter(names))
+    if not site.endswith(local) or len(local) < 3:
+        return False
+    parent = site.removesuffix(local)
+    if "\u3400" <= local[0] <= "\u9fff":
+        return len(parent) >= 2 and (parent in introduction or parent in norm(row))
+    # Preserve the organization in a possessive such as "Maple's West Branch".
+    # A plain modifier such as "North" in North West Branch is part of the name.
+    if not re.search(r"['’]s $", parent):
+        return False
+    owner = re.escape(parent[:-3])
+    name = re.compile(rf"(?<![\w-]){owner}(?![\w-])")
+    text = norm(row)
+    if name.search(text):
+        return True
+    # A row naming a different owner wins over an inherited heading.
+    if re.search(rf"{re.escape(local)}\s+(?:at|of|operated by)\s+", text):
+        return False
+    return bool(name.search(introduction))
 
 
 def site_windows(text: str, title: str, site: str, limit: int, fallback, introduction: str):
     """Start at the named row. Include following fields up to a new site or blank line."""
     cursor = 0
     start = None
+    if len(title) <= 160 and not _sites(title):
+        introduction = (norm(title) + "\n" + introduction).strip()
     seen = False
     for sep in chain(_SEPARATOR.finditer(text), (None,)):
         end = sep.start() if sep else len(text)
-        sites = _sites(text[cursor:end], requested=site)
+        row = text[cursor:end]
+        sites = _sites(row, requested=site)
         if sites:
             seen = True
-            owns = sites == {site}
-            # A shared organization at the start of a paragraph can supply
-            # the omitted prefix of a local Chinese name, never a changed prefix.
-            if len(sites) == 1 and not owns:
-                short = next(iter(sites))
-                prefix = site.removesuffix(short)
-                owns = (
-                    len(short) >= 3
-                    and "\u3400" <= short[0] <= "\u9fff"
-                    and 2 <= len(prefix) < len(site)
-                    and prefix in introduction
-                )
-            start = cursor if owns else None
-        if start is not None and end - start <= limit and text[cursor:end].strip():
+            start = cursor if _belongs_to(site, sites, row, introduction) else None
+        if start is not None and end - start <= limit and row.strip():
             yield text[start:end].strip()
         if sep:
             if sep.group().replace("\r\n", "\n").count("\n") > 1:

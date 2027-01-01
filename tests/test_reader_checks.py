@@ -151,10 +151,12 @@ def test_frozen_site_panel_has_balanced_languages_and_separate_source_facts(monk
         load_fixture(checks.SITES)
 
 
-def test_location_holdout_uses_a_different_balanced_corpus():
+@pytest.mark.parametrize("name", ["sites-holdout", "sites-release"])
+def test_location_holdout_uses_a_different_balanced_corpus(name):
     from benchmarks import reader_checks as checks
 
-    panel = checks._load_locked(checks.HOLDOUT, checks.HOLDOUT_DIGEST)
+    _, path, digest = checks._PANELS[name]
+    panel = checks._load_locked(path, digest)
     dev = checks._load_locked(checks.SITES, checks.SITES_DIGEST)
     docs = panel["documents"]
     assert len(docs) == 32
@@ -162,6 +164,10 @@ def test_location_holdout_uses_a_different_balanced_corpus():
     questions = {case["question"] for case in panel["cases"]}
     assert len(questions) == len(panel["cases"]) == 64
     assert questions.isdisjoint(c["question"] for c in dev["cases"])
+    if name == "sites-release":
+        earlier = checks._load_locked(checks.HOLDOUT, checks.HOLDOUT_DIGEST)
+        assert set(docs.values()).isdisjoint(earlier["documents"].values())
+        assert questions.isdisjoint(c["question"] for c in earlier["cases"])
     totals = Counter((c["language"], c["group"]) for c in panel["cases"])
     assert totals == {(lang, kind): 16 for lang in ("zh", "en") for kind in ("single", "missing")}
     for case in panel["cases"]:

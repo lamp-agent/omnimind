@@ -20,10 +20,13 @@ SITES = Path(__file__).with_name("fixtures") / "sites.json"
 SITES_DIGEST = "5da946e77c7b80fddd328a058e8e31e016177502c65d3d68f8e81ad409db3131"
 HOLDOUT = SITES.with_name("sites-holdout.json")
 HOLDOUT_DIGEST = "241b5b6efbbb4ce99242ea7ca610b7d73cb9db278056dd8745b40e60277204b7"
+RELEASE = SITES.with_name("sites-release.json")
+RELEASE_DIGEST = "def09918b3769d0f661f97353a07fcd0d19857da36acac9fe3426ace44002c52"
 _PANELS = {
     "business": ("reader-checks-v1", FIXTURE, DIGEST),
     "sites": ("reader-sites-v1", SITES, SITES_DIGEST),
     "sites-holdout": ("reader-sites-holdout-v1", HOLDOUT, HOLDOUT_DIGEST),
+    "sites-release": ("reader-sites-release-v1", RELEASE, RELEASE_DIGEST),
 }
 _GROUPS = ("single", "missing", "multi")
 _LANGUAGES = ("en", "zh")

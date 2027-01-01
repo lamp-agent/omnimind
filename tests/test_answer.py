@@ -236,6 +236,94 @@ def test_shared_topic_is_supported_by_a_local_site_quote(question, text, value, 
     assert value in text[support["start"] : support["end"]] == support["quote"]
 
 
+@pytest.mark.parametrize(
+    ("question", "text", "title", "wanted"),
+    [
+        (
+            "When does Sea Willow's Ivy Branch close?",
+            "Sea Willow runs a reading club. Ivy Branch closes on Friday.",
+            "",
+            "Friday",
+        ),
+        (
+            "When does Sea Willow’s Ivy Branch close?",
+            "Ivy Branch at Sea Willow closes on Tuesday.",
+            "",
+            "Tuesday",
+        ),
+        (
+            "How many books can I borrow from Sea Willow's Ivy Branch?",
+            "Ivy Branch allows readers to borrow six books.",
+            "Sea Willow",
+            "six books",
+        ),
+        (
+            "青禾茶社河岸店的招牌茶是什么？",
+            "青禾茶社在河岸店的招牌茶是白牡丹。",
+            "",
+            "白牡丹",
+        ),
+        (
+            "What is the price of admission at Westfield branch?",
+            "The price of admission at Westfield branch is free.",
+            "",
+            "free",
+        ),
+    ],
+)
+def test_location_owner_in_same_row_intro_or_title(question, text, title, wanted):
+    result = answer(Store(hit("one", text, title)), USER, question)
+    assert result["grounded"] and wanted in result["answer"]
+    assert wanted in result["supports"][0]["quote"]
+
+
+@pytest.mark.parametrize(
+    ("question", "text", "title"),
+    [
+        (
+            "When does Sea Willow's Ivy Branch close?",
+            "Ivy Branch at Windy Grove closes on Tuesday.",
+            "",
+        ),
+        (
+            "When does Sea Willow's Ivy Branch close?",
+            "Windy Grove's Ivy Branch closes on Tuesday.",
+            "Sea Willow",
+        ),
+        (
+            "When does Sea Willow's Ivy Branch close?",
+            "Sea Willow offers a club.\n\nIvy Branch closes on Tuesday.",
+            "",
+        ),
+        (
+            "How many books can I borrow from Sea Willow's Ivy Branch?",
+            "Sea Willow runs a reading club. Ivy Branch allows members to borrow books.",
+            "",
+        ),
+        (
+            "How many seats does the Meadow branch offer in 2026?",
+            "In 2026 the Meadow branch offers seats on request.",
+            "",
+        ),
+        (
+            "When does Sea Willow's Ivy Branch close?",
+            "Ivy Branch at Windy Grove closes on Tuesday.",
+            "Sea Willow",
+        ),
+        (
+            "南桥茶社河岸店的招牌茶是什么？",
+            "青禾茶社在河岸店的招牌茶是白牡丹。",
+            "",
+        ),
+    ],
+)
+def test_explicit_owner_and_amount_cannot_be_satisfied_by_similar_names_or_dates(
+    question, text, title
+):
+    result = answer(Store(hit("one", text, title)), USER, question)
+    assert not result["grounded"] and not result["supports"]
+
+
 def test_filter_conflicting_year_and_handle_headings():
     older = hit("a", "Aurora annual revenue in 2020 was $60.")
     new = hit("b", "Aurora annual revenue 2021\n$110.")
