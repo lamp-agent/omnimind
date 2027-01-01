@@ -105,6 +105,25 @@ The index was built on Windows and reopened and verified on Ubuntu 24.04 under W
 
 按前十名是否出现已标注的重复问题计算，混合检索比关键词检索多命中 53 题，首位命中从 539 题增至 578 题。还有 1,851 题在前十找不到已标注的重复问题。混合检索的 nDCG@10 超过上面的 BM25S 参考值，低于收录记录的中位数。这里衡量的是原帖检索，无法据此推断解决工单的比例。计时从已有索引开始，建库时间需单独测量。
 
+## Reranking 2,906 questions · 全量重排
+
+[Reproduction code for 0.38.0](https://github.com/lamp-agent/omnimind/tree/b55d33c586d67cc085b2f846e234dff5651b35c6) · [Model files and limits](rerank.md#choose-a-reranking-budget) · [Full compact report](../benchmarks/results/tex/full-compact.json)
+
+The same question goes through local hybrid retrieval twice. The second stage runs on one arm only. The program alternates which arm runs first. Both return ten documents. With `compact`, the cross-encoder can score up to 12 **segments** with 192 tokens per pair. The reports use the same document, question and judgment digests as the full collection above. The control reproduces all five hybrid metrics. Each time below covers the entire search, on a shared i9-13900KF running Ubuntu 24.04 under WSL with a 1,024 MiB vector cache and one ONNX CPU thread.
+
+| Search | Hit@1 | Hit@10 | Recall@10 | nDCG@10 | Median | P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Local hybrid | 578 | 1,055 | 31.43% | 0.24943 | 217 ms | 314 ms |
+| Hybrid + compact | 658 | 1,069 | 31.90% | 0.26716 | 1,354 ms | 1,855 ms |
+
+The compact run improves nDCG@10 on 326 questions, reduces it on 179 and ties on 2,401. The paired gain is **0.01773** with a 95% bootstrap interval of **[0.01260, 0.02299]** over 10,000 resamples. Hit counts are totals, so the differences reflect net changes. Even after reranking, 1,837 questions have no judged duplicate in the first ten.
+
+在 68,184 篇帖子上，轻量重排让首条命中的题数净增 80，前十命中净增 14。候选片段最多取前 12 条，每对最多 192 个词元。前十落空时，更需要改善第一轮检索。需要快速浏览多个候选时，先用混合检索。只展示首条结果时，可以用自己的问题复测重排能否带来足够的收益。重排需另装模型，表中用时包含检索和排序，不含网络传输、入库或后续核对原文。
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --compare-rerank models/reranker --rerank-budget compact --output work/tex-full-compact.json
+~~~
+
 ## Choosing an encoder on the smaller panel · 小样本模型选择
 
 | 2,048 posts, 128 questions | nDCG@10 | Recall@10 | Hit@1 | Hit@10 |
@@ -113,18 +132,22 @@ The index was built on Windows and reopened and verified on Ubuntu 24.04 under W
 | [Local hybrid](../benchmarks/results/tex/sample-local.json) | 0.51851 | 64.18% | 52 | 86 |
 | [Gemma dense](../benchmarks/results/tex/sample-gemma.json) | 0.67526 | 77.72% | 74 | 103 |
 | [Gemma hybrid](../benchmarks/results/tex/sample-gemma.json) | 0.68697 | 80.46% | 75 | 106 |
-| [Local hybrid + reranker](../benchmarks/results/tex/sample-rerank.json) | 0.57075 | 66.00% | 66 | 89 |
+| [Local hybrid + full reranker](../benchmarks/results/tex/sample-rerank.json) | 0.57075 | 66.00% | 66 | 89 |
+| [Local hybrid + compact reranker](../benchmarks/results/tex/sample-compact.json) | 0.57413 | 64.96% | 68 | 87 |
 
 Both 0.21.0 encoder runs used the same 3,894 segments, 171 judged pairs and a 256 MiB cache. The local hybrid gain over lexical is 0.00514 [−0.00598, 0.01509]. The interval includes zero. Gemma hybrid gains 0.17360 [0.11394, 0.23390] over lexical and wins 56 questions with 11 losses and 61 ties. On two CPU threads in FP32 its P95 was 415 ms.
 
-The 0.24.0 [reranker](rerank.md) test alternates two hybrid searches per question on one index. A single ONNX CPU thread improves nDCG@10 by 0.05223 [0.02097, 0.08559] over local hybrid, with 26 wins, 16 losses and 86 ties. Its median search time rises from 37 ms to 4,759 ms. The model remains optional. Reproduce after placing the model files at the indicated paths. Set `OMP_NUM_THREADS=2` and `MKL_NUM_THREADS=2` for the Gemma run.
+The 0.24.0 [reranker](rerank.md) test alternates two hybrid searches per question on one index. A single ONNX CPU thread improves nDCG@10 by 0.05223 [0.02097, 0.08559] over local hybrid, with 26 wins, 16 losses and 86 ties. Its median search time rises from 37 ms to 4,759 ms. The 0.38.0 compact run gains 0.05562 [0.02265, 0.09046] over its own hybrid control with 27 wins, 15 losses and 86 ties. Its median increases from 26 ms to 1,064 ms. These separate runs compare each budget with its own baseline. They do not establish a quality advantage of one budget over the other.
+
+Reproduce after placing the model files at the indicated paths. Set `OMP_NUM_THREADS=2` and `MKL_NUM_THREADS=2` for the Gemma run.
 
 ~~~sh
 python -m benchmarks.public_support --encoder gemma --gemma-path models/embeddinggemma-2 --device cpu --dtype float32 --output work/tex-gemma.json
 python -m benchmarks.public_support --compare-rerank models/reranker --output work/tex-rerank.json
+python -m benchmarks.public_support --compare-rerank models/reranker --rerank-budget compact --output work/tex-compact.json
 ~~~
 
-小样本保留了所选 128 题的全部标注正例，候选帖子缩减到 2,048 条。Gemma 混合检索的首位命中从关键词的 54 题升到 75 题。本地特征配合重排也有改善，但单线程 CPU 中位耗时从 37 毫秒增加到约 4.76 秒。对延迟敏感的应用可以先试 Gemma。选型时请在实际语料规模下复测，尤其不能用这组成绩替代全量结果。
+小样本保留了所选 128 题的全部标注正例，候选帖子缩减到 2,048 条。Gemma 混合检索的首位命中从关键词的 54 题升到 75 题。本地特征配合重排也有改善，单线程 CPU 的两次配对实验中，常规重排的中位耗时从 37 毫秒增至 4.76 秒，轻量重排从 26 毫秒增至 1.06 秒。两者分别与当次对照比较。对延迟敏感的应用可以先试 Gemma。选型时请在实际语料规模下复测，尤其不能用这组成绩替代全量结果。
 
 ## Search latency on 68,184 posts · 全量检索耗时
 

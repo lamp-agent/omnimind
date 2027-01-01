@@ -27,21 +27,34 @@ $env:OMNIMIND_HOME = Join-Path $env:LOCALAPPDATA 'OmniMind\Offline\Library'
 .\runtime\Scripts\omnimind.exe backup "$HOME\OmniMind-snapshot-01"
 ~~~
 
-## Build a kit on a connected Windows x64 machine
+## Build from a release checkout
 
-Use a fresh CPython 3.12 environment and the [development dependencies](../pyproject.toml) from the target checkout. Start with new output directories. The download step resolves dependencies from the package index. Freeze the downloaded files for subsequent builds. The packer reads the wheel filenames and metadata, checks the target platform, rejects duplicate packages and records SHA-256 for each file. Run the installation check on a clean computer to confirm that every dependency is present.
+On Windows x64 with 64-bit CPython 3.12, open PowerShell in the extracted release source or a clean checkout. Choose a fresh output name. The first command needs a connection to PyPI.
 
 ~~~powershell
-python -m pip install -e ".[dev]"
-python -m build --wheel --outdir work\offline-dist
-$wheels = @(Get-ChildItem .\work\offline-dist\lamp_omnimind-*.whl)
-if ($wheels.Count -ne 1) { throw 'Expected one release wheel' }
-python -m pip download --only-binary=:all: --dest work\offline-wheels $wheels[0].FullName
-if ($LASTEXITCODE) { throw 'Dependency download failed' }
-python scripts\offline_windows\pack.py --wheels work\offline-wheels --output work\OmniMind-Windows.zip
-if ($LASTEXITCODE) { throw 'Packaging failed' }
-Get-FileHash -Algorithm SHA256 .\work\OmniMind-Windows.zip
+py -3.12 -I scripts\offline_windows\build.py --output .\OmniMind-Windows.zip
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+Get-FileHash -Algorithm SHA256 .\OmniMind-Windows.zip
 ~~~
+
+The [builder](../scripts/offline_windows/build.py) creates a temporary environment, verifies the hashes of the [build tools](../scripts/offline_windows/requirements-build.txt) and [runtime packages](../scripts/offline_windows/requirements-runtime.txt), and builds the application from this checkout. It resolves the complete installation against the downloaded wheels offline before creating the ZIP. Only the runtime and application wheels go into the kit. Extract to a fresh directory and run `OmniMind.cmd --check` on the target PC.
+
+### Build without network access
+
+On a connected Windows x64 machine, download both sets of pinned wheels for the same source version. Copy the resulting folder alongside the source on your offline build computer. Keep the files intact.
+
+~~~powershell
+py -3.12 -m pip download --only-binary=:all: --require-hashes --dest .\wheels -r .\scripts\offline_windows\requirements-build.txt -r .\scripts\offline_windows\requirements-runtime.txt
+if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+~~~
+
+Build on the offline Windows x64 machine with the same Python version.
+
+~~~powershell
+py -3.12 -I scripts\offline_windows\build.py --wheelhouse .\wheels --output .\OmniMind-offline.zip
+~~~
+
+The reported SHA-256 identifies the ZIP produced from these inputs. Distribute the digest separately. Changes to the source, tool versions or line endings can change the archive. To assemble an already prepared directory of compatible wheels, including exactly one release wheel, use [pack.py](../scripts/offline_windows/pack.py) with `--wheels` and `--output` in an environment with `packaging` installed. The packer checks filenames, metadata and target compatibility. Always test the finished kit.
 
 ## 在离线电脑上安装
 
@@ -51,4 +64,14 @@ Get-FileHash -Algorithm SHA256 .\work\OmniMind-Windows.zip
 2. 选择 **1** 进入[临时展览](tour.md#中文说明)，初次建库选 **4**，打开已有个人库选 **2**。如果以前存过资料而目录不见了，请先恢复。端口被占用时，在解压目录运行 `.\OmniMind.cmd --personal --port 8877`。在控制台按 **Ctrl+C** 退出。
 3. 个人库保存在 `%LOCALAPPDATA%\OmniMind\Offline\Library`，重新打开会沿用原来的数据。升级前停掉服务并按上方示例[单独备份](recovery.md#中文说明)。安装目录中的 `runtime` 无需迁移。离线时可直接按随包 `README.txt` 核对备份和恢复步骤。
 
-离线启动器使用内置编码器和本机租户，会忽略现有的 OmniMind 环境变量。要继续使用已有的其他资料库，请使用[常规入口](local.md)。个人库只监听本机回环地址，同机用户可直接读写。多人使用请另行[配置共享服务](deployment.md#中文说明)。需要自己制作离线包时，可在联网的 Windows x64 电脑上按上方命令下载全部依赖，再运行打包器。
+离线启动器使用内置编码器和本机租户，会忽略现有的 OmniMind 环境变量。要继续使用已有的其他资料库，请使用[常规入口](local.md)。个人库只监听本机回环地址，同机用户可直接读写。多人使用请另行[配置共享服务](deployment.md#中文说明)。
+
+### 从源码制作离线包
+
+在安装了 64 位 Python 3.12 的 Windows x64 电脑上，打开项目根目录的 PowerShell。联网时运行以下命令，程序会核对依赖文件，在临时环境中构建知识库，检查所需的运行依赖是否齐全，最后输出压缩包和 SHA-256。无需提前安装项目。文件名已存在时，请换用新名称。
+
+~~~powershell
+py -3.12 -I scripts\offline_windows\build.py --output .\OmniMind-Windows.zip
+~~~
+
+要在断网环境制作，先在联网电脑上按[上方两步说明](#build-without-network-access)准备同一版本的构建工具和运行依赖，复制 `wheels` 目录与源码，构建时加上 `--wheelhouse .\wheels`。请将校验值与安装包分开保存。在目标电脑解压后，先运行 `.\OmniMind.cmd --check`。

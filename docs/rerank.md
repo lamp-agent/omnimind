@@ -69,6 +69,8 @@ The default after enabling the model is `OMNIMIND_RERANK_BUDGET=full`. Set this 
 
 Each window counts all positions, including items with no text. The pair limit includes the model's special tokens. The tokenizer truncates the longer side first. With `compact`, evidence beyond position 12 cannot move into the first 12 and the scorer may miss important words near the end of a passage. Compare both latency and ranking on the same questions before choosing.
 
+On [2,906 TeX questions](public-support.md#reranking-2906-questions--全量重排), compact reranking raised first-place hits from 578 to 658. P95 for the complete search rose from 314 to 1,855 ms on one ONNX thread. Reranking is off by default.
+
 ## Ranking semantics
 
 1. The first stage applies the caller's permissions, query filters and hybrid retrieval. Only positions inside the selected window can change.
@@ -124,6 +126,8 @@ The service checks permissions, retrieves candidates and fuses the scores on eve
 Each entry contains a keyed digest, an absolute expiry and up to 24 numeric scores. The cache retains no question, passage, hits or permissions. Treat the scores as sensitive. Expired entries leave on access or eviction, hits never extend their lifetime, and the least recently used entry goes first. Restart the service after changing models or settings.
 
 To measure this on the [eight office cues](encoder-latency.md), run `python -m benchmarks.rerank_latency --model "$OMNIMIND_RERANK_MODEL" --output work/rerank-latency.json`. The probe verifies the pinned files above, warms two readers on the same index and checks complete results, including scores and source IDs. It alternates the readers on 32 repeats, synchronizes four clients on a new question, then checks a second revision. Use [a separate retrieval evaluation](public-support.md) to judge relevance.
+
+在 [2,906 道 TeX 社区问题](public-support.md#reranking-2906-questions--全量重排)中，轻量重排的首位命中从 578 增至 658，前十命中从 1,055 增至 1,069。单线程 ONNX 的检索 P95 从 314 毫秒增至 1,855 毫秒。启用前，请在实际资料库里对照首条命中、前十命中和延迟。
 
 ## 重复提问
 
