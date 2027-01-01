@@ -48,6 +48,23 @@ python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 
 python -m benchmarks.public_support --encoder gemma --gemma-path models/embeddinggemma-2 --device cuda --dtype bfloat16 --output work/public-support/gemma-small.json
 ~~~
 
+## 在完整语料上比较 Gemma 重排与候选复用
+
+下面两项实验都用完整的 68,184 篇帖子，先查固定的 128 题。把 `--queries sample` 换成 `--queries all` 可测全部 2,906 题。保持数据目录、语料范围、Gemma 权重、设备和精度一致，即可复用同一份已核验的索引。两项实验分开运行。重排需要另备[固定版本的 ONNX 文件](rerank.md)。
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries sample --cache-mb 1024 --encoder gemma --gemma-path models/embeddinggemma-2 --device cuda --dtype bfloat16 --compare-rerank models/reranker --rerank-budget compact --output work/public-support/gemma-compact-128.json
+python -m benchmarks.public_support --corpus full --queries sample --cache-mb 1024 --encoder gemma --gemma-path models/embeddinggemma-2 --device cuda --dtype bfloat16 --compare-repeats --output work/public-support/gemma-repeats-128.json
+~~~
+
+**重排是否值得启用？** 同一问题先后做两次混合检索，每题交换先后顺序。两次都要编码查询，关闭查询向量、候选分数和重排分数缓存。只有一次用单线程 CPU ONNX 重排。Gemma 的设备记录在 `device`，重排设备记录在 `reranker.device`。每篇帖子先取一个代表片段。`compact` 最多为 12 个片段打分，每对最多 192 个词元。改用 `--rerank-budget full` 或省略该参数，最多为 24 个片段打分，每对最多 384 个词元。
+
+**怎样看得失？** `paired_hit_changes` 标出基线 `baseline` 和对照方法 `comparison`。对 `hit@1` 和 `hit@10` 分别核对四类题数。只有对照方法命中计入 `gained`，只有基线命中计入 `lost`，两者都命中计入 `both_hit`，两者都落空计入 `both_missed`。四项之和等于题数，前两项之差为净增。仅改变前十顺序也会增加 `changed_top_ten`。普通检索和重排报告中的 `rankings_sha256` 按问题顺序核对每种方法的前十文档编号及其顺序。对照不同重排配置时，先检查面板和未重排一侧的摘要是否相同。
+
+`reranked_minus_hybrid_ms` 先按题计算重排检索用时减去普通混合检索用时，再报告均值和 10,000 次按题重抽样的 95% 区间。两边都计入完整检索，预热和单独回查原文除外。普通三路评测的 `hybrid_minus_lexical_ms` 相应比较混合检索和关键词检索。旧报告缺少的配对字段无法从总命中数或两个 P95 还原。
+
+**候选复用能省多少时间？** `--compare-repeats` 关闭重排。Gemma 的向量和混合检索先用一次不计时的查询填充 4 MiB 查询向量缓存和一条候选记录。随后两次计时都复用该向量，分别重新扫描或复用候选分数。程序逐次核对编码器调用次数和候选缓存命中情况。结果只表示已有查询向量时的耗时。原有 `local` 方案保持查询向量缓存关闭，计时包含本地编码。关键词检索始终无需编码。
+
 ## Community support retrieval
 
 This experiment asks the normal OmniMind library to find earlier questions marked as duplicates of real user questions on the TeX community forum. The [original dataset](https://github.com/D1Doris/CQADupStack) is represented here by the [BEIR](https://github.com/beir-cellar/beir) TeX test collection. Missing judgments can include unmarked duplicates. Every query has a known positive. The task measures retrieval only.
@@ -56,12 +73,24 @@ Use a project checkout with PyArrow 26.0.1. Save the three linked files above, u
 
 ### Frozen protocol
 
+The following protocol describes the three-mode run without a `--compare-*` option.
+
 1. Verify all three SHA-256 values and the binary relevance judgments. Query and corpus IDs must be disjoint. No titles, labels or forum tags are added to queries. Use the original English query text.
 2. Sort IDs by the raw SHA-256 bytes of the UTF-8 string `omnimind-beir-tex-v1/query/{id}` for queries or `omnimind-beir-tex-v1/document/{id}` for posts. The sample queries are the first 128. Include their complete set of judged positives in the small collection, fill to 2,048 in document hash order, then sort the combined collection in that same order. Report order fingerprints over compact JSON lists of document IDs and of query IDs paired with their lexicographically sorted positive IDs.
 3. Index each post once through `KnowledgeBase.ingest`. Each text file consists of the original title, two LF characters and the body. The catalog title is a constant `Q`. Use normal text segmentation, current revisions and exact vector scoring. Disable query embedding reuse, reranking, enrichment and external encoders. Documents, queries and judgments come only from TeX.
 4. Use `KnowledgeBase.search` with document grouping and a limit of ten. Rotate the order of lexical, hybrid and dense search across queries. Same collection and read-only principal for each mode. Verify every returned document belongs to the current authorized collection and reopen each nonempty ranking's first citation. Test a reader from another tenant and one from another collection. Each must fail to open the probe citation and receive empty results on the probe query in all three modes.
 5. Compute unweighted means over all selected queries, including empty rankings. Report the fraction with a judged hit at rank one or within ten, the proportion of each query's known positives found within ten, reciprocal rank of the first positive within ten and binary nDCG@10. For nDCG, each positive at one-based rank `r` contributes `1/log2(1+r)`. Normalize by an ideal list containing up to ten known positives. Absent judgments contribute zero. The paired counts compare hybrid and lexical nDCG on each query. The 95% percentile interval resamples the paired differences by query, with replacement, 10,000 times using NumPy default_rng with seed 20261231. It conditions on this corpus and set of judgments.
 6. Report local search latency as median and nearest-rank P95 milliseconds per method. Include one call per query and mode without a separate warm-up pass. Reopening evidence, scoring, permission probes and indexing are outside the timed search. The index timing includes resume validation and final verification in **this invocation**. It can be much shorter when an index already exists.
+
+### Paired comparisons with Gemma
+
+The two Gemma commands above use the full corpus and 128 questions. Change `--queries sample` to `--queries all` for the complete panel. Both can reopen the same verified index when the data directory, corpus, model, device and precision match.
+
+With `--compare-rerank`, both local and Gemma runs alternate two hybrid searches per question. The query vector, candidate and reranker score caches are off. One arm adds the pinned single-thread CPU ONNX reranker, even when Gemma uses CUDA. Each document contributes its best passage before reranking. Use `compact` for up to 12 passages and 192 tokens per pair, or `full` (default) for 24 passages and 384 tokens. Current reports record one untimed warm-up per arm in `warmup_per_method`. Earlier reranking reports without that field used no separate warm-up.
+
+For each rank cutoff, `paired_hit_changes` counts questions where only the comparison found a positive (`gained`), only the baseline did (`lost`), both did (`both_hit`) or neither did (`both_missed`). A reordered list counts toward `changed_top_ten` even if its membership stays the same. `rankings_sha256` uses the ordered pairs of question ID and ordered top-ten post IDs for each method, hashed as compact JSON in panel order. Check both the panel and the control digest before comparing budgets. The mean and 95% interval in `reranked_minus_hybrid_ms` or `hybrid_minus_lexical_ms` use 10,000 resamples of per-question differences in wall time. Aggregate hit rates and P95 values in earlier reports cannot recover these paired statistics.
+
+With `--compare-repeats`, both timed Gemma searches use the query vector cached during priming. Only candidate reuse differs. Check `query_cache_mib` and each mode's `query_encoder_calls_per_timed_search`. Both Gemma arms require zero additional encodes. The local-v2 protocol retains one encode per timed dense or hybrid search. Lexical calls never encode a query. Reranking is off for both encoders in this comparison.
 
 ### Reference fingerprints
 

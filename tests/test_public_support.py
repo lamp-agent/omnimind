@@ -10,6 +10,7 @@ import sqlite3
 import sys
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
 from benchmarks import public_support as run
@@ -126,7 +127,12 @@ def test_resume_real_catalog_and_aggregate_report(tiny, monkeypatch, capsys):
     assert result["index"]["complete"] and result["panel"]["queries"] == 3
     assert result["access"] == {"denied_citation_reads": 2, "empty_out_of_scope_searches": 6}
     assert set(result["methods"]) == set(run.MODES)
+    assert set(result["rankings_sha256"]) == set(run.MODES)
+    assert all(len(value) == 64 for value in result["rankings_sha256"].values())
     assert sum(result["paired_ndcg_at_10_wins"].values()) == 3
+    assert result["paired_hit_changes"]["baseline"] == "lexical"
+    assert result["paired_hit_changes"]["comparison"] == "hybrid"
+    assert result["hybrid_minus_lexical_ms"]["resamples"] == 10000
     for report in result["methods"].values():
         assert report["latency"]["calls"] == 3
         assert 0 <= report["ndcg@10"] <= 1
@@ -150,6 +156,32 @@ def test_paired_resampling_preserves_query_pairs():
     assert sample["interval_95"][0] < 0 < sample["interval_95"][1]
     with pytest.raises(ValueError, match="cache"):
         run.evaluate(cache_mb=65537)
+
+
+def test_paired_hit_changes_count_questions_and_resample_individual_durations():
+    hit = run._score(["p"], {"p"})
+    second = run._score(["n", "p"], {"p"})
+    miss = run._score([], {"p"})
+    scores = {
+        "hybrid": [miss, hit, hit, second, miss, hit],
+        "reranked": [hit, miss, second, hit, miss, hit],
+    }
+    times = {
+        "hybrid": [ms * 10**6 for ms in (12, 4, 9, 13, 14, 5)],
+        "reranked": [ms * 10**6 for ms in (5, 7, 20, 23, 14, 4)],
+    }
+    report = run._quality_report(scores, times, "hybrid", "reranked")
+    assert report["paired_hit_changes"] == {
+        "baseline": "hybrid",
+        "comparison": "reranked",
+        "hit@1": {"gained": 2, "lost": 2, "both_hit": 1, "both_missed": 1},
+        "hit@10": {"gained": 1, "lost": 1, "both_hit": 3, "both_missed": 1},
+    }
+    assert report["reranked_minus_hybrid_ms"] == run._paired([-7, 3, 11, 10, 0, -1])
+    assert report["paired_ndcg_at_10_wins"] == {"hybrid": 2, "reranked": 2, "tie": 2}
+    times["reranked"].pop()
+    with pytest.raises(RuntimeError, match="Missing score or duration"):
+        run._quality_report(scores, times, "hybrid", "reranked")
 
 
 def test_bad_checkpoint_must_not_be_repaired(tiny):
@@ -227,7 +259,10 @@ def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypa
 
     def record(*args, **kw):
         order.append(kw["reranked"])
-        return original(*args, **kw)
+        ids, _ = original(*args, **kw)
+        if len(order) <= 2:
+            return ids, 999_000_000  # Both warmups must stay out of the latency summaries.
+        return ids, 7_000_000 if kw["reranked"] else 2_000_000
 
     class Stub:
         def score(self, query, documents):
@@ -252,16 +287,27 @@ def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypa
     assert report["protocol"] == "omnimind-beir-tex-rerank-v1"
     assert os.environ["OMNIMIND_RERANK_BUDGET"] == "not-the-budget"
     assert report["reranker"] == {
+        "device": "cpu",
         "threads": 1,
         "budget": budget or "full",
         "max_candidates": 12 if budget == "compact" else 24,
         "max_pair_tokens": 192 if budget == "compact" else 384,
     }
-    assert order == [False, True, True, False, False, True]
+    assert report["warmup_per_method"] == 1
+    assert order == [False, True, False, True, True, False, False, True]
+    assert report["reranked_minus_hybrid_ms"] == run._paired([5, 5, 5])
+    assert report["methods"]["reranked"]["latency"] == {"calls": 3, "p50_ms": 7, "p95_ms": 7}
     assert report["pairs_with_cross_encoder_scores"] == 3
     assert report["empty_out_of_scope_reranked_searches"] == 2
     assert sum(report["paired_ndcg_at_10_wins"].values()) == 3
     assert report["changed_top_ten"] == 3
+    with monkeypatch.context() as regular:
+        regular.setattr(run, "_rank", original)
+        standard = run.evaluate(data=directory, corpus="full", queries="all")
+    digests = report["rankings_sha256"]
+    assert set(digests) == {"hybrid", "reranked"}
+    assert digests["hybrid"] == standard["rankings_sha256"]["hybrid"]
+    assert digests["hybrid"] != digests["reranked"]
     assert report["reranked_minus_hybrid_ndcg_at_10"]["mean_delta"] < 0
     assert os.environ["OMNIMIND_RERANK_MODEL"] == "must-not-be-used"
     assert str(directory) not in json.dumps(report)
@@ -280,7 +326,7 @@ def test_bad_reranking_profile_refused_before_opening_any_index(tmp_path):
     (model / "tokenizer.json").write_text("{}")
     with pytest.raises(ValueError, match="Reranker checksum"):
         run.evaluate(data=tmp_path, compare_rerank=model)
-    with pytest.raises(ValueError, match="requires local retrieval"):
+    with pytest.raises(ValueError, match="requires scored queries"):
         run.evaluate(data=tmp_path, index_only=True, compare_rerank=model)
     assert not (tmp_path / "indexes").exists()
 
@@ -378,10 +424,12 @@ def test_repeat_pairs_prime_each_question_and_check_real_hits(tiny, monkeypatch)
     monkeypatch.setenv("OMNIMIND_CANDIDATE_CACHE_ENTRIES", "19")
     report = run.evaluate(**options)
     assert report["protocol"] == "omnimind-beir-tex-repeats-v1"
+    assert report["query_cache_mib"] == 0
     assert report["candidate_cache_entries"] == report["priming_calls_per_pair"] == 1
     for mode in ("lexical", "hybrid", "dense"):
         section = report["paired_search"][mode]
         assert section["equal_rankings"] == 3
+        assert section["query_encoder_calls_per_timed_search"] == int(mode != "lexical")
         for measure in ("wall", "cpu"):
             assert section[measure]["rescan"]["calls"] == section[measure]["reuse"]["calls"] == 3
             assert len(section[measure]["reuse_minus_rescan_ms"]["interval_95"]) == 2
@@ -402,3 +450,87 @@ def test_repeat_comparison_rejects_conflicting_modes(tmp_path):
         with pytest.raises(ValueError, match="Repeat comparison"):
             run.evaluate(data=tmp_path, compare_repeats=True, **options)
     assert not (tmp_path / "indexes").exists()
+
+
+@pytest.mark.parametrize(
+    ("device", "dtype", "budget"), [("cpu", "float32", "full"), ("cuda", "bfloat16", "compact")]
+)
+def test_gemma_pairs_reuse_the_verified_index_and_isolate_caches(
+    tiny, monkeypatch, device, dtype, budget
+):
+    from omnimind import gemma, rerank
+    from omnimind.query_cache import QueryCache
+
+    directory, _ = tiny
+    model = directory / "gemma"
+    model.mkdir()
+    for name in gemma._SNAPSHOT:
+        (model / name).write_bytes(b"fixture")
+    # Exercise the native configuration and caches. Neither model performs inference.
+    encoded = []
+
+    def vectors(self, segments):
+        assert self._device == device and self._precision == dtype
+        encoded.append(len(segments))
+        return np.ones((len(segments), gemma.DIMENSION), dtype=np.float32)
+
+    class Scorer:
+        def score(self, query, documents):
+            assert os.environ["OMNIMIND_RERANK_BUDGET"] == budget
+            assert os.environ["OMNIMIND_RERANK_THREADS"] == "1"
+            return list(range(len(documents)))
+
+    monkeypatch.setattr(gemma.GemmaEncoder, "encode", vectors)
+    monkeypatch.setattr(run, "_rerank_profile", lambda p: {"threads": 1})
+    monkeypatch.setattr(rerank, "_load_model", lambda p, tokens: Scorer())
+    for name in ("QUERY_CACHE_MB", "CANDIDATE_CACHE_ENTRIES", "RERANK_CACHE_ENTRIES"):
+        monkeypatch.setenv(f"OMNIMIND_{name}", "13")
+    monkeypatch.setenv("OMNIMIND_RERANK_MODEL", "ignored")
+    monkeypatch.setenv("OMNIMIND_QUERY_BATCH_MS", "6")
+    options = dict(
+        data=directory,
+        corpus="full",
+        queries="all",
+        encoder="gemma",
+        gemma_path=model,
+        device=device,
+        dtype=dtype,
+    )
+    index = run.evaluate(**options, index_only=True)
+    assert index["index"]["new_documents"] == 5
+    original = run._rank
+    calls = []
+
+    def track(kb, allowed, question, mode, **kwargs):
+        before = len(encoded)
+        result = original(kb, allowed, question, mode, **kwargs)
+        calls.append((mode, len(encoded) - before))
+        return result
+
+    monkeypatch.setattr(run, "_rank", track)
+    ranked = run.evaluate(**options, compare_rerank=directory / "reranker", rerank_budget=budget)
+    assert ranked["reranker"]["budget"] == budget and ranked["reranker"]["device"] == "cpu"
+    assert ranked["query_cache_mib"] == ranked["candidate_cache_entries"] == 0
+    assert ranked["pairs_with_cross_encoder_scores"] == 3
+    assert calls == [("hybrid", 1)] * 8
+
+    calls.clear()
+    repeated = run.evaluate(**options, compare_repeats=True)
+    assert repeated["query_cache_mib"] == 4 and repeated["candidate_cache_entries"] == 1
+    assert len(calls) == 4 * 3 * 3  # Warm-up plus three queries, three modes and three searches.
+    for i in range(0, len(calls), 3):
+        mode = calls[i][0]
+        assert calls[i : i + 3] == [(mode, int(mode != "lexical")), (mode, 0), (mode, 0)]
+        section = repeated["paired_search"][mode]
+        assert (
+            section["equal_rankings"] == 3 and section["query_encoder_calls_per_timed_search"] == 0
+        )
+    for report in (ranked, repeated):
+        assert report["encoder"] == index["encoder"] and report["device"] == device
+        assert report["panel"] == index["panel"] and report["index"]["resumed_documents"] == 5
+        assert report["rerank_cache_entries"] == 0
+        assert str(directory) not in json.dumps(report)
+
+    monkeypatch.setattr(QueryCache, "_store", lambda *args: None)
+    with pytest.raises(RuntimeError, match="query encodes during a timed repeat"):
+        run.evaluate(**options, compare_repeats=True)

@@ -27,7 +27,7 @@ from omnimind.rerank import BUDGETS
 from omnimind.types import Principal
 from omnimind.verify import verify
 
-from .public_support_data import DATA, FILES, PROTOCOL, REL_REV, REPO, TEXT_REV, load
+from .public_support_data import DATA, FILES, PROTOCOL, REL_REV, REPO, TEXT_REV, _digest, load
 from .support import _latency
 
 MODES = ("lexical", "hybrid", "dense")
@@ -47,6 +47,10 @@ def _configuration(encoder, gemma_path, device, dtype):
         OMNIMIND_AUDIO_MODE="off",
         OMNIMIND_OCR="0",
         OMNIMIND_QUERY_CACHE_MB="0",
+        OMNIMIND_QUERY_CACHE_TTL="300",
+        OMNIMIND_QUERY_BATCH_MS="0",
+        OMNIMIND_CANDIDATE_CACHE_ENTRIES="0",
+        OMNIMIND_RERANK_CACHE_ENTRIES="0",
         OMNIMIND_CACHE_MB="256",
         OMNIMIND_ANN="exact",
     )
@@ -234,36 +238,71 @@ def _paired(deltas):
     }
 
 
+def _paired_ms(times, baseline, comparison):
+    pairs = zip(times[baseline], times[comparison], strict=True)
+    return _paired([(b - a) / 1e6 for a, b in pairs])
+
+
+def _quality_report(scores, times, baseline, comparison):
+    """Each arm appends once per question, regardless of which ran first."""
+    n = len(scores[baseline])
+    methods = {}
+    for name, rows in scores.items():
+        if len(rows) != n or len(times[name]) != n:
+            raise RuntimeError("Missing score or duration for a paired query")
+        totals = Counter()
+        for row in rows:
+            totals.update(row)
+        methods[name] = {
+            **{key: round(value / n, 8) for key, value in totals.items()},
+            "latency": _latency(times[name]),
+        }
+    deltas = []
+    wins = Counter()
+    changes = {key: Counter() for key in ("hit@1", "hit@10")}
+    for a, b in zip(scores[baseline], scores[comparison], strict=True):
+        delta = b["ndcg@10"] - a["ndcg@10"]
+        deltas.append(delta)
+        wins[comparison if delta > 0 else baseline if delta < 0 else "tie"] += 1
+        for key, counts in changes.items():
+            counts[a[key], b[key]] += 1
+    return {
+        "methods": methods,
+        f"{comparison}_minus_{baseline}_ndcg_at_10": _paired(deltas),
+        f"{comparison}_minus_{baseline}_ms": _paired_ms(times, baseline, comparison),
+        "paired_ndcg_at_10_wins": {k: wins[k] for k in (baseline, comparison, "tie")},
+        "paired_hit_changes": {
+            "baseline": baseline,
+            "comparison": comparison,
+            **{
+                key: {
+                    "gained": counts[0, 1],
+                    "lost": counts[1, 0],
+                    "both_hit": counts[1, 1],
+                    "both_missed": counts[0, 0],
+                }
+                for key, counts in changes.items()
+            },
+        },
+    }
+
+
 def _measure(kb, panel, allowed):
     times = {mode: [] for mode in MODES}
-    totals = {mode: Counter() for mode in MODES}
-    decisions = Counter()
-    deltas = []
+    scores = {mode: [] for mode in MODES}
+    rankings = {mode: [] for mode in MODES}
     for i, (qid, question) in enumerate(panel.questions.items()):
         shift = i % len(MODES)
-        scores = {}
         for mode in MODES[shift:] + MODES[:shift]:
             ids, duration = _rank(kb, allowed, question, mode)
             times[mode].append(duration)
-            metric = _score(ids, panel.relevant[qid])
-            scores[mode] = metric["ndcg@10"]
-            totals[mode].update(metric)
-        diff = scores["hybrid"] - scores["lexical"]
-        decisions["hybrid" if diff > 0 else "lexical" if diff < 0 else "tie"] += 1
-        deltas.append(diff)
+            rankings[mode].append((qid, ids))
+            scores[mode].append(_score(ids, panel.relevant[qid]))
         if (i + 1) % 50 == 0:
             print(f"Scored {i + 1}/{len(panel.questions)} questions", file=sys.stderr, flush=True)
-    n = len(panel.questions)
     return {
-        "methods": {
-            m: {
-                **{k: round(v / n, 8) for k, v in totals[m].items()},
-                "latency": _latency(times[m]),
-            }
-            for m in MODES
-        },
-        "hybrid_minus_lexical_ndcg_at_10": _paired(deltas),
-        "paired_ndcg_at_10_wins": {m: decisions[m] for m in ("lexical", "hybrid", "tie")},
+        **_quality_report(scores, times, "lexical", "hybrid"),
+        "rankings_sha256": {mode: _digest(rows) for mode, rows in rankings.items()},
     }
 
 
@@ -303,44 +342,41 @@ def _compare_reranker(kb, panel, allowed, path):
                 raise RuntimeError("Reranked search returned an out-of-scope post")
     methods = ("hybrid", "reranked")
     times = {name: [] for name in methods}
-    totals = {name: Counter() for name in methods}
-    wins = Counter()
-    deltas = []
+    scores = {name: [] for name in methods}
+    rankings = {name: [] for name in methods}
+
+    def search(name, question):
+        enabled = name == "reranked"
+        with patch.dict(os.environ, env if enabled else {}):
+            return _rank(kb, allowed, question, "hybrid", reranked=enabled)
+
+    # Do not charge either arm for opening the vector blocks or the ONNX session.
+    for name in methods:
+        search(name, next(iter(panel.questions.values())))
     changed = reranked = 0
     for i, (qid, question) in enumerate(panel.questions.items()):
-        scores, results = {}, {}
+        results = {}
         for name in methods[::-1] if i % 2 else methods:
-            enabled = name == "reranked"
-            with patch.dict(os.environ, env if enabled else {}):
-                ids, duration = _rank(kb, allowed, question, "hybrid", reranked=enabled)
-            scores[name] = _score(ids, panel.relevant[qid])
+            ids, duration = search(name, question)
+            scores[name].append(_score(ids, panel.relevant[qid]))
             results[name] = ids
+            rankings[name].append((qid, ids))
             times[name].append(duration)
-            totals[name].update(scores[name])
         if len(results["reranked"]) >= 2:
             reranked += 1
         changed += results["hybrid"] != results["reranked"]
-        delta = scores["reranked"]["ndcg@10"] - scores["hybrid"]["ndcg@10"]
-        wins["reranked" if delta > 0 else "hybrid" if delta < 0 else "tie"] += 1
-        deltas.append(delta)
         if (i + 1) % 16 == 0:
             print(f"Paired {i + 1}/{len(panel.questions)} queries", file=sys.stderr, flush=True)
     if not reranked:
         raise RuntimeError("No query yielded two candidates for cross-encoding")
     return {
         "protocol": "omnimind-beir-tex-rerank-v1",
-        "methods": {
-            name: {
-                **{key: round(value / len(deltas), 8) for key, value in totals[name].items()},
-                "latency": _latency(times[name]),
-            }
-            for name in methods
-        },
+        **_quality_report(scores, times, *methods),
+        "rankings_sha256": {name: _digest(rows) for name, rows in rankings.items()},
+        "warmup_per_method": 1,
         "pairs_with_cross_encoder_scores": reranked,
         "changed_top_ten": changed,
         "empty_out_of_scope_reranked_searches": len(OTHERS),
-        "reranked_minus_hybrid_ndcg_at_10": _paired(deltas),
-        "paired_ndcg_at_10_wins": {k: wins[k] for k in (*methods, "tie")},
     }
 
 
@@ -404,13 +440,24 @@ def _compare_channels(kb, panel, allowed):
 def _compare_repeats(kb, panel, allowed):
     """Independently seed one entry, then replay with and without that entry in both orders."""
     from omnimind.candidate_cache import CandidateCache
+    from omnimind.query_cache import QueryCache
 
     retriever = kb._retriever
-    if retriever.candidate_cache.capacity:
-        raise RuntimeError("The repeat control needs the candidate cache disabled")
     enabled = read = None
     disabled = retriever.candidate_cache
+    query_cache = retriever.query_cache
+    reuse_query = bool(query_cache.capacity_bytes)
+    encode = kb.encoder.encode
+    encodes = 0
     reused = 0
+
+    def count_encode(segments):
+        nonlocal encodes
+        encodes += 1
+        return encode(segments)
+
+    def timed_encodes(mode):
+        return int(mode != "lexical" and not reuse_query)
 
     def must_hit(key, collect):
         def unexpected():
@@ -422,34 +469,49 @@ def _compare_repeats(kb, panel, allowed):
 
     def prime(query, mode):
         # A fresh cache per pair prevents reuse from earlier questions.
-        nonlocal enabled, read
+        nonlocal enabled, read, query_cache
+        if reuse_query:
+            # Both timed arms must reuse this exact query vector, including on CUDA.
+            query_cache = QueryCache(kb.encoder)
         with patch.dict(os.environ, OMNIMIND_CANDIDATE_CACHE_ENTRIES="1"):
-            enabled = CandidateCache(300)
+            enabled = CandidateCache(query_cache.ttl_seconds)
         read = enabled.read
         capture = {}
-        with patch.object(retriever, "candidate_cache", enabled):
+        before = encodes
+        with (
+            patch.object(retriever, "query_cache", query_cache),
+            patch.object(retriever, "candidate_cache", enabled),
+        ):
             ids, _ = _rank(kb, allowed, query, mode, capture=capture)
+        if encodes - before != int(mode != "lexical"):
+            raise RuntimeError("Unexpected number of query encodes during priming")
         return ids, capture["hits"]
 
     def search(query, mode, plan):
         active = plan == "reuse"
         capture = {}
-        before = reused
+        before, previous_encodes = reused, encodes
         with (
+            patch.object(retriever, "query_cache", query_cache),
             patch.object(retriever, "candidate_cache", enabled if active else disabled),
             patch.object(enabled, "read", must_hit),
         ):
             ids, wall = _rank(kb, allowed, query, mode, capture=capture)
         if reused - before != int(active):
             raise RuntimeError("Unexpected number of candidate cache hits")
+        if encodes - previous_encodes != timed_encodes(mode):
+            raise RuntimeError("Unexpected number of query encodes during a timed repeat")
         return ids, capture["hits"], (wall, capture["cpu"])
 
-    report = _paired_search(panel, search, "repeats", MODES, ("rescan", "reuse"), prime=prime)
+    with patch.object(kb.encoder, "encode", count_encode):
+        report = _paired_search(panel, search, "repeats", MODES, ("rescan", "reuse"), prime=prime)
+    for mode, section in report["paired_search"].items():
+        section["query_encoder_calls_per_timed_search"] = timed_encodes(mode)
     return {
         **report,
         "priming_calls_per_pair": 1,
         "candidate_cache_entries": 1,
-        "candidate_cache_ttl_s": 300,
+        "candidate_cache_ttl_s": query_cache.ttl_seconds,
     }
 
 
@@ -492,10 +554,9 @@ def _paired_search(panel, search, label, modes, plans, *, pure=None, prime=None)
             result["text_only_queries"] = pure[mode]
         for col, measure in enumerate(("wall", "cpu")):
             times = {p: [x[col] for x in samples[mode][p]] for p in plans}
-            deltas = [(b - a) / 1e6 for a, b in zip(times[left], times[right], strict=True)]
             result[measure] = {
                 **{p: _latency(times[p]) for p in plans},
-                f"{right}_minus_{left}_ms": _paired(deltas),
+                f"{right}_minus_{left}_ms": _paired_ms(times, left, right),
             }
         report[mode] = result
     return {
@@ -530,15 +591,17 @@ def evaluate(
         raise ValueError("Expected a vector cache in 0..65536 MiB")
     config = _configuration(encoder, gemma_path, device, dtype)
     config["OMNIMIND_CACHE_MB"] = str(cache_mb)
-    if compare_repeats and (
-        index_only
-        or check_data
-        or compare_rerank is not None
-        or compare_fts
-        or compare_channels
-        or encoder != "local"
-    ):
-        raise ValueError("Repeat comparison requires local retrieval on the scored queries")
+    if compare_repeats:
+        if (
+            index_only
+            or check_data
+            or compare_rerank is not None
+            or compare_fts
+            or compare_channels
+        ):
+            raise ValueError("Repeat comparison requires scored queries without other comparisons")
+        if encoder == "gemma":
+            config["OMNIMIND_QUERY_CACHE_MB"] = "4"
     if compare_channels and (
         index_only or check_data or compare_rerank is not None or compare_fts or encoder != "local"
     ):
@@ -550,12 +613,13 @@ def evaluate(
     if rerank_budget is not None and (compare_rerank is None or rerank_budget not in BUDGETS):
         raise ValueError("Use --rerank-budget full or compact with --compare-rerank")
     if compare_rerank is not None:
-        if check_data or index_only or encoder != "local":
-            raise ValueError("Rerank comparison requires local retrieval on the scored queries")
+        if check_data or index_only:
+            raise ValueError("Rerank comparison requires scored queries")
         budget = rerank_budget or "full"
         config["OMNIMIND_RERANK_BUDGET"] = budget
         rerank_profile = {
             **_rerank_profile(compare_rerank),
+            "device": "cpu",
             "budget": budget,
             "max_candidates": BUDGETS[budget].candidates,
             "max_pair_tokens": BUDGETS[budget].tokens,
@@ -590,10 +654,21 @@ def evaluate(
         }
         _profile(directory, profile)
         with closing(KnowledgeBase(directory / "catalog", encoder=model)) as kb:
+            retriever = kb._retriever
+            query_mb = int(config["OMNIMIND_QUERY_CACHE_MB"])
+            if (
+                retriever.query_cache.capacity_bytes != query_mb * 1024**2
+                or retriever.candidate_cache.capacity
+                or retriever.logit_cache.capacity
+            ):
+                raise RuntimeError("Unexpected cache settings for the benchmark control")
             allowed, run = _index(kb, panel.documents, max_new=max_new)
             report.update(encoder=model.name, device=device, index=run)
             if index_only:
                 return report
+            report.update(
+                query_cache_mib=query_mb, candidate_cache_entries=0, rerank_cache_entries=0
+            )
             report["access"] = _grants(kb, panel, allowed)
             if compare_repeats:
                 report.update(_compare_repeats(kb, panel, allowed))
@@ -629,7 +704,7 @@ def main():
         "--compare-rerank",
         type=Path,
         metavar="MODEL_DIR",
-        help="Compare two hybrid runs on local-v2 with the pinned ONNX model",
+        help="Compare local or Gemma hybrid retrieval with and without the pinned CPU ONNX reranker",
     )
     mode.add_argument(
         "--compare-fts",
@@ -644,7 +719,7 @@ def main():
     mode.add_argument(
         "--compare-repeats",
         action="store_true",
-        help="Verify and time an immediate repeat search with and without candidate reuse",
+        help="Compare candidate reuse on repeat searches. Gemma reuses the query vector in both arms.",
     )
     mode.add_argument("--index-only", action="store_true")
     mode.add_argument("--check-data", action="store_true")
@@ -658,8 +733,9 @@ def main():
             (args["data"] / "indexes").resolve()
         ):
             parser.error("Use a report location separate from the source files and indexes")
-        if args["compare_rerank"] and dest.is_relative_to(args["compare_rerank"].resolve()):
-            parser.error("Use a report location outside the model directory")
+        for model in (args["compare_rerank"], args["gemma_path"]):
+            if model and dest.is_relative_to(model.resolve()):
+                parser.error("Use a report location outside the model directory")
     raw = json.dumps(evaluate(**args), indent=2, sort_keys=True, allow_nan=False)
     if output:
         output.parent.mkdir(parents=True, exist_ok=True)
