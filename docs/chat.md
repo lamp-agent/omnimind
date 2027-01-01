@@ -4,7 +4,7 @@
 
 Open **Chat** from the desk, or visit [the local chat window](http://127.0.0.1:8765/?chat). Start with a question such as “Where is the Maple exhibit?” and inspect a citation. Choose the follow-up action under a cited answer to restrict the next questions to those sources. You can now ask “Opening hours?” and reach a different page of the same document. Release the selection before asking about another venue or a separate price list.
 
-The transcript stays in memory in this tab, up to 20 turns. Reloading starts a fresh chat. Each answer request contains a question, optional collection and response limit, and an optional list of citation IDs. Earlier answers and messages are never submitted as evidence. Ordinary questions search the current collection, or all authorized collections when no collection is selected. Source selection is explicit. A pronoun such as “it” may still be ambiguous. Include the subject when needed.
+The transcript stays in memory in this tab, up to 20 turns. Reloading starts a fresh chat. When you have messages or a draft, uploading files keeps your current chat scope. Switching collections asks for confirmation before clearing the conversation and draft. Each answer request contains a question, optional collection and response limit, and an optional list of citation IDs. Earlier answers and messages are never submitted as evidence. Ordinary questions search the current collection, or all authorized collections when no collection is selected. Source selection is explicit. A pronoun such as “it” may still be ambiguous. Include the subject when needed.
 
 ## Python and CLI
 
@@ -80,7 +80,7 @@ In Python use `kb.search_sources(..., include_other_sources=True)`. For the CLI,
 
 每次可以限定 1 至 6 份资料，每份选一条当前版本的证据 ID。开启范围限制后，仅在这些原件内重新检索。来源不在授权范围、已删除或修订时，整组请求都会停止。已有历史引用在保留权限时仍可回看。需要继续时请重新选择当前版本。
 
-本标签页只在内存中保留最近 20 轮，刷新后清空。对话历史和上轮答案不会自动传给模型。追问尽量包含具体属性或对象名称。音视频文字问答需要转写或描述。若使用只搜声音的 CLAP 模式，改回混合模式后再查纯文字。使用外部模型前，请核对该服务是否获准读取选中的内容。
+本标签页只在内存中保留最近 20 轮，刷新后清空。有聊天记录或草稿时，上传资料会保留当前的对话范围。主动切换知识库时，工作台会先询问是否清空记录和草稿。对话历史和上轮答案不会自动传给模型。追问尽量包含具体属性或对象名称。音视频文字问答需要转写或描述。若使用只搜声音的 CLAP 模式，改回混合模式后再查纯文字。使用外部模型前，请核对该服务是否获准读取选中的内容。
 
 ### 结合最近的问题查资料
 

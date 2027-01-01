@@ -4,6 +4,12 @@
 
 在本机运行 `omnimind serve` 后，打开[工作台](http://127.0.0.1:8765/)。使用其他端口时按启动窗口显示的地址打开。选择左侧的知识库，再在检索框下选择快捷方式，或用检索策略菜单切换模式。
 
+## 新建知识库与更新文件
+
+新建时输入一个没有在用的名称。首份资料入库之前，如果另一位使用者已在同名库里上传了文件，工作台会停下并保留待传文件。换一个名称再试。要追加资料，请用「上传文件」。
+
+同名文件上传到原知识库会更新这一来源。原有的自定义标题会保留。标签留空时，每个文件分别沿用自己的标签。输入标签会替换整批文件的标签，选择「清空已有标签」可移除它们。新资料默认使用文件名且没有标签。同一批里有重名文件时会显示提示，当前检索只显示最后成功上传的那份。发布期间若有其他人修改同一来源，请核对最新版后再试。需要保留两份同名资料供同时检索时，请使用不同的知识库或单独指定 [API 来源](server.md)。
+
 ## 打开保存的引用
 
 对话里的每个来源都显示引用时的版本号。比如第一轮引用 v1，资料更新后新一轮引用 v2，点击各自的引用可以分别回到当时的原文。
@@ -66,6 +72,12 @@ Chat citations show the revision number alongside the title. If a source changes
 Before deleting a source, check the current revision and collection in the confirmation dialog. Deletion removes the full revision history. If another editor publishes a new revision in the meantime, the workspace keeps both revisions and refreshes the list. Review the new one before trying again. To remove synced material from current results while preserving citations, use [folder retirement](folder-sync.md).
 
 Start `omnimind serve` and open the [local workspace](http://127.0.0.1:8765/), or use the address printed at startup. Choose a collection, then select a shortcut below the search box or use the search method menu.
+
+### Create a collection and update files
+
+Choose an unused name for a new collection. If someone else adds a document there first, the desk stops and keeps the queue. Enter a different name to retry. Use **Upload** to add to an existing collection.
+
+Uploading the same filename to the same collection updates that source. The desk keeps custom titles. Leave tags blank to keep each file's own tags, enter replacements for the entire batch or select **Clear existing tags** to remove them. A new file defaults to its filename and no tags. The desk flags duplicate filenames in a batch. Only the last successful upload for a source appears in current results. If another person changes the source during indexing, review the latest version before retrying. For two searchable files with the same name, use different collections or supply different [sources via HTTP](server.md).
 
 ### Open a saved citation
 

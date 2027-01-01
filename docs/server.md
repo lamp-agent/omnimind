@@ -131,7 +131,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /status` | Encoder, version, tenant, write permission, `allowed_collections` (null means all), authorized counts, `answer_reader` (default, context, span, quote or [fact](fact-reader.md)), `sound_index` and `perception` configuration |
 | `GET /collections` | Per-collection file and evidence counts |
 | `GET /documents` | Current documents, optionally filtered by `?collection=` |
-| `POST /documents` | Multipart `file`, `collection`, optional `title`, `source` and comma-separated `tags`. Returns document metadata |
+| `POST /documents` | Multipart `file`, `collection`, optional `title`, `source`, comma-separated `tags` and the upload options below. Returns document metadata |
 | `GET /documents/{id}` | One revision and its hash |
 | `GET /documents/{id}/segments` | Ordered evidence in one revision. Use `?offset=0&limit=20` for pagination. Limit 1–100. |
 | `GET /documents/{id}/versions` | All revisions of that source, newest first |
@@ -165,6 +165,10 @@ Each evidence result reports `is_current` and `retired_at`. A direct reference c
 A file query is decoded from start to finish. For more than 32 segments, the system keeps the first and last and repeatedly removes interior points with the shortest combined adjacent intervals. The ranker uses the best match across the retained windows. This bounds the number of input embeddings. Short events between samples may be missed. Use a short clip for precise matching. Ingestion still indexes **all** extracted segments. To apply configured OCR, ASR or captions to query uploads, explicitly enable `OMNIMIND_ENRICH_QUERIES=1`. Configured remote parsers or encoders can receive query content.
 
 Use a stable `source` label. The same tenant, collection and source form one revision history. A missing title or source defaults to the uploaded basename, so include a distinct source when different files have the same name. Supplying a URL as a source only sets metadata.
+
+Three optional multipart fields default to `false`. For the first file in a new collection, send `if_collection_empty=true`. The service checks for current documents within that tenant and collection at publication. If the name is taken, it returns 409. Choose another name. Omit this field after the first successful upload.
+
+To update a source while preserving its current metadata, send `keep_title=true` without a title or `keep_tags=true` without tags, or both. For a new source these use the filename and an empty tag list. For a replacement tag list send `tags` alone. Omit both `tags` and `keep_tags` to clear tags. If the source changes while indexing with either preservation option, review the new version after a 409 before retrying.
 
 Search accepts optional `collection`, `limit` (1–100), `modalities` (array of `text`, `image`, `audio`, `video`, `pdf`), `mode` (`hybrid`, `dense`, text-only `lexical`) and timezone-aware ISO 8601 `as_of`. Query strings are limited to 4,096 characters. Hit `id` is the **evidence ID**. Use `document_id` for the corresponding original. Page numbers start at 1. Time offsets are in seconds. Scores rank items within a query and should not be interpreted as probabilities.
 
@@ -212,6 +216,8 @@ Keep client tokens out of URLs, logs, source files and manifests. Serve the UI a
 
 - 入库时指定稳定的 `source`，同一租户、知识库与来源对应一组历史版本。省略时默认取上传文件名。**删除文档会删除该来源的全部版本**。 多人共用时建议带 `?if_current=true`，要求删除时仍为选中的当前版本。工作台会自动带上这个参数。资料已更新或撤下时返回 409，刷新后重新确认。省略参数时，用历史版本编号也能删除整组资料。
 - 搜索返回的 `id` 对应证据，`document_id` 对应原件。使用带时区的 `as_of` 查询历史版本。音视频时间使用秒，文档页码从 1 开始。
+- 上传第一份资料时可带表单字段 `if_collection_empty=true`，仅当本租户的目标知识库无当前资料时才能发布。名称已被使用时返回 409。首份成功后请省略该字段。
+- 同源更新时可用 `keep_title=true` 沿用当前标题，或用 `keep_tags=true` 沿用当前标签。可以同时启用两项，请不要同时提供相应的新值。新来源默认取文件名且不带标签。省略 `tags` 和 `keep_tags` 会清空标签。沿用元数据时，如果索引期间同源资料有变，服务返回 409，请核对后重试。
 - 网页「检索」默认显示匹配片段。勾选「每份资料一条」后，每个 `document_id` 只显示排名最高的片段。附件查询也支持此选项。网页上传以文件名作为来源，同一租户和集合中用同名文件上传新内容会发布新版本。若两份同名资料都需独立检索，请分集合上传，或通过接口传入不同的 `source`。
 - 有写权限时，在文本或 PDF 片段中选中原文，点击「关联媒体」，也可在弹窗内选字。选择同一知识库中的图片、音频或视频片段，核对预览后点击「确认关联」。两端均需为当前版本。再次关联同一对片段会更新选文范围。
 - 在「已关联媒体」中可查看原图或从目标时刻播放，在「已关联原文」中可回看高亮原话。只读用户也可双向查看。有写权限者点击关联旁的叉号并确认「解除关联」可移除连接，两个文件均保留。

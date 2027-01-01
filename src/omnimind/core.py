@@ -23,7 +23,7 @@ from .audio_index import SoundIndex
 from .embeddings import Encoder, is_e5
 from .enrich import Enricher
 from .originals import InvalidOriginal, Originals
-from .storage import Catalog, document_view, publication_time, scope
+from .storage import Catalog, RevisionChanged, document_view, publication_time, scope
 from .types import Principal, Segment
 
 _RGB_SUFFIX = "/photo-rgb-v1"
@@ -186,6 +186,9 @@ class KnowledgeBase(Catalog):
         title: str | None = None,
         source: str | None = None,
         tags: list[str] | None = None,
+        keep_tags: bool = False,
+        keep_title: bool = False,
+        if_collection_empty: bool = False,
         _originals: Originals | None = None,
         _before_publish: Callable[[sqlite3.Connection, sqlite3.Row | None, str], None]
         | None = None,
@@ -200,10 +203,11 @@ class KnowledgeBase(Catalog):
         source = (source or path.name).strip()
         if any(not v or len(v) > 512 or "\x00" in v for v in (title, source)):
             raise ValueError("Title and source must contain 1..512 characters")
+        if keep_tags and tags:
+            raise ValueError("Cannot supply tags while keeping existing tags")
         if tags and (len(tags) > 48 or any(not t.strip() or len(t) > 80 for t in tags)):
             raise ValueError("Invalid tags")
         tags = list(dict.fromkeys(t.strip() for t in (tags or [])))
-        encoded = json.dumps(tags, ensure_ascii=False)
         suffix = path.suffix.lower()
         if path.is_symlink() or not path.is_file():
             raise ValueError("Expected a regular file")
@@ -213,6 +217,18 @@ class KnowledgeBase(Catalog):
         key = (who.tenant, collection, source)
         current = """SELECT * FROM documents WHERE tenant=? AND collection=? AND source=?
                         AND retired_at IS NULL"""
+
+        def read_head(db: sqlite3.Connection) -> sqlite3.Row | None:
+            if not if_collection_empty:
+                return db.execute(current, key).fetchone()
+            if db.execute(
+                """SELECT 1 FROM documents WHERE tenant=? AND collection=?
+                   AND retired_at IS NULL LIMIT 1""",
+                key[:2],
+            ).fetchone():
+                raise RevisionChanged("Collection already has documents")
+            return None
+
         digest = hashlib.sha256()
         size = 0
         with tempfile.TemporaryDirectory(dir=self.root, prefix="stage-") as tmp:
@@ -240,7 +256,13 @@ class KnowledgeBase(Catalog):
                 return originals.check(signature, suffix, size, verify=True)
 
             with self.connection() as db:
-                old = db.execute(current, key).fetchone()
+                old = read_head(db)
+                previous = old["id"] if old else None
+                if old and keep_tags:
+                    tags = json.loads(old["tags"])
+                if old and keep_title:
+                    title = old["title"]
+                encoded = json.dumps(tags, ensure_ascii=False)
                 if unchanged(old):
                     return document_view(old)
                 # Hash reusable originals before expensive extraction and outside the
@@ -251,7 +273,10 @@ class KnowledgeBase(Catalog):
                 db.commit()
                 with self._writer:
                     db.execute("BEGIN IMMEDIATE")
-                    old = db.execute(current, key).fetchone()
+                    old = read_head(db)
+                    # Staged headings and entity links depend on the inherited metadata.
+                    if (keep_tags or keep_title) and previous != (old["id"] if old else None):
+                        raise RevisionChanged("Document changed. Refresh before uploading.")
                     if unchanged(old):
                         return document_view(old)
                     if old:

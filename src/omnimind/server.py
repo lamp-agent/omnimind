@@ -571,17 +571,28 @@ def create_app(
         title: Annotated[str | None, Form(max_length=512)] = None,
         source: Annotated[str | None, Form(max_length=512)] = None,
         tags: Annotated[str | None, Form(max_length=4096)] = None,
+        keep_tags: Annotated[bool, Form()] = False,
+        keep_title: Annotated[bool, Form()] = False,
+        if_collection_empty: Annotated[bool, Form()] = False,
     ):
-        """Index one file. Use a stable source to group new revisions."""
+        """Index one file. Return 409 if a conditional upload conflicts with a current document."""
+        if keep_title and title:
+            raise HTTPException(422, "Cannot supply a title while keeping the existing title")
         with _stage(file, max_bytes) as (path, label):
-            return kb.ingest(
-                who,
-                path,
-                collection,
-                title=title or label,
-                source=source or label,
-                tags=[tag.strip() for tag in (tags or "").split(",") if tag.strip()],
-            )
+            try:
+                return kb.ingest(
+                    who,
+                    path,
+                    collection,
+                    title=title or label,
+                    source=source or label,
+                    tags=[tag.strip() for tag in (tags or "").split(",") if tag.strip()],
+                    keep_tags=keep_tags,
+                    keep_title=keep_title,
+                    if_collection_empty=if_collection_empty,
+                )
+            except RevisionChanged as exc:
+                raise HTTPException(409, str(exc)) from exc
 
     @api.get("/documents/{document_id}", response_model=Document)
     def document(who: Who, document_id: str):

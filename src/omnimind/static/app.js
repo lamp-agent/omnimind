@@ -133,6 +133,14 @@ const allowedCollections = () => {
   const allowed = state.status?.allowed_collections;
   return Array.isArray(allowed) ? allowed : null;
 };
+function newCollections() {
+  const allowed = allowedCollections();
+  if (!allowed) return null;
+  const existing = new Set(state.collections.map((c) => c.name));
+  return allowed.filter((name) => !existing.has(name));
+}
+const hasChat = () =>
+  !!(chat.turns.length || chat.sources.length || chat.task || $('chatQuery').value);
 const canWrite = () => !!state.status?.write && allowedCollections()?.length !== 0;
 const inTour = () => state.status?.tour === true && state.status.write === false;
 const restricted = () => !state.status;
@@ -196,7 +204,7 @@ async function api(path, options = {}, raw = false) {
   if (!res.ok) {
     if (!options.signal?.aborted && (res.status === 401 || res.status === 403)) {
       if (options.signal && options.signal === detailsJob?.signal) accessChanged(res.status);
-      if (chat.turns.length || chat.task || chat.sources.length || $('chatQuery').value) {
+      if (hasChat()) {
         clearChat();
         notify(
           t(
@@ -272,6 +280,56 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+function switchCollection(name) {
+  navOpen(false);
+  if (name === state.scope) return;
+  function change() {
+    clearReview();
+    state.scope = name;
+    clearChat();
+    if (state.action === 'perceive' && state.related) setMedia(null);
+    clearFileFilters();
+    navigation();
+    window.scrollTo(0, 0);
+    if (state.view === 'library') renderFiles();
+    else if (state.view === 'chat') $('chatQuery').focus();
+    else if (state.action === 'find' && $('searchView').classList.contains('active')) submit();
+    else home();
+  }
+  if (!hasChat()) return change();
+  const target = name || t('全部知识库', 'All collections');
+  const cancel = t('取消', 'Cancel');
+  const proceed = t('清空并切换', 'Clear and switch');
+  showModal(
+    t('切换知识库', 'Switch collections'),
+    div(
+      'modal-body',
+      el(
+        'p',
+        {},
+        t(
+          `切换到「${target}」会清空此标签页的对话和草稿。是否继续？`,
+          `Switching to “${target}” will clear this tab’s chat and draft. Continue?`,
+        ),
+      ),
+      div(
+        'actions',
+        btn(cancel, cancel, null, () => $('modal').close()),
+        btn(
+          proceed,
+          proceed,
+          null,
+          () => {
+            $('modal').close();
+            change();
+          },
+          'button destructive',
+        ),
+      ),
+    ),
+  );
+}
+
 function navigation() {
   $('searchView').hidden = state.view !== 'explore';
   $('searchTitle').hidden = inTour();
@@ -293,7 +351,8 @@ function navigation() {
   $('status').classList.toggle('ok', !!s);
   $('identity').title = t('连接设置', 'Connection settings');
   $('identity').setAttribute('aria-label', t('连接设置', 'Connection settings'));
-  $('import').hidden = $('newShelf').hidden = !canWrite();
+  $('import').hidden = !canWrite();
+  $('newShelf').hidden = !canWrite() || newCollections()?.length === 0;
   $('fileCount').textContent = s ? count(s.documents) : '';
   $('location').textContent = $(state.view).querySelector('span').textContent;
   $('scope').textContent = scopeName();
@@ -305,27 +364,7 @@ function navigation() {
   $('shelves').replaceChildren(
     ...shelves.map((c) => {
       const name = c.name || t('全部知识库', 'All collections');
-      const b = btn(
-        null,
-        name,
-        c.name ? 'folder' : 'stack',
-        () => {
-          navOpen(false);
-          if (c.name === state.scope) return;
-          clearReview();
-          state.scope = c.name;
-          clearChat();
-          if (state.action === 'perceive' && state.related) setMedia(null);
-          clearFileFilters();
-          navigation();
-          window.scrollTo(0, 0);
-          if (state.view === 'library') renderFiles();
-          else if (state.view === 'chat') $('chatQuery').focus();
-          else if (state.action === 'find' && $('searchView').classList.contains('active')) submit();
-          else home();
-        },
-        'shelf',
-      );
+      const b = btn(null, name, c.name ? 'folder' : 'stack', () => switchCollection(c.name), 'shelf');
       b.append(
         el('span', { class: 'truncate' }, name),
         el('span', { class: 'count' }, s ? count(c.documents) : ''),
@@ -966,8 +1005,31 @@ function droppable(node, drop) {
     if (e.dataTransfer.files.length) drop([...e.dataTransfer.files]);
   });
 }
+function uploadData(file, collection, tags, clearTags, first) {
+  const data = new FormData();
+  data.set('file', file);
+  data.set('collection', collection);
+  data.set('keep_title', 'true');
+  if (first) data.set('if_collection_empty', 'true');
+  const labels = tags
+    .split(/[,，、]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  if (clearTags || labels.length) data.set('tags', clearTags ? '' : labels.join(','));
+  else data.set('keep_tags', 'true');
+  return data;
+}
+
 function upload(initial = [], create = false) {
   if (!canWrite()) return;
+  const allowed = create ? newCollections() : allowedCollections();
+  if (allowed?.length === 0) return;
+  const taken = new Set();
+  let created = '';
+  const duplicate = t(
+    '此知识库已存在，请换一个名称。要更新已有资料，请使用「上传文件」。',
+    'Collection already exists. Choose another name or use Upload to update existing files.',
+  );
   let files = [...initial];
   const picker = el('input', { type: 'file', multiple: true, hidden: true });
   const zone = btn(
@@ -988,7 +1050,6 @@ function upload(initial = [], create = false) {
     ),
   );
   // A named grant can exist before its first file appears in /api/collections.
-  const allowed = allowedCollections();
   let collection;
   let names = null;
   if (allowed) {
@@ -999,7 +1060,7 @@ function upload(initial = [], create = false) {
         : '';
     collection = el(
       'select',
-      { required: true },
+      { id: 'uploadCollection', required: true },
       el(
         'option',
         { value: '', disabled: true },
@@ -1009,14 +1070,13 @@ function upload(initial = [], create = false) {
     );
     collection.value = selected;
   } else {
-    names = el(
-      'datalist',
-      { id: 'destinations' },
-      ...state.collections.map((c) => el('option', { value: c.name })),
-    );
     collection = el('input', {
+      id: 'uploadCollection',
       required: true,
-      placeholder: t('输入新名称或选择已有知识库', 'Choose a collection or enter a new name'),
+      autocomplete: 'off',
+      placeholder: create
+        ? t('输入新知识库名称', 'Enter a new collection name')
+        : t('输入新名称或选择已有知识库', 'Choose a collection or enter a new name'),
       maxLength: 80,
       value: create
         ? ''
@@ -1025,14 +1085,34 @@ function upload(initial = [], create = false) {
             ? ''
             : state.collections[0]?.name || t('默认知识库', 'My collection')),
     });
-    collection.setAttribute('list', 'destinations');
+    if (!create) {
+      names = el(
+        'datalist',
+        { id: 'destinations' },
+        ...state.collections.map((c) => el('option', { value: c.name })),
+      );
+      collection.setAttribute('list', 'destinations');
+    }
   }
   const tags = el('input', {
+    id: 'uploadTags',
     maxLength: 4096,
     placeholder: t('如 产品、手册（以逗号分隔）', 'Enter tags separated by commas'),
   });
-  const warning = div('danger');
+  const clearTags = el('input', { id: 'clearUploadTags', type: 'checkbox', autocomplete: 'off' });
+  clearTags.onchange = () => {
+    tags.disabled = clearTags.checked;
+  };
+  const warning = el('div', { id: 'uploadWarning', class: 'danger', role: 'alert' });
   const report = div('upload-report');
+  const repeated = el(
+    'span',
+    { id: 'uploadRepeated', class: 'danger', role: 'status' },
+    t(
+      '队列中有同名文件。它们将依次更新同一来源，只有最后成功的一份会出现在当前检索中。',
+      'Files with the same name update one source in order. Searches will show the last successful upload.',
+    ),
+  );
   const submit = el(
     'button',
     { type: 'submit', class: 'button primary' },
@@ -1040,6 +1120,8 @@ function upload(initial = [], create = false) {
   );
   const cancel = btn(t('取消', 'Cancel'), t('取消', 'Cancel'), null, () => $('modal').close());
   function draw() {
+    const labels = files.map((file) => file.name.split(/[\\/]/).pop().trim());
+    repeated.hidden = new Set(labels).size === labels.length;
     report.replaceChildren(
       ...files.map((f, i) =>
         div(
@@ -1074,7 +1156,7 @@ function upload(initial = [], create = false) {
   };
   const form = el(
     'form',
-    { class: 'modal-body' },
+    { class: 'modal-body upload-form' },
     label(t('知识库', 'Collection'), collection),
     names,
     allowed && allowed.length > 1
@@ -1101,7 +1183,22 @@ function upload(initial = [], create = false) {
     zone,
     picker,
     report,
-    label(t('标签（可选）', 'Tags (optional)'), tags),
+    repeated,
+    div(
+      'upload-tags',
+      label(t('标签（可选）', 'Tags (optional)'), tags),
+      create
+        ? null
+        : small(
+            t(
+              '保留原有标题。留空沿用各文件的标签，填写则统一替换。',
+              'Titles stay the same. Leave tags blank to keep each file’s tags, or enter replacements.',
+            ),
+          ),
+      create
+        ? null
+        : el('label', { class: 'clear-tags' }, clearTags, t('清空已有标签', 'Clear existing tags')),
+    ),
     warning,
     div('actions', cancel, submit),
   );
@@ -1111,6 +1208,15 @@ function upload(initial = [], create = false) {
     const target = collection.value.trim();
     if (allowed && !allowed.includes(target)) {
       warning.textContent = t('请选择已授权的知识库。', 'Choose an authorized collection.');
+      return;
+    }
+    if (
+      create &&
+      target !== created &&
+      (taken.has(target) || state.collections.some((c) => c.name === target))
+    ) {
+      warning.textContent = duplicate;
+      collection.focus();
       return;
     }
     if (!target || /[\\/\n\r]/.test(target)) {
@@ -1125,38 +1231,81 @@ function upload(initial = [], create = false) {
     state.uploading = true;
     warning.textContent = '';
     const failed = [];
-    let i = 0;
+    let conflict = false;
     const rows = [...report.children];
-    for (const file of files) {
-      submit.textContent = t('索引中 ', 'Indexing ') + ++i + ' / ' + files.length;
-      const formData = new FormData();
-      formData.set('file', file);
-      formData.set('collection', target);
-      formData.set('tags', tags.value.replace(/[，、]/g, ','));
+    for (const [i, file] of files.entries()) {
+      submit.textContent = t('索引中 ', 'Indexing ') + (i + 1) + ' / ' + files.length;
+      // Keep the guard until the first success, including after a failed file or a rename.
+      const first = create && target !== created;
+      const body = uploadData(file, target, tags.value, clearTags.checked, first);
       try {
-        await api('/api/documents', { method: 'POST', body: formData });
-        rows[i - 1].replaceChildren(el('span', { class: 'truncate' }, file.name), icon('check'));
+        await api('/api/documents', { method: 'POST', body });
+        if (first) created = target;
+        rows[i].replaceChildren(el('span', { class: 'truncate' }, file.name), icon('check'));
       } catch (err) {
-        failed.push([file, errorText(err)]);
+        if (err.status === 409) {
+          conflict = true;
+          if (first) {
+            taken.add(target);
+            break;
+          }
+        }
+        const reason =
+          err.status === 409
+            ? t(
+                '资料已变更，请核对最新版本后重试。',
+                'File changed. Check the latest version and retry.',
+              )
+            : errorText(err);
+        failed.push([file, reason]);
       }
     }
-    const n = files.length - failed.length;
+    const collision = taken.has(target);
+    const n = collision ? 0 : files.length - failed.length;
+    const keepScope = hasChat() && state.scope !== target;
     if (n) {
-      if (state.scope !== target) {
-        state.scope = target;
-        clearChat();
-      }
+      if (!keepScope) state.scope = target;
       clearFileFilters();
-      await refresh();
-      if (!failed.length) $('modal').close();
-      if (!failed.length) {
-        state.uploading = false;
-        notify(t('已索引 ' + n + ' 份资料', 'Indexed ' + fileCount(n)));
-        return;
-      }
     }
+    if (n || conflict) await refresh();
     state.uploading = false;
+    if (n && !failed.length) {
+      $('modal').close();
+      notify(
+        keepScope
+          ? t(
+              `已上传到「${target}」，对话范围未变。`,
+              `Uploaded to “${target}”. Chat scope unchanged.`,
+            )
+          : t('已索引 ' + n + ' 份资料', 'Indexed ' + fileCount(n)),
+      );
+      return;
+    }
     controls.forEach((x) => (x.disabled = false));
+    tags.disabled = clearTags.checked;
+    if (create && allowed) {
+      // Retain the collection this batch just created for retries, but no other occupied names.
+      const existing = new Set(state.collections.map((c) => c.name));
+      for (const option of [...collection.options]) {
+        const name = option.value;
+        if (name !== created && (taken.has(name) || existing.has(name))) option.remove();
+      }
+      if (collision) collection.value = '';
+    }
+    if (collision) {
+      // None succeeded. Keep the whole queue and require an explicit new destination.
+      draw();
+      warning.textContent =
+        allowed && collection.options.length === 1
+          ? t(
+              '已授权的知识库都已存在。请取消后选择「上传文件」。',
+              'All authorized collections already exist. Cancel and choose Upload.',
+            )
+          : duplicate;
+      submit.textContent = t('上传并索引', 'Upload and index');
+      collection.focus();
+      return;
+    }
     files = failed.map(([file]) => file);
     draw();
     warning.textContent = failed.map(([file, reason]) => file.name + ' · ' + reason).join('\n');
@@ -2145,11 +2294,7 @@ function chatSource(hit, open, index) {
       ? t('片段 ', 'Segment ') + (hit.pos + 1)
       : '';
   const title = [number + reviewLabel(hit), segment, version].filter(Boolean).join(' · ');
-  const name = [
-    hit.title,
-    index == null ? '' : where(hit) || segment,
-    !state.scope && hit.collection,
-  ]
+  const name = [hit.title, index == null ? '' : where(hit) || segment, !state.scope && hit.collection]
     .filter(Boolean)
     .join(' · ');
   const source = btn(

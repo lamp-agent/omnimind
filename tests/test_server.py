@@ -192,6 +192,156 @@ async def test_concurrent_edit_requires_fresh_delete_confirmation(
             assert (await client.get(path)).status_code == 404
 
 
+@pytest.mark.parametrize("same_content", [False, True])
+async def test_upload_reuses_each_source_metadata_and_supports_explicit_changes(
+    tmp_path, monkeypatch, same_content
+):
+    from omnimind.core import KnowledgeBase
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    docs = "/api/documents"
+    async with _client(KnowledgeBase(tmp_path / "store")) as client:
+
+        async def upload(name, text, **options):
+            return await client.post(
+                docs, data={"collection": "demo", **options}, files={"file": (name, text)}
+            )
+
+        keep = {"keep_title": "true", "keep_tags": "true"}
+        code = b"ALD-77 instructions"
+        first = await upload(
+            "a.txt", code, title="Specific manual", tags="Model-X,v2", if_collection_empty=True
+        )
+        assert first.status_code == 200
+        second = await upload("b.txt", code, title="Service", tags="Model-Y")
+        assert second.status_code == 200
+        for name in ("a.txt", "new.txt"):
+            collision = await upload(name, code, if_collection_empty=True, **keep)
+            assert collision.status_code == 409
+            assert collision.json() == {"detail": "Collection already has documents"}
+        assert (await upload("a.txt", code, keep_tags=True, tags="different")).status_code == 422
+        assert (await upload("a.txt", code, keep_title=True, title="different")).status_code == 422
+        assert (await upload("a.txt", code, keep_title="maybe")).status_code == 422
+        assert (await upload("a.txt", code, if_collection_empty="maybe")).status_code == 422
+        assert len((await client.get(docs)).json()) == 2
+
+        body = code if same_content else code + b" revision"
+        for name, before in (("a.txt", first.json()), ("b.txt", second.json())):
+            response = await upload(name, body, **keep)
+            assert response.status_code == 200
+            result = response.json()
+            assert result["title"] == before["title"]
+            assert result["tags"] == before["tags"]
+            assert result["version"] == (1 if same_content else 2)
+            assert (result["id"] == before["id"]) == same_content
+        filtered = await client.post(
+            "/api/lookup", json={"code": "ALD-77", "required_tags": ["Model-X", "v2"]}
+        )
+        assert filtered.status_code == 200
+        assert [hit["title"] for hit in filtered.json()["hits"]] == ["Specific manual"]
+
+        new = (await upload("c.txt", body, **keep)).json()
+        assert new["version"] == 1 and new["title"] == "c.txt" and new["tags"] == []
+        tagged = (await upload("a.txt", body, keep_title=True, tags="new")).json()
+        assert tagged["title"] == "Specific manual" and tagged["tags"] == ["new"]
+        cleared = (await upload("a.txt", body, keep_title=True, tags="")).json()
+        assert cleared["title"] == "Specific manual" and cleared["tags"] == []
+        # Calls without the new flags retain their original replacement semantics.
+        plain = (await upload("b.txt", body)).json()
+        assert plain["title"] == "b.txt" and plain["tags"] == []
+
+
+async def test_create_collection_checks_grants_before_testing_for_documents(tmp_path, monkeypatch):
+    from omnimind.core import KnowledgeBase
+
+    tokens = [grant("team", "writer", write=True), grant("team", "reader", write=False)]
+    tokens.append(grant("other", "outside", write=True))
+    access = tmp_path / "grants.json"
+    access.write_text(json.dumps({"tokens": tokens}))
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(access))
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    async with _client(KnowledgeBase(tmp_path / "store")) as client:
+        for token, collection, expected in (
+            ("writer", "demo", 200),
+            ("reader", "demo", 403),
+            ("writer", "private", 403),
+            ("outside", "demo", 200),
+            ("writer", "demo", 409),
+        ):
+            response = await client.post(
+                "/api/documents",
+                data={"collection": collection, "if_collection_empty": "true"},
+                headers={"authorization": f"Bearer {token}"},
+                files={"file": ("manual.txt", b"ALD-77 service manual")},
+            )
+            assert response.status_code == expected
+
+
+@pytest.mark.parametrize(
+    ("initial", "rival_name", "conditions"),
+    [
+        (False, "manual.txt", {"if_collection_empty": True}),
+        (False, "other.txt", {"if_collection_empty": True}),
+        (False, "manual.txt", {"keep_title": True}),
+        (True, "manual.txt", {"keep_tags": True}),
+        (True, "manual.txt", {"keep_title": True}),
+        (True, None, {"keep_title": True, "keep_tags": True}),
+    ],
+)
+async def test_conditional_upload_rechecks_at_publication(
+    tmp_path, monkeypatch, initial, rival_name, conditions
+):
+    from contextlib import closing
+
+    from omnimind.core import KnowledgeBase
+    from omnimind.types import Principal
+
+    monkeypatch.setenv("OMNIMIND_TENANT", "team")
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    root = tmp_path / "store"
+    who = Principal("team", frozenset({"demo"}), True)
+    path = tmp_path / "manual.txt"
+    kb = KnowledgeBase(root)
+    with closing(KnowledgeBase(root)) as other:
+        if initial:
+            path.write_bytes(b"initial")
+            before = other.ingest(who, path, "demo", title="Original", tags=["v1"])
+        stage = kb._stage
+
+        def edit_during_upload(*args):
+            count = stage(*args)
+            if rival_name:
+                path.write_bytes(b"concurrent update")
+                other.ingest(who, path, "demo", source=rival_name, title="Latest", tags=["v2"])
+            else:
+                other.delete(who, before["id"])
+            return count
+
+        monkeypatch.setattr(kb, "_stage", edit_during_upload)
+        async with _client(kb) as client:
+            response = await client.post(
+                "/api/documents",
+                data={"collection": "demo", **conditions},
+                files={"file": ("manual.txt", b"staged replacement")},
+            )
+            assert response.status_code == 409
+            if "if_collection_empty" in conditions:
+                assert response.json() == {"detail": "Collection already has documents"}
+            else:
+                assert response.json() == {"detail": "Document changed. Refresh before uploading."}
+            rows = (await client.get("/api/documents")).json()
+            if rival_name:
+                assert len(rows) == 1
+                assert rows[0]["source"] == rival_name
+                assert rows[0]["title"] == "Latest" and rows[0]["tags"] == ["v2"]
+                assert rows[0]["version"] == (2 if initial else 1)
+            else:
+                assert rows == []
+
+
 async def test_authenticated_knowledge_roundtrip(tmp_path, monkeypatch):
     """Exercise the real index, authorization, previews, media queries, and revisions."""
     import io

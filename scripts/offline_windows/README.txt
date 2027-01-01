@@ -45,9 +45,10 @@ OmniMind  |  Windows 离线版
    $env:OMNIMIND_HOME = $copy
    $env:OMNIMIND_ENCODER = 'local'
    $env:OMNIMIND_TENANT = 'local'
-   .\runtime\Scripts\omnimind.exe verify
+   .\runtime\Scripts\omnimind.exe verify --require-nonempty
+   .\runtime\Scripts\omnimind.exe status --require-existing
 
-   确认 ok 为 true、文档数正确。需要查看原文时可在这个终端运行 .\runtime\Scripts\omnimind.exe serve --require-existing 。菜单仍指向固定的个人库。如需正式恢复，先核对快照之后的修订、撤下和删除，保留原库。只有在原个人库目录不存在时，才可把上方 restore 的目标参数改成原个人库路径。切勿把演练副本直接覆盖到原库。
+   上例适用于已有资料的个人库。核对 verify 输出中的 ok 为 true，revisions 与原快照一致，包含历史版本。用 status 的 totals.documents 核对当前资料数。原库没有任何版本时，省略 --require-nonempty。需要查看原文时可在这个终端运行 .\runtime\Scripts\omnimind.exe serve --require-existing 。菜单仍指向固定的个人库。如需正式恢复，先核对快照之后的修订、撤下和删除，保留原库。只有在原个人库目录不存在时，才可把上方 restore 的目标参数改成原个人库路径。切勿把演练副本直接覆盖到原库。
 
 命令行
    .\OmniMind.cmd --check
@@ -69,6 +70,6 @@ Use Ctrl+C to stop. The exhibition runs at http://127.0.0.1:8766/ and the person
 
 To upgrade, stop the service, open a new owner PowerShell in the old folder and run the backup commands above. Use a new destination. Keep the snapshot on another disk. Extract the new release into a fresh folder, run .\OmniMind.cmd --check and wait for it to exit successfully. Run .\OmniMind.cmd --personal to reopen your library. Reopen existing references and originals. Keep the previous program and backup.
 
-For recovery, use the restore and verify commands above in a clean owner shell. Restore under an existing parent directory. The destination must not exist. Menu option 2 always points to the personal library path. Reconcile changes since the snapshot, including removed records. Preserve the old library. Only restore to the original location if that directory is absent.
+For recovery, use the restore, verify and status commands above in a clean owner shell. Check that ok is true and revisions matches the snapshot, including history. Check totals.documents for current files. Omit --require-nonempty for a library with no revisions. Restore under an existing parent directory. The destination must not exist. Menu option 2 always points to the personal library path. Reconcile changes since the snapshot, including removed records. Preserve the old library. Only restore to the original location if that directory is absent.
 
 This local edition uses loopback without sign-in. Use a trusted personal computer. Files and indexes are stored in plaintext. For team access follow the deployment guide and set up individual grants. The built-in encoder works offline. Python, OCR, speech recognition and neural models are separate installations.

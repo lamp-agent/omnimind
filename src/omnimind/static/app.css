@@ -1163,7 +1163,8 @@ main {
 .lookup-row label {
   padding: 0 12px;
 }
-#lookupReview input[type='checkbox'] {
+#lookupReview input[type='checkbox'],
+#clearUploadTags {
   accent-color: var(--teal);
   width: 17px;
   height: 17px;
@@ -1171,7 +1172,8 @@ main {
   padding: 0;
   cursor: pointer;
 }
-#lookupReview input[type='checkbox']:focus-visible {
+#lookupReview input[type='checkbox']:focus-visible,
+#clearUploadTags:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 3px;
 }
@@ -2048,6 +2050,40 @@ dialog::backdrop,
   height: 23px;
   margin-bottom: 3px;
 }
+.upload-form .actions {
+  flex-wrap: wrap;
+}
+.upload-form .file-picker {
+  padding: 16px 10px;
+}
+@media (max-height: 740px) {
+  .modal-body.upload-form {
+    gap: 10px;
+    padding-block: 12px;
+  }
+  .upload-form .file-picker {
+    padding-block: 10px;
+  }
+  .upload-form .upload-report {
+    max-height: 120px;
+  }
+}
+.upload-tags {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.upload-form .clear-tags {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+}
+#uploadTags:disabled {
+  background: var(--wash);
+  color: var(--muted);
+}
 .upload-report,
 .modal-body {
   min-width: 0;
@@ -2227,6 +2263,8 @@ dt {
 }
 #notice {
   position: fixed;
+  max-width: calc(100% - 32px);
+  overflow-wrap: anywhere;
   bottom: 35px;
   left: 50%;
   transform: translateX(-50%);

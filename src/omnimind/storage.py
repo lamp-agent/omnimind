@@ -86,7 +86,7 @@ JOIN = " chunks c JOIN documents d ON d.id=c.doc "
 
 
 class RevisionChanged(RuntimeError):
-    """A conditional removal was requested for a revision that is no longer current."""
+    """A revision or collection changed before a conditional write could commit."""
 
 
 class ClockNotAdvanced(RuntimeError):
