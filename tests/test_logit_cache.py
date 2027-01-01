@@ -35,7 +35,7 @@ def case(monkeypatch, tmp_path):
     model = Model()
     monkeypatch.setenv("OMNIMIND_RERANK_CACHE_ENTRIES", "2")
     monkeypatch.setenv("OMNIMIND_RERANK_MODEL", str(tmp_path))
-    monkeypatch.setattr(rr, "_load_model", lambda path: model)
+    monkeypatch.setattr(rr, "_load_model", lambda path, tokens: model)
     cache = rr.LogitCache(20)
     scorer = cache.scorer(READER, None, None, False)
 
@@ -134,3 +134,33 @@ def test_error_never_becomes_a_hit(case, query):
         with pytest.raises(RuntimeError, match="Local text reranking failed"):
             search(query)
     assert not cache._entries and model.calls == 2
+
+
+def test_budget_switch_invalidates_an_otherwise_identical_small_batch(tmp_path, monkeypatch):
+    calls = []
+
+    class BudgetModel(Model):
+        def __init__(self, path, tokens):
+            self.generation = f"budget-{tokens}"
+            self.tokens = tokens
+
+        def score(self, query, docs):
+            calls.append(self.tokens)
+            return super().score(query, docs)
+
+    monkeypatch.setenv("OMNIMIND_RERANK_CACHE_ENTRIES", "8")
+    monkeypatch.setenv("OMNIMIND_RERANK_MODEL", str(tmp_path))
+    monkeypatch.delenv("OMNIMIND_RERANK_BUDGET", raising=False)
+    monkeypatch.setattr(rr, "_CrossEncoder", BudgetModel)
+    cache = rr.LogitCache(60)
+    scorer = cache.scorer(READER, None, None, False)
+    hits = [dict(id=str(i), document_id="doc", version=1, text="sample", score=1.0) for i in (1, 2)]
+    rr._load_model.cache_clear()
+    try:
+        for name in (None, "full", "compact", "compact"):
+            if name:
+                monkeypatch.setenv("OMNIMIND_RERANK_BUDGET", name)
+            rr.rerank("request", hits, scorer=scorer)
+        assert calls == [384, 192]
+    finally:
+        rr._load_model.cache_clear()

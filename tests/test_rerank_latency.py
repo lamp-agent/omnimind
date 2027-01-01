@@ -17,7 +17,7 @@ def test_real_catalog_with_paired_inference_counter(tmp_path, monkeypatch):
     model = Model()
     monkeypatch.setenv("OMNIMIND_RERANK_THREADS", "3")
     monkeypatch.setattr(trial, "_rerank_profile", lambda directory: {"threads": 1})
-    monkeypatch.setattr(trial.rerank, "_load_model", lambda path: model)
+    monkeypatch.setattr(trial.rerank, "_load_model", lambda path, tokens: model)
     result = trial.run(tmp_path)
     assert str(tmp_path) not in json.dumps(result)
     assert os.environ["OMNIMIND_RERANK_THREADS"] == "3"
@@ -39,6 +39,6 @@ def test_refuses_changed_outputs(tmp_path, monkeypatch):
 
     model = Drift()
     monkeypatch.setattr(trial, "_rerank_profile", lambda directory: {})
-    monkeypatch.setattr(trial.rerank, "_load_model", lambda path: model)
+    monkeypatch.setattr(trial.rerank, "_load_model", lambda path, tokens: model)
     with pytest.raises(RuntimeError, match="Search results differ"):
         trial.run(tmp_path)

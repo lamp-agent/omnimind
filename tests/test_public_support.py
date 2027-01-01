@@ -215,7 +215,8 @@ def test_reject_wrong_grant_or_reopened_citation():
         run._rank(WrongOwner(), {"doc": "source"}, "title", "lexical")
 
 
-def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypatch):
+@pytest.mark.parametrize("budget", [None, "full", "compact"])
+def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypatch, budget):
     from omnimind import rerank
 
     directory, rows = tiny
@@ -232,15 +233,30 @@ def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypa
         def score(self, query, documents):
             assert 2 <= len(documents) <= 5
             assert os.environ["OMNIMIND_RERANK_THREADS"] == "1"
+            assert os.environ["OMNIMIND_RERANK_BUDGET"] == (budget or "full")
             return [-15.0] + [10.0] * (len(documents) - 1)
 
     monkeypatch.setattr(run, "_rerank_profile", lambda p: {"threads": 1})
     monkeypatch.setattr(run, "_rank", record)
-    monkeypatch.setattr(rerank, "_load_model", lambda p: Stub())
+    monkeypatch.setattr(rerank, "_load_model", lambda p, tokens: Stub())
     monkeypatch.setenv("OMNIMIND_RERANK_MODEL", "must-not-be-used")
-    opts = dict(data=directory, corpus="full", queries="all", compare_rerank=directory / "rerank")
+    monkeypatch.setenv("OMNIMIND_RERANK_BUDGET", "not-the-budget")
+    opts = dict(
+        data=directory,
+        corpus="full",
+        queries="all",
+        compare_rerank=directory / "rerank",
+        rerank_budget=budget,
+    )
     report = run.evaluate(**opts)
     assert report["protocol"] == "omnimind-beir-tex-rerank-v1"
+    assert os.environ["OMNIMIND_RERANK_BUDGET"] == "not-the-budget"
+    assert report["reranker"] == {
+        "threads": 1,
+        "budget": budget or "full",
+        "max_candidates": 12 if budget == "compact" else 24,
+        "max_pair_tokens": 192 if budget == "compact" else 384,
+    }
     assert order == [False, True, True, False, False, True]
     assert report["pairs_with_cross_encoder_scores"] == 3
     assert report["empty_out_of_scope_reranked_searches"] == 2
@@ -255,6 +271,10 @@ def test_paired_reranker_uses_the_same_catalog_and_balances_order(tiny, monkeypa
 
 
 def test_bad_reranking_profile_refused_before_opening_any_index(tmp_path):
+    with pytest.raises(ValueError, match="--rerank-budget"):
+        run.evaluate(data=tmp_path, rerank_budget="full")
+    with pytest.raises(ValueError, match="--rerank-budget"):
+        run.evaluate(data=tmp_path, compare_rerank=tmp_path, rerank_budget="invalid")
     model = tmp_path / "rerank"
     model.mkdir()
     (model / "tokenizer.json").write_text("{}")

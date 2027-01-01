@@ -15,13 +15,21 @@ from functools import lru_cache, partial
 from pathlib import Path
 from threading import Lock
 from time import monotonic
+from typing import NamedTuple
 
 import numpy as np
 
 from .query_cache import _authority, _setting
 from .types import Principal
 
-_WINDOW = 24
+
+class RerankBudget(NamedTuple):
+    candidates: int
+    tokens: int
+
+
+# The window includes media slots. Pair length includes special tokens.
+BUDGETS = {"full": RerankBudget(24, 384), "compact": RerankBudget(12, 192)}
 _BATCH = 4
 _LOCK = Lock()
 
@@ -63,7 +71,7 @@ class LogitCache:
 class _CrossEncoder:
     """CPU-only inference for a single-logit text-pair classification graph."""
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, tokens: int):
         model = directory / "model.onnx"
         tokenizer = directory / "tokenizer.json"
         if not model.is_file() or not tokenizer.is_file():
@@ -88,7 +96,7 @@ class _CrossEncoder:
             )
             self.tokenizer = Tokenizer.from_file(str(tokenizer))
             self.tokenizer.no_padding()
-            self.tokenizer.enable_truncation(max_length=384, strategy="longest_first")
+            self.tokenizer.enable_truncation(max_length=tokens, strategy="longest_first")
         except Exception as exc:
             raise RuntimeError("Cannot load the configured local reranker") from exc
 
@@ -138,8 +146,8 @@ class _CrossEncoder:
 
 
 @lru_cache(maxsize=1)
-def _load_model(directory: Path) -> _CrossEncoder:
-    return _CrossEncoder(directory)
+def _load_model(directory: Path, tokens: int) -> _CrossEncoder:
+    return _CrossEncoder(directory, tokens)
 
 
 def rerank(query: str, hits: list[dict], *, scorer=None) -> list[dict]:
@@ -147,7 +155,10 @@ def rerank(query: str, hits: list[dict], *, scorer=None) -> list[dict]:
     directory = os.getenv("OMNIMIND_RERANK_MODEL", "").strip()
     if not directory or not query.strip():
         return hits
-    slots = [i for i, h in enumerate(hits[:_WINDOW]) if (h.get("text") or "").strip()]
+    budget = BUDGETS.get(os.getenv("OMNIMIND_RERANK_BUDGET", "full"))
+    if budget is None:
+        raise RuntimeError("OMNIMIND_RERANK_BUDGET must be full or compact")
+    slots = [i for i, h in enumerate(hits[: budget.candidates]) if (h.get("text") or "").strip()]
     if len(slots) < 2:
         return hits
 
@@ -159,7 +170,7 @@ def rerank(query: str, hits: list[dict], *, scorer=None) -> list[dict]:
 
     # One session per process. Bound aggregate CPU and tokenizer work across requests.
     with _LOCK:
-        model = _load_model(Path(directory).expanduser().resolve())
+        model = _load_model(Path(directory).expanduser().resolve(), budget.tokens)
         try:
             logits = (
                 model.score(query, documents)

@@ -56,13 +56,24 @@ $env:OMNIMIND_RERANK_MODEL = (Resolve-Path models/rerank).Path
 $env:OMNIMIND_RERANK_THREADS = "2"
 ```
 
-Run `python -m pytest -q tests/test_rerank.py` with the development extras installed. With a configured model, four tests compare pairs of passages for questions in Chinese or English, and a fifth runs the full retrieval path. These small checks detect broken tokenization, polarity and model execution. They do not estimate accuracy on a real collection.
+Run `python -m pytest -q tests/test_rerank.py` with the development extras installed. With a configured model, four tests compare pairs of passages for questions in Chinese or English, one runs the full retrieval path and one checks both truncation budgets. These small checks detect broken tokenization, polarity and model execution. They do not estimate accuracy on a real collection.
+
+## Choose a reranking budget
+
+The default after enabling the model is `OMNIMIND_RERANK_BUDGET=full`. Set this variable on the server before startup. Restart after changing it. The setting has no effect without a configured reranker.
+
+| Budget | Candidate positions | Maximum tokens per query and passage pair |
+| --- | ---: | ---: |
+| `full` | 24 | 384 |
+| `compact` | 12 | 192 |
+
+Each window counts all positions, including items with no text. The pair limit includes the model's special tokens. The tokenizer truncates the longer side first. With `compact`, evidence beyond position 12 cannot move into the first 12 and the scorer may miss important words near the end of a passage. Compare both latency and ranking on the same questions before choosing.
 
 ## Ranking semantics
 
-1. The first stage applies the caller's permissions, query filters and hybrid retrieval. Only the first 24 candidate positions can change.
+1. The first stage applies the caller's permissions, query filters and hybrid retrieval. Only positions inside the selected window can change.
 2. The second stage scores entries with nonempty text, including OCR, captions and transcripts. It leaves evidence without text in place with its original score. Media and evidence-ID queries bypass this step, as do lexical-only and dense-only runs.
-3. Each pair is encoded with the model's own tokenizer, using up to 384 tokens after truncation. Source strings are capped at 1,024 query characters, 160 title characters and 4,096 evidence characters before tokenization. Batches of at most four are grouped by length to reduce padding.
+3. Each pair is encoded with the model's own tokenizer, up to the selected pair limit. Source strings are capped at 1,024 query characters, 160 title characters and 4,096 evidence characters before tokenization. Batches of at most four are grouped by length to reduce padding.
 4. The sorting signal is `0.35 × prior + 0.65 × sigmoid(logit / 2.5)`. These weights are a heuristic. The original retrieval score, raw model logit and fused value appear in `scores.prior`, `scores.cross_encoder` and `scores.fused`. The returned `score` is constrained by adjacent fixed media and tail positions to keep the list descending. Ties can result. None of these values represent a probability of correctness.
 
 Each process lazily creates one CPU session and serializes reranking calls. The default is two inference threads, configurable from one to four. Restart after replacing model files. A configured model error surfaces to the caller. The engine never downloads other weights as a fallback.
@@ -102,7 +113,7 @@ The [paired bootstrap](../benchmarks/results/scifact-reranked-vs-hybrid.json) us
 
 可选的本地交叉编码器把问题和候选段落放在一起评分。完成上面的模型下载与校验后，指定 `OMNIMIND_RERANK_MODEL` 并重新启动服务即可，无需重新入库。默认关闭。CPU 推理默认使用两个线程。
 
-此功能仅用于文字查询的混合检索。前 24 个位置中，有正文、转录、OCR 或描述的候选可以重新排序。纯媒体保留原始位置和分数。用附件或证据 ID 查询时跳过文字重排。建议在同一套真实问题上同时对比排序质量与响应时间，再决定是否启用。
+此功能仅用于文字查询的混合检索。默认对前 24 个位置中的文字、转录、OCR 或描述重新打分，每组问题和候选合计最多 384 个词元。服务启动前设 `OMNIMIND_RERANK_BUDGET=compact`，范围缩到前 12 个位置，每组最多 192 个词元。较短的输入可能截掉段尾的重要信息，排在第 12 名之后的候选也无法通过这轮重排进入前列。纯媒体保留原始位置和分数。用附件或证据 ID 查询时跳过文字重排。建议在同一套真实问题上同时对比排序质量与响应时间，再决定是否启用。
 
 ## Repeating a text search
 

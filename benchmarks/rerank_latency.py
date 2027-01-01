@@ -104,7 +104,7 @@ def run(directory: Path):
         path = root / "员工手册.srt"
         path.write_text(_subtitle(), encoding="utf8")
         libraries["off"].ingest(_OWNER, path, "office")
-        model = rerank._load_model(directory.resolve())
+        model = rerank._load_model(directory.resolve(), rerank.BUDGETS["full"].tokens)
         _one(libraries["off"], "员工手册 预热")
         _one(libraries["on"], "员工手册 预热")
         phases = _paired(libraries, model, path)

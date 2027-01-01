@@ -63,3 +63,19 @@ The cells give P95 milliseconds and encoder calls. With FP32 the process peaked 
 All three profiles ranked the intended cue first on 23 of 24 new queries. The visitor question used for the repeat phase missed its target on every run, as did a separate cold question about lunch hours. Repeating the same question measures avoided computation, including when the cached vector leads to the wrong result.
 
 CPU 默认精度是 FP32。小样本里 24 个新问题有 23 个首条命中。连问 32 次的访客问题和冷启动时的用餐问题都没有排对第一条。缓存省掉了重复推理，也保留了原有误差。上面的时延只覆盖检索，不包含下载、启动、入库和大模型生成。
+
+## RTX 4090 with EmbeddingGemma 2
+
+These fresh processes ran the [0.25.0 probe](https://github.com/lamp-agent/omnimind/tree/cad3e3f4f7bb1a3d560001611e346f98940639c2) on a shared Windows machine with an NVIDIA GeForce RTX 4090 (24 GiB), Python 3.12.10, PyTorch 2.12.1+cu130 and Transformers 5.27.1. Use `--device cuda --encoder gemma --gemma models/embeddinggemma-2` and the options in the table. This test uses BF16 and eight short subtitles. Each cell gives **P95 milliseconds / model calls**.
+
+| Profile | 24 new | 32 repeats | 4 identical | 24 concurrent |
+| --- | ---: | ---: | ---: | ---: |
+| [`--cache-mb 0`](../benchmarks/results/latency/gemma-4090-off.json) | 126.5 / 24 | 107.9 / 32 | 343.0 / 4 | 354.6 / 24 |
+| [`--cache-mb 4`](../benchmarks/results/latency/gemma-4090-on.json) | 98.4 / 24 | 3.5 / 0 | 112.4 / 1 | 393.8 / 24 |
+| [`--cache-mb 4 --batch-ms 6`](../benchmarks/results/latency/gemma-4090-batch.json) | 146.3 / 24 | 3.5 / 0 | 103.4 / 1 | 92.6 / 6 |
+
+Peak reserved GPU memory was 1.47 GiB in all three runs. First ingestion took 13.9–60.2 seconds, with the first search taking 176–230 ms. The uncached run and the two cached runs were separated by a host restart. Load varied, so use the model call counts to assess how much computation was avoided. Without batching, enabling the cache preserved all score fingerprints. With batching, concurrent vectors had a minimum cosine of 0.999955983 against serial vectors. Scores changed and all top-five orders stayed the same.
+
+The intended subtitle came first on 23 of the 24 new questions in each run. The one miss was also the question repeated 32 times. A quick repeat can still return an irrelevant result.
+
+同一新问题并发提交四次，开启 4 MiB 缓存后只推理一次。四人同时提出不同问题时，允许等 6 毫秒，24 个问题分成 6 批，前五名顺序与串行检索一致。新问题有 23 道首位命中，另 1 道首位错误。这道题恰好也是重复提问用例，缓存把延迟降到 3.5 毫秒，也保留了原来的错误排序。该测试不含长媒体处理、网络或大库扫描。

@@ -23,6 +23,7 @@ from filelock import FileLock
 from omnimind import __version__
 from omnimind.core import KnowledgeBase
 from omnimind.embeddings import Encoder
+from omnimind.rerank import BUDGETS
 from omnimind.types import Principal
 from omnimind.verify import verify
 
@@ -518,6 +519,7 @@ def evaluate(
     check_data=False,
     cache_mb=256,
     compare_rerank=None,
+    rerank_budget=None,
     compare_fts=False,
     compare_channels=False,
     compare_repeats=False,
@@ -545,10 +547,19 @@ def evaluate(
         index_only or check_data or compare_rerank is not None or encoder != "local"
     ):
         raise ValueError("FTS comparison requires local retrieval on the scored queries")
+    if rerank_budget is not None and (compare_rerank is None or rerank_budget not in BUDGETS):
+        raise ValueError("Use --rerank-budget full or compact with --compare-rerank")
     if compare_rerank is not None:
         if check_data or index_only or encoder != "local":
             raise ValueError("Rerank comparison requires local retrieval on the scored queries")
-        rerank_profile = _rerank_profile(compare_rerank)
+        budget = rerank_budget or "full"
+        config["OMNIMIND_RERANK_BUDGET"] = budget
+        rerank_profile = {
+            **_rerank_profile(compare_rerank),
+            "budget": budget,
+            "max_candidates": BUDGETS[budget].candidates,
+            "max_pair_tokens": BUDGETS[budget].tokens,
+        }
     panel = load(data, corpus, queries)
     manifest = panel.manifest()
     report = {
@@ -608,6 +619,11 @@ def main():
     parser.add_argument("--gemma-path", type=Path)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
+    parser.add_argument(
+        "--rerank-budget",
+        choices=tuple(BUDGETS),
+        help="Window and token limits for --compare-rerank (default: full)",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--compare-rerank",

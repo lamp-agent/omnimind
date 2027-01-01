@@ -37,6 +37,7 @@ def test_missing_model_explicit_failure(monkeypatch, tmp_path):
 
 
 def test_multimodal_pinning_and_bounded_prefix(monkeypatch, tmp_path):
+    monkeypatch.delenv("OMNIMIND_RERANK_BUDGET", raising=False)
     hits = [_hit(i, f"doc {i}", 1 - i / 100) for i in range(30)]
     hits[1].update(text="", modality="video")
     hits[5].update(text=None, modality="audio")
@@ -48,7 +49,7 @@ def test_multimodal_pinning_and_bounded_prefix(monkeypatch, tmp_path):
             assert len(docs) == 22 and docs[0] == "doc 0" and docs[-1] == "doc 23"
             return [100 if d == "doc 23" else -100 for d in docs]
 
-    monkeypatch.setattr(rr, "_load_model", lambda path: Model())
+    monkeypatch.setattr(rr, "_load_model", lambda path, tokens: Model())
     ranked = rr.rerank("test", hits)
     assert hits == snapshot
     assert ranked[0]["id"] == "23"
@@ -132,3 +133,56 @@ def test_knowledge_base_reranks_only_text_hybrid(tmp_path, monkeypatch):
         assert result and all("cross_encoder" not in h["scores"] for h in result)
     similar = kb.search(who, query, evidence_id=hits[0]["id"])
     assert similar and all("cross_encoder" not in h["scores"] for h in similar)
+
+
+def test_compact_prefix_includes_empty_slots_and_preserves_the_tail(monkeypatch, tmp_path):
+    seen = []
+
+    class Model:
+        def score(self, query, docs):
+            seen.extend(docs)
+            return list(map(float, range(len(docs))))
+
+    def load(directory, tokens):
+        assert directory == tmp_path.resolve()
+        assert tokens == 192
+        return Model()
+
+    monkeypatch.setenv("OMNIMIND_RERANK_MODEL", str(tmp_path))
+    monkeypatch.setenv("OMNIMIND_RERANK_BUDGET", "compact")
+    monkeypatch.setattr(rr, "_load_model", load)
+    hits = [_hit(i, f"item {i}", 1 - i / 100) for i in range(27)]
+    hits[4]["text"] = ""
+    ranked = rr.rerank("test", hits)
+    assert seen == [f"item {i}" for i in range(12) if i != 4]
+    assert ranked[4] is hits[4]
+    assert ranked[12:] == hits[12:]
+    scores = [hit["score"] for hit in ranked]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_bad_budget_fails_before_loading_weights(monkeypatch, tmp_path):
+    monkeypatch.setenv("OMNIMIND_RERANK_MODEL", str(tmp_path))
+    monkeypatch.setenv("OMNIMIND_RERANK_BUDGET", "fastest")
+    with pytest.raises(RuntimeError, match="RERANK_BUDGET"):
+        rr.rerank("test", [_hit(1, "first", 1.0), _hit(2, "second", 0.5)])
+
+
+# The installed tokenizer should use the selected query + passage budget, including delimiters.
+@pytest.mark.skipif(
+    not os.getenv("OMNIMIND_RERANK_MODEL"), reason="Requires local ONNX reranker weights"
+)
+def test_real_budget_switch_reloads_the_tokenizer_and_scores(monkeypatch):
+    from pathlib import Path
+
+    directory = Path(os.environ["OMNIMIND_RERANK_MODEL"]).resolve()
+    hits = [_hit(i, ("long evidence " * 250) + str(i), 1 - i / 10) for i in range(2)]
+    generations = set()
+    for budget, limit in (("full", 384), ("compact", 192)):
+        monkeypatch.setenv("OMNIMIND_RERANK_BUDGET", budget)
+        ranked = rr.rerank("evidence", hits)
+        model = rr._load_model(directory, limit)
+        generations.add(model.generation)
+        assert len(model.tokenizer.encode("evidence", hits[0]["text"]).ids) == limit
+        assert all("cross_encoder" in hit["scores"] for hit in ranked)
+    assert len(generations) == 2

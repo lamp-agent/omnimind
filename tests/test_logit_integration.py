@@ -42,7 +42,7 @@ def library(monkeypatch, tmp_path, request):
     if capacity := getattr(request, "param", "16"):
         monkeypatch.setenv("OMNIMIND_RERANK_CACHE_ENTRIES", capacity)
     model = CountingModel()
-    monkeypatch.setattr(rerank, "_load_model", lambda _: model)
+    monkeypatch.setattr(rerank, "_load_model", lambda _, tokens: model)
     with closing(KnowledgeBase(tmp_path / "db")) as kb:
         _publish(kb, tmp_path / "parts.txt", "gear dimensions")
         _publish(kb, tmp_path / "service.txt", "gear maintenance")
