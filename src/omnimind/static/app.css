@@ -1600,6 +1600,32 @@ html:lang(en) .file-count {
   margin-right: auto;
   font-size: 15px;
 }
+#groupHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+#groupHintText {
+  flex: 1 1 9rem;
+  max-width: max-content;
+  text-wrap: balance;
+}
+#groupHint .button {
+  max-width: 100%;
+  white-space: normal;
+  padding-inline: 10px;
+  color: var(--teal);
+  background: var(--mint);
+}
+#groupHint .button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 #documents,
 .recent {
   border-top: 1px solid var(--line);

@@ -1469,6 +1469,7 @@ function setMedia(file, related = null) {
   const lookup = isLookup();
   const textOnly = sequence || moments || withAttachments || pages || scopedMode();
   $('groupControl').hidden = textOnly || state.action !== 'find';
+  updateGroupHint();
   $('lookupControl').hidden = $('lookupTags').disabled = !taggedMode();
   $('policyFields').hidden = $('policyFields').disabled = !policy;
   scopedSearch.quoteControls(isQuotes());
@@ -1583,9 +1584,11 @@ for (const button of $('modeShortcuts').children) {
     $('mode').onchange();
   };
 }
-$('groupByDocument').onchange = () => {
-  if ($('searchView').classList.contains('active')) submit(lastResults?.filter);
-};
+function changeGrouping() {
+  if ($('searchView').classList.contains('active')) return submit(lastResults?.filter);
+}
+$('groupByDocument').onchange = changeGrouping;
+$('query').addEventListener('input', updateGroupHint);
 $('momentScore').oninput = (e) => e.target.removeAttribute('aria-invalid');
 $('swapEvents').onclick = () => {
   const first = $('firstEvent');
@@ -1843,6 +1846,8 @@ async function submit(filter = '', example = '') {
       withAttachments,
       pages,
       grouped,
+      // Only a plain text search has a mode in its JSON body and no source seed.
+      textSearch: args.mode && !related ? args : null,
       threshold,
     };
     renderResults(lastResults, task);
@@ -3145,6 +3150,60 @@ function renderLookup({ result: { hits, truncated }, lookup, check }, task) {
   output.append(form);
 }
 
+function canRegroup(results) {
+  const request = results?.textSearch;
+  return (
+    !!request &&
+    state.action === 'find' &&
+    !state.media &&
+    !state.related &&
+    request.query === $('query').value.trim() &&
+    request.mode === $('mode').value &&
+    request.collection === collArg().collection
+  );
+}
+
+function updateGroupHint() {
+  const hint = $('groupHint');
+  if (hint) hint.hidden = !canRegroup(lastResults);
+}
+
+function appendGroupHint(output, results) {
+  const { result: hits, grouped } = results;
+  if (!results.textSearch || !hits.length || hits.some((hit) => !hit.document_id)) return;
+  const files = new Set(hits.map((hit) => hit.document_id)).size;
+  if (!grouped && files === hits.length) return;
+  const segments = segmentCount(hits.length);
+  const sources = fileCount(files);
+  const message = grouped
+    ? t(
+        `本次显示 ${sources}，每份只取最相关的片段。`,
+        `Showing one match per file (${sources}).`,
+      )
+    : t(
+        `${segments}来自 ${sources}。每份只看一条，方便对比。`,
+        `${segments} from ${sources}. Show one match per file to compare sources.`,
+      );
+  const action = grouped ? t('按片段重搜', 'Search by segment') : t('按文件重搜', 'Search by file');
+  const button = btn(action, action, null, () => {
+    if (results !== lastResults || !canRegroup(results)) return;
+    // Reuse the form control and its search handler. It survives the results being replaced.
+    const checkbox = $('groupByDocument');
+    checkbox.focus({ preventScroll: true });
+    checkbox.click();
+  });
+  button.setAttribute('aria-describedby', 'groupHintText');
+  button.setAttribute('aria-controls', 'output');
+  output.append(
+    el(
+      'div',
+      { id: 'groupHint', hidden: !canRegroup(results) },
+      el('span', { id: 'groupHintText' }, message),
+      button,
+    ),
+  );
+}
+
 function renderResults(results, task) {
   if (results.quotes) return scopedSearch.quoteResults(results.quotes, results.result);
   if (results.ticket) return scopedSearch.ticketResults(results.ticket, results.result);
@@ -3202,6 +3261,7 @@ function renderResults(results, task) {
       btn(t('返回', 'Back'), t('返回检索首页', 'Back to search'), 'close', home, 'button quiet'),
     );
   output.append(heading);
+  appendGroupHint(output, results);
   if (!hits.length) {
     if (pages) {
       output.append(

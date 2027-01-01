@@ -65,6 +65,9 @@ def test_workspace_assets_are_local_and_loaded_before_startup():
         "quoteVoiceHint",
         "lookupTags",
     } <= assets.ids
+    grouping = assets.attrs["groupByDocument"]
+    assert grouping["type"] == "checkbox" and "checked" not in grouping
+    assert grouping["aria-controls"] == "output" and grouping["autocomplete"] == "off"
     voice = assets.attrs["quoteVoice"]
     assert "hidden" in assets.attrs["quoteVoiceControl"] and "disabled" in voice
     assert voice["aria-describedby"] == "quoteVoiceHint"
@@ -99,6 +102,11 @@ def run_ui(js, *, include_submit=False, **payload):
     if include_submit:
         start = app.index("const isSequence = ")
         code.append(app[start : app.index("\n\n", start)])
+        start = app.index("const count = ")
+        code.append(app[start : app.index("function clock(", start)])
+        for name in ("changeGrouping", "canRegroup", "updateGroupHint", "appendGroupHint"):
+            start = app.index(f"function {name}(")
+            code.append(app[start : app.index("\n}", start) + 2])
         start = app.index("async function submit(")
         code.append(app[start : app.index("\n}", start) + 2])
     code.append(js)
@@ -118,6 +126,85 @@ def test_filter_combines_tags_file_type_and_free_text():
         assert.deepEqual(selectedFiles(files,'pdf',['X'],'v2'),[a,b]);
         assert.deepEqual(selectedFiles(files,'image',['v2'],'other'),[]);
         """
+    )
+
+
+def test_group_hint_repeats_the_search_by_file_and_back_without_changing_its_scope():
+    run_ui(
+        r"""
+        let locale='zh-CN', searchJob, lastResults, focused, pending;
+        const state={action:'find',scope:'旅行'}, requests=[], controls={};
+        const $=id=>controls[id]??={value:'',classList:{add(){},contains:()=>true},
+            replaceChildren(){},focus(){focused=id}};
+        const t=(zh,en)=>locale==='en'?en:zh, collArg=()=>({collection:state.scope});
+        const job=()=>new AbortController(), restricted=()=>false, window={scrollTo(){}};
+        const el=(tag,props,...children)=>({tag,...props,children,setAttribute(k,v){this[k]=v}});
+        const btn=(label,title,icon,run)=>el('button',{title,run},label);
+        const div=()=>{}, small=()=>{}, icon=()=>{}, resetSearch=()=>{delete controls.groupHint};
+        const renderResults=results=>appendGroupHint({append(hint){controls.groupHint=hint}},results);
+        const checkbox=$('groupByDocument');
+        checkbox.checked=false;
+        checkbox.click=()=>{checkbox.checked=!checkbox.checked; pending=changeGrouping()};
+        const hit=(id,document_id)=>({id,document_id,title:'Guide'});
+        const segments=[hit('a1','a'),hit('a2','a'),hit('b1','b')];
+        const files=[hit('a1','a'),hit('b1','b'),hit('c1','c')];
+        const api=async(path,{json})=>{
+          requests.push([path,json]);
+          return json?.group_by==='document'?files:segments;
+        };
+        $('mode').value='lexical';
+        $('query').value='  渡轮  ';
+        $('momentScore').validity={valid:true};
+        (async()=>{
+          await submit('pdf');
+          const body={query:'渡轮',collection:'旅行',limit:20,modalities:['pdf'],mode:'lexical'};
+          assert.deepEqual(requests,[['/api/search',body]]);
+          const [text,button]=controls.groupHint.children;
+          assert.match(text.children[0],/3 个片段.*2 份文件/);
+          assert.equal(button['aria-describedby'],text.id);
+          assert.equal(button['aria-controls'],'output');
+          $('query').value='新问题';
+          updateGroupHint();
+          assert(controls.groupHint.hidden);
+          button.run();
+          assert.equal(requests.length,1);
+          $('query').value='渡轮';
+          updateGroupHint();
+          assert(!controls.groupHint.hidden);
+          button.run();
+          await pending;
+          assert.equal(focused,'groupByDocument');
+          assert(checkbox.checked);
+          assert.deepEqual(requests[1],['/api/search',{...body,group_by:'document'}]);
+          assert.deepEqual(lastResults.result,files);
+          locale='en';
+          renderResults(lastResults);
+          const [summary,reverse]=controls.groupHint.children;
+          assert.match(summary.children[0],/3 files/);
+          assert.match(reverse.title,/segment/);
+          assert.equal(requests.length,2);
+          reverse.run();
+          await pending;
+          assert(!checkbox.checked);
+          assert.deepEqual(requests[2],['/api/search',body]);
+          assert.match(controls.groupHint.children[0].children[0],/3 segments from 2 files/);
+          resetSearch();
+          renderResults({...lastResults,result:files});
+          assert(!controls.groupHint); // Same title, three distinct documents.
+          for(const context of [{related:{id:'a1'}},{media:'photo'},{action:'ask'}]){
+            Object.assign(state,{media:null,related:null,action:'find'},context);
+            await submit();
+            assert(!controls.groupHint);
+          }
+          state.action='find';
+          for(const mode of ['pages','attachments','moments']){
+            $('mode').value=mode;
+            await submit();
+            assert(!controls.groupHint);
+          }
+        })().catch(e=>{console.error(e);process.exitCode=1});
+        """,
+        include_submit=True,
     )
 
 
