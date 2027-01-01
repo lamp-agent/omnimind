@@ -481,6 +481,14 @@ def _errors(app: FastAPI) -> None:
         return _error(503, "Processing unavailable. Check index and model configuration")
 
 
+def create_shared_app() -> FastAPI:
+    """ASGI factory for a shared library behind a trusted reverse proxy."""
+    for name in ("OMNIMIND_HOME", "OMNIMIND_ACCESS_FILE"):
+        if not Path(os.getenv(name, "")).is_absolute():
+            raise ValueError(f"Set an absolute {name} before starting the shared service")
+    return create_app(require_existing=True)
+
+
 def create_app(
     kb: KnowledgeBase | None = None, *, tour: bool = False, require_existing: bool = False
 ) -> FastAPI:

@@ -39,9 +39,14 @@ Use a collection with a known current item. Replace `helpdesk`, `manuals` and `E
 
 Check the installed version with `omnimind --version` before opening the library. If the target is missing, CLI searches, lookups and the embedded MCP server stop without creating a library. Commands that can initialize a new catalog, including `status` and `serve`, accept `--require-existing` to check for a catalog before starting. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
 
-A valid empty collection passes a regular integrity check. `verify --require-nonempty` also requires a visible revision, including retained history. `lookup --require-hit` requires a current match. To test a specific reference, use `lookup E17 -c manuals --expect-evidence ID` with an evidence ID saved before backup. It must appear within the returned hits (five by default, up to ten with `-n 10`). A failed expectation returns exit status 2. Check `truncated` and the tags before concluding that an item is missing. For an older version use `omnimind evidence ID` directly. A retired version has `is_current: false`. These checks, `versions` and `attachments` can run without the original model weights.
+A valid empty collection passes a regular integrity check. `verify --require-nonempty` also requires a visible revision, including retained history. `lookup --require-hit` requires a current match. To test a specific reference, use `lookup E17 -c manuals --expect-evidence ID` with an evidence ID saved before backup. It must appear within the returned hits (five by default, up to ten with `-n 10`). A failed expectation returns exit status 2. Check `truncated` and the tags before concluding that an item is missing. For an older version use `omnimind evidence ID` directly. A retired version has `is_current: false`. These checks, `versions` and `attachments` can run without the original model weights. Pass the `document_id` from `evidence` to `versions`. `attachments` lists links for current text and PDF passages. An older passage can still open and return an empty attachment list.
 
-Before switching traffic, select the original encoder, check representative answers and old evidence IDs, open the corresponding media, and test the client grants separately. Keep the previous library intact. Switching a service requires an explicit restart against the recovered directory. Folder synchronization stays idle until you start it. A restore preserves earlier folder ownership, including the original directory identity.
+### Switch to a restored library
+
+1. Keep the rehearsal separate from live traffic. A successful integrity check says nothing about changes made after the snapshot. A discontinued policy or deleted file can still appear in that copy.
+2. When the source is available, pause all writers, watchers and source edits. Let pending writes finish. Take a final backup, restore it into a **new directory** and repeat the checks. Leave the original library intact.
+3. If you cannot take a final backup, reconcile later publications, corrections, withdrawals, deletions and folder mappings from other records. Resolve any uncertainty about removals before granting access to affected collections.
+4. With the service still private, select the original encoder, reopen representative citations and media, and check each client grant. A restore preserves folder ownership and the original directory identity. Preview synchronization before resuming it. Point all clients at the same verified library, then resume writes and one watcher per source.
 
 ### After replacing the source drive
 
@@ -111,8 +116,13 @@ Compare counts, samples, originals and grants. A rebuild issues new document and
 - 备份读取 SQLite 已提交的变更，保留可回查的历史资料。相同摘要和扩展名的原件只复制一份。授权文件、外部配置、权重、临时目录与检索缓存需分别管理。备份本身含原始资料和用户填写的来源信息，应放在受保护的存储中，另存一份到独立设备。摘要用于发现损坏，只恢复来源可信的备份。
 - 两次输出的摘要、租户数、版本数、片段数和原件数应一致。恢复后会生成新的内部资料库标识，原证据编号保持不变。
 - 空集合也能通过普通的完整性校验。`verify --require-nonempty` 要求能看到至少一个资料版本，包含保留的历史版本。`lookup --require-hit` 要求当前版本中能查到编号。两项检查未达到要求时，命令以状态码 2 退出。
-- 备份前记下 `evidence_id`，恢复后可用 `omnimind lookup E17 -c manuals --expect-evidence 证据ID` 要求返回相同的引用。默认查前 5 条，最多用 `-n 10` 查前 10 条。未通过时先看 `truncated` 和筛选条件。查历史引用请用 `omnimind evidence 证据ID`，`is_current` 为 `false` 表示已不是当前版本。以上检查和 `versions`、`attachments` 都不需要加载原模型。
-- 完整校验后，按原配置选用编码器，逐一确认授权、检索、历史引文和原件。恢复不会修改原库，也不会切换流量。确认可用后再单独重启服务并指定恢复目录。
+- 备份前记下 `evidence_id`，恢复后可用 `omnimind lookup E17 -c manuals --expect-evidence 证据ID` 要求返回相同的引用。默认查前 5 条，最多用 `-n 10` 查前 10 条。未通过时先看 `truncated` 和筛选条件。查历史引用请用 `omnimind evidence 证据ID`，`is_current` 为 `false` 表示已不是当前版本。以上检查和 `versions`、`attachments` 都不需要加载原模型。 `versions` 使用 `evidence` 返回的 `document_id`。`attachments` 只列出当前文本或 PDF 片段的关联附件，历史片段返回空列表时仍可打开原文。
+### 正式切换
+
+1. 演练副本只供核验。校验通过只能说明快照内的数据符合检查条件，之后撤下的制度或已删除的资料仍可能出现在副本里。
+2. 若原库可用，暂停所有写入、轮询和源文件编辑，等在途写入结束。重新备份，把最终快照恢复到**新目录**并重复核验。保留原库。
+3. 若无法重新备份，依据其它记录核对快照之后的新增、修订、撤下、删除和目录绑定。无法确认是否已撤下或删除时，暂缓开放受影响的集合。
+4. 在开放访问前，按原配置选用编码器，逐一确认授权、检索、历史引文和原件。恢复会保留同步归属和原目录身份。先预览同步计划，确认所有客户端都指向同一个已核验的库，再恢复写入，每个来源只开启一份轮询。
 
 ### 源盘更换后如何恢复同步
 
@@ -231,7 +241,7 @@ The command runs each release in a separate Python process and checks the import
 
 The checks compare evidence and document IDs, historical text, original files, previews, bindings, full-text rows, vectors and scoped query results. A denied collection or another tenant must stay inaccessible. A failed check exits with a nonzero status.
 
-For a live rollback, pause writes and synchronization. Retain a separate snapshot of the upgraded library for reconciling later changes. Use the newer release's `restore` command to restore the **pre-upgrade** snapshot into a new directory. Verify that copy before restarting the earlier service against it. The 0.12 releases do not track folder ownership. Keep them away from the upgraded directory. Any writes made after the pre-upgrade snapshot need separate reconciliation.
+For a live rollback, pause writes and synchronization. Retain a separate snapshot of the upgraded library for reconciling later changes. Use the newer release's `restore` command to restore the **pre-upgrade** snapshot into a new directory. Verify that copy before restarting the earlier service against it. The 0.12 releases do not track folder ownership. Keep them away from the upgraded directory. Before restoring access, [reconcile changes after that snapshot](#switch-to-a-restored-library), including withdrawals and deletions. Re-imported revisions may have new evidence IDs. Check saved citations again.
 
 ### 升级和回滚演练
 
@@ -239,7 +249,7 @@ For a live rollback, pause writes and synchronization. Retain a separate snapsho
 
 旧版写入两个租户的 5 个版本，新版先备份旧库，再打开它并同步 1 个新文件。独立恢复后应有 6 个版本，原有证据编号、历史原件、图文绑定、全文索引和向量均需保持一致。演练还会确认检索不能跨集合或租户越权。最后，旧版打开从升级前快照单独恢复出的库，核对原来的 5 个版本，再试写并检索一份新文档。检查失败时命令以非零状态退出。
 
-实际回滚前，先暂停写入和文件夹同步，另存升级后的快照，供后续核对新增资料。使用新版的 `restore` 命令将**升级前快照**恢复到新目录，验证后再让旧版服务指向该目录。0.12 系列无法识别文件夹同步归属，勿直接让旧版写入升级后的库。升级前快照不含之后的写入，切换前请安排好这部分资料的核对和补录。
+实际回滚前，先暂停写入和文件夹同步，另存升级后的快照，供后续核对变更。使用新版的 `restore` 命令将**升级前快照**恢复到新目录，验证后再让旧版服务指向该目录。0.12 系列无法识别文件夹同步归属，勿直接让旧版写入升级后的库。恢复访问前请按[正式切换](#正式切换)核对快照之后的变更，尤其是撤下和删除。重新导入的版本可能获得新的证据 ID，需复查已有引用。
 
 ## Libraries already using folder sync · 含同步历史的库
 

@@ -165,3 +165,21 @@ python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 
 ~~~
 
 2,906 个问题中，有 2,844 个问题的视觉和声音特征全为零。仅针对这一部分跳过空通道，向量检索 P95 从 351 降到 236 毫秒，混合检索从 463 降到 340 毫秒。另 62 题仍走完整计算。此项只适用于内置的本地特征编码器，已有库无需重新入库。两次实验期间的机器负载不同，不能将各自的降幅直接相加。
+
+### Immediately repeated searches · 重复提问
+
+On the same 68,184 posts and 133,232 segments, [0.32.1](../benchmarks/results/tex/full-repeats.json) timed all 2,906 questions with the CPU `local-v2` encoder and 1,024 MiB of vector cache. The [128-question pilot](../benchmarks/results/tex/128-repeats.json) used the same corpus. The table uses the full run. Times are local search calls in milliseconds. The paired difference is the mean of per-question wall times with reuse minus those with a rescan, with a 95% bootstrap interval over 10,000 resamples.
+
+| Search | Rescan P50 / P95 | Reuse P50 / P95 | Mean difference [95% interval] |
+| --- | ---: | ---: | ---: |
+| Lexical | 57.78 / 113.34 | 17.95 / 30.73 | −43.81 [−44.73, −42.92] |
+| Dense | 177.28 / 274.12 | 18.73 / 32.06 | −166.02 [−167.74, −164.30] |
+| Hybrid | 235.72 / 366.09 | 31.96 / 55.58 | −211.64 [−213.79, −209.54] |
+
+Each question and mode gets one untimed search with a fresh single-entry [candidate cache](query-cache.md#reusing-candidate-scores) and a 300-second expiry. The two timed calls alternate order across questions. One rescans with reuse disabled. The other must hit exactly once. All three agree on the ordered passages and scores for every question, 29,060 returned passages per mode. Network requests, generation and the separate citation check are outside the timer. This measures a hit, without estimating how often real requests repeat.
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --compare-repeats --output work/public-support/repeats.json
+~~~
+
+全量测试中，关键词、向量和混合检索各核对 29,060 条结果。每题、每种方式都先查一次，随后交替安排重新扫描和复用候选分数，两边都要重新读取有权查看的原文并排序。混合检索的 P95 从 366.09 降到 55.58 毫秒。这个结果只衡量同一身份、同一资料范围、资料未变、缓存命中的情况。该功能默认关闭，实际收益取决于问题重复率、更新频率和可用容量。

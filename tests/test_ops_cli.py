@@ -147,6 +147,69 @@ def test_guarded_start_uses_the_existing_library(workspace, monkeypatch):
     assert called == [_report("lookup", "E17")["hits"][0]["evidence_id"]]
 
 
+@pytest.mark.parametrize("name", ["OMNIMIND_HOME", "OMNIMIND_ACCESS_FILE"])
+@pytest.mark.parametrize("value", [None, "", "relative"])
+def test_shared_factory_requires_explicit_paths(workspace, monkeypatch, name, value):
+    from omnimind.server import create_shared_app
+
+    root = cli.home()
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(workspace.parent / "access.json"))
+    if value is None:
+        monkeypatch.delenv(name)
+    else:
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=name):
+        create_shared_app()
+    assert not root.exists()
+    assert not (workspace.parent / ".omnimind").exists()
+
+
+def test_shared_factory_checks_catalog_and_serves_the_expected_grant(workspace, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from omnimind.server import create_shared_app
+
+    root = cli.home()
+    grant = _report("grant", "helpdesk", "agent", "-c", "support")
+    path = workspace.parent / "access.json"
+    path.write_text(json.dumps(grant["access_file"]), encoding="utf8")
+    with monkeypatch.context() as settings:
+        settings.setenv("OMNIMIND_ACCESS_FILE", str(path))
+        with pytest.raises(ValueError, match="Library not found"):
+            create_shared_app()
+        assert not root.exists()
+        root.mkdir()
+        catalog = root / "catalog.sqlite3"
+        catalog.touch()
+        with pytest.raises(ValueError, match="existing OmniMind catalog"):
+            create_shared_app()
+        assert catalog.stat().st_size == 0
+        catalog.unlink()
+    _report(*SYNC)
+    current = _report("lookup", "E17")["hits"][0]["evidence_id"]
+    monkeypatch.setenv("OMNIMIND_ACCESS_FILE", str(path))
+
+    async def probe():
+        app = create_shared_app()
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://kb.example"
+            ) as client,
+        ):
+            assert (await client.get("/healthz")).status_code == 204
+            assert (await client.get("/api/status")).status_code == 401
+            client.headers["Authorization"] = "Bearer " + grant["token"]
+            info = (await client.get("/api/status")).raise_for_status().json()
+            assert info["tenant"] == "helpdesk" and not info["write"]
+            result = await client.post("/api/lookup", json={"code": "E17", "collection": "support"})
+            assert result.raise_for_status().json()["hits"][0]["evidence_id"] == current
+
+    asyncio.run(probe())
+
+
 def test_restore_expectations_distinguish_missing_scope_and_missing_hit(workspace, monkeypatch):
     _report(*SYNC)
     assert _report("verify", "-c", "support", "--require-nonempty")["ok"]

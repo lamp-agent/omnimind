@@ -80,7 +80,10 @@ def _wait(cid):
 
 
 @contextmanager
-def _service(image, volume, grants, home):
+def _service(image, volume, grants, home, *, require_existing=False):
+    command = (
+        ("omnimind", "serve", "--host", "0.0.0.0", "--require-existing") if require_existing else ()
+    )
     cid = _docker(
         "create",
         "--pull=never",
@@ -93,6 +96,7 @@ def _service(image, volume, grants, home):
         "-e",
         f"OMNIMIND_HOME=/data/{home}",
         image,
+        *command,
     )
     try:
         _docker("cp", str(grants), f"{cid}:/tmp/grants.json")
@@ -151,13 +155,29 @@ def evaluate(image):
                     )
                     if not json.loads(result)["ok"]:
                         raise RuntimeError("Recovery drill failed")
-            with _service(image_id, volume, grants, "recovered") as cid:
+                # The same image must reject a typo instead of creating a second library.
+                _docker(
+                    "exec",
+                    cid,
+                    "python",
+                    "-I",
+                    "-c",
+                    "from pathlib import Path\n"
+                    "import os,subprocess\n"
+                    "target = Path('/data/missing')\n"
+                    "result = subprocess.run(['omnimind', 'serve', '--host', '0.0.0.0', "
+                    "'--require-existing'], env=dict(os.environ, OMNIMIND_HOME=str(target)), "
+                    "capture_output=True, timeout=25)\n"
+                    "assert result.returncode != 0 and b'Library not found' in result.stderr\n"
+                    "assert not target.exists()",
+                )
+            with _service(image_id, volume, grants, "recovered", require_existing=True) as cid:
                 if _check(cid, tokens) != initial:
                     raise RuntimeError("Recovery changed the evidence")
         finally:
             _docker("volume", "rm", volume)
     return dict(
-        protocol="omnimind-container-v1",
+        protocol="omnimind-container-v2",
         image=image_id,
         omnimind=initial["version"],
         docker=_docker("version", "--format", "{{.Server.Version}}"),
@@ -171,6 +191,8 @@ def evaluate(image):
             "restart",
             "online_backup",
             "restore",
+            "missing_library_refused",
+            "guarded_start",
         ],
         passed=True,
     )

@@ -79,7 +79,7 @@ For repeated questions on a large library, try `OMNIMIND_CANDIDATE_CACHE_ENTRIES
 
 For a current text search using exact retrieval, the service can reuse the first lists of lexical and dense scores. Each entry holds a keyed digest, a deadline and up to 400 pairs per list (12,800 bytes of numeric data plus bookkeeping). The key includes the catalog ID and publication counter read inside the search transaction, subject and permissions, search options and exact vector bytes. Changing the library, including from a second process, invalidates reuse for subsequent read transactions. A concurrent search already in progress can still see its original snapshot. Matching cold requests can share a scan. A busy service with many distinct questions may see extra waiting and little benefit.
 
-The service re-reads permitted rows and ranks the evidence on every request. No query text, document text or response is stored in this cache. File and history searches, evidence lookups, PDF page grouping, additional pages, approximate search, audio expert scoring and custom encoders bypass it. Use a fresh process after restoring a backup. See the [full-corpus comparison](public-support.md) for measurement conditions.
+The service re-reads permitted rows and ranks the evidence on every request. No query text, document text or response is stored in this cache. File and history searches, evidence lookups, PDF page grouping, additional pages, approximate search, audio expert scoring and custom encoders bypass it. Use a fresh process after restoring a backup. Across [2,906 immediately repeated questions](public-support.md#immediately-repeated-searches--重复提问), local hybrid search P95 fell from 366.09 to 55.58 ms. Each pair had a guaranteed hit. Measure your own hit rate before sizing the cache.
 
 ### 重复检索的候选分数
 
@@ -88,3 +88,5 @@ The service re-reads permitted rows and ranks the evidence on every request. No 
 在当前版本上用文字做精确检索时，服务可复用第一批关键词和向量候选。每条记录有摘要、过期时间和两组编号与分数，数值部分最多 12,800 字节。库标识、发布序号、访问者、权限、检索条件和向量内容都要一致才能复用。其他进程更新资料后，新查询会读取新的发布序号。已经开始的查询仍按原快照完成。相同请求同时到达时可以共用一次扫描。如果每次都问不同的问题，等待开销可能超过收益。
 
 每次检索都会重新按权限取回原文并排序。该缓存不保存问题原文、文档内容或最终答复。文件查询、历史版本、证据回查、PDF 按页分组、后续补查、近似检索、音频专家打分和自定义编码器都跳过该缓存。还原备份后，请重新启动服务。
+
+[2,906 道真实问题的复测](public-support.md#immediately-repeated-searches--重复提问)中，同一问题立即重问时，本地混合检索 P95 从 366.09 降到 55.58 毫秒。每道题都先查一次，确保命中。选择缓存容量时，请另行测量自己业务的重复率。
