@@ -74,6 +74,26 @@ The first pass used 64-dimensional synthetic vectors and 64 MiB of RAM cache. Al
 
 Values are P95 milliseconds for literal lookup, 48 calls per group. The index holds short, distinct codes. Very common identifiers and long documents can require more work.
 
+### Literal lookup with longer runs
+
+The [0.39.0 code](https://github.com/lamp-agent/omnimind/tree/76f72ad24e328ae5bc80bb37216bb71b7d6c2216) ran on a shared Windows host with a Core i9-13900KF, Python 3.12.10, SQLite 3.49.1 and NumPy 2.5.5. Each size used one synthetic 64-dimensional fixture. Each process opened a private copy, ran one first query, then repeated the same schedule of 256 calls per group in the given worker order. The two numbers in each column are from the forward and reverse runs, in milliseconds.
+
+| Rows and reports | First call | 1 worker P95 | 4 workers P95 | 8 workers P95 | Slowest warm call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10,000 · [1/4/8](../benchmarks/results/scale/lookup/10000-148.json) · [8/4/1](../benchmarks/results/scale/lookup/10000-841.json) | 2.92 / 3.33 | 2.70 / 2.59 | 15.91 / 20.76 | 18.50 / 18.85 | 76.59 / 61.51 |
+| 100,000 · [1/4/8](../benchmarks/results/scale/lookup/100000-148.json) · [8/4/1](../benchmarks/results/scale/lookup/100000-841.json) | 2.73 / 2.75 | 3.90 / 5.07 | 16.01 / 27.56 | 20.83 / 24.46 | 63.06 / 89.29 |
+| 1,000,000 · [1/4/8](../benchmarks/results/scale/lookup/1000000-148.json) · [8/4/1](../benchmarks/results/scale/lookup/1000000-841.json) | 3.25 / 2.87 | 5.67 / 3.31 | 16.49 / 15.45 | 21.12 / 27.89 | 106.62 / 119.01 |
+
+All 18 groups found the expected top result on 192/192 positives and returned an empty list for 64/64 negatives. For a given size every group produced the same digest of ordered results. This times the literal lookup function on short, selective identifiers. It excludes process startup, HTTP, MCP, semantic retrieval and answer generation. The worker orders share the same queries, so a group is one replay of the schedule. The earlier version used fewer calls and different system conditions.
+
+~~~sh
+python -m benchmarks.scale build work/lookup-1m --rows 1000000 --dimensions 64
+python -m benchmarks.scale run work/lookup-1m --modes lookup --workers 1 4 8 --calls 256 --output work/forward.json
+python -m benchmarks.scale run work/lookup-1m --modes lookup --workers 8 4 1 --calls 256 --output work/reverse.json
+~~~
+
+0.39.0 在一万、十万和百万片段上各跑两轮，第二轮反转并发顺序。每组 192 次有答案的编号查询都把目标排在第一位，64 次无答案查询均返回空列表。百万片段、8 个线程的两轮 P95 分别为 21.12 和 27.89 毫秒。单次请求仍可能超过 100 毫秒。测试使用合成短编号，只测本地函数。普通语义检索的缓存需求可以在实际资料库上用 [cache-plan](vector-cache.md#估算向量缓存) 估算。
+
 ### One million segments and two run orders
 
 Each entry below gives both warm P95 measurements in milliseconds. Each run used a new process, an initial query and 24 timed calls per mode. Run the first four configurations from top to bottom, then in reverse. The baseline is [v0.12.0](https://github.com/lamp-agent/omnimind/tree/v0.12.0) imported from a separate source directory while running the same benchmark script. Reports are numbered in execution order.

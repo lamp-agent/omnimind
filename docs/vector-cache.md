@@ -2,6 +2,37 @@
 
 On five English Finance EN questions, retaining the vector blocks that fit a **64 MiB** cache reduced the measured process read volume by **77.8%**. Both implementations returned the same ordered page IDs at every position through rank 100 on these questions. This small check measures the cost of retrieval. It provides no relevance score.
 
+## Size an exact search
+
+On the library host, set the same `OMNIMIND_HOME`, tenant and grants you will use for retrieval. Run the first command with the original cache settings. The second tries a different budget on paper. Omit `-c manuals` to estimate one search across all collections visible to this account.
+
+~~~sh
+omnimind cache-plan -c manuals
+omnimind cache-plan -c manuals --cache-mb 64 --spill-mb 192
+~~~
+
+This command reads the current document counts and one authorized vector width in the same snapshot. It does not load a model, write cache files, change the service or initialize an empty directory. Run `omnimind verify` separately to check the full index.
+
+| Output | How to use it |
+| --- | --- |
+| `memory_segments`, `temporary_file_segments`, `sqlite_segments` | Estimate how many vectors a repeat scan can read from each location. The first scan reads the full eligible set from SQLite. |
+| `all_memory_mib` | Minimum whole MiB for these vector blocks alone. Leave space for everything else, including model weights, working buffers, originals and other search scopes. |
+| `spill_mib_for_remaining` | Total temporary file budget needed after the chosen RAM budget. If `within_spill_limit` is false, some rows would still come from SQLite even at the 65,536 MiB file limit. |
+
+Each block holds up to 1,024 rows. Each row uses eight bytes for its sequence ID and four per vector dimension. A block must fit as a whole. The estimate assumes one exact search scope, a consistent index, empty caches and enough disk space. It excludes approximate graphs, audio experts, page indexes and concurrent readers. A collection search and an all-collections search can occupy separate entries. Recheck after a large import.
+
+### 估算向量缓存
+
+先设置正式库的路径、租户和授权，执行上面的 `omnimind cache-plan`。可指定一个集合，也可以省略 `-c`，按当前账号能同时检索的所有资料估算。命令只读当前版本的资料计数和一条可见向量的宽度，无需加载模型。试算参数不会改变服务配置。检查整个索引请另用 `omnimind verify`。
+
+以 [TeX 公开资料](public-support.md)为例，68,184 篇帖子分成 133,232 段，每段 1,536 维。默认 64 MiB 可以缓存 10,240 段，剩余 122,992 段每次仍需从数据库读取。
+
+- 想让这一组向量全部留在内存里，看 `all_memory_mib`。本例为 782 MiB，部署时还要给模型、工作缓冲区和其他查询范围预留空间。
+- 内存预算固定时，看 `spill_mib_for_remaining`。本例需要总计 722 MiB 的临时文件额度。每块最多 1,024 段，一个块只能完整放进内存或临时文件。若 `within_spill_limit` 为 `false`，临时文件调到上限也装不下剩余向量。
+- 看 `sqlite_segments` 可以估计再次扫描时还有多少向量要读库。为零时，首查仍要读入数据。单集合与跨集合的查询可能分别占用缓存。近似索引、音频专用向量、页面索引和其他并发请求另计。
+
+按实际可用资源设置下面的[缓存参数](#optional-temporary-blocks)，重启服务后复测。导入大批新资料后建议重新估算。
+
 ## What changed
 
 The [ViDoRe Markdown runner](vidore-lexical.md) indexed 2,942 Finance EN pages as 15,827 chunks. Each local-v2 vector has 1,536 float32 values. Including one int64 sequence ID per chunk gives 97,367,704 bytes, or 92.857 MiB, of arrays for this scope. `OMNIMIND_CACHE_MB` limits these cached arrays. SQLite buffers, temporary query data and other process memory use additional space.

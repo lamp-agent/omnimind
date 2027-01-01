@@ -73,6 +73,7 @@ def _grant(workspace, monkeypatch, *, write):
         ("attachments", "missing"),
         ("serve", "--require-existing"),
         ("status", "--require-existing"),
+        ("cache-plan",),
         ("page-index",),
         ("audio-index",),
     ],
@@ -156,6 +157,20 @@ def test_restore_expectations_distinguish_missing_scope_and_missing_hit(workspac
     assert _report("lookup", "E170")["hits"] == []
     assert _report("lookup", "E170", "--require-hit", status=2)["hits"] == []
     assert _report("lookup", "E17", "--tag", "v3", "--require-hit", status=2)["hits"] == []
+
+
+def test_plan_cache_works_for_an_existing_reader_without_an_encoder(workspace, monkeypatch):
+    _report(*SYNC)
+    _report("ingest", "./manuals", "-c", "other")
+    _grant(workspace, monkeypatch, write=False)
+    monkeypatch.setenv("OMNIMIND_ENCODER", "unavailable")
+    plan = _report("cache-plan", "--cache-mb", "0", "--spill-mb", "1")
+    assert plan["temporary_file_segments"] == plan["documents"] == plan["segments"] == 1
+    assert plan["sqlite_segments"] == plan["memory_segments"] == 0
+    assert _report("cache-plan", "-c", "support")["memory_segments"] == 1
+    assert isinstance(_result("cache-plan", "-c", "other").exception, PermissionError)
+    assert _result("cache-plan", "--cache-mb", "-1").exit_code == 2
+    assert _result("cache-plan", "--spill-mb", "65537").exit_code == 2
 
 
 def test_preview_warns_about_an_independent_directory_import(workspace):

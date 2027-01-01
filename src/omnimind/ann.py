@@ -23,6 +23,7 @@ import numpy as np
 from filelock import FileLock, Timeout
 
 from .storage import JOIN
+from .vector_cache import MIB, memory_mib
 
 _LOG = logging.getLogger(__name__)
 _BATCH = 512
@@ -199,7 +200,7 @@ def candidates(
         return None
     dim = queries.shape[1]
     # A warm in-memory exact matrix is often faster for small grants.
-    cache_bytes = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
+    cache_bytes = memory_mib() * MIB
     default_min = max(4096, 1 + cache_bytes // (4 * dim + 8))
     threshold = max(0, int(os.getenv("OMNIMIND_ANN_MIN_ROWS", str(default_min))))
     configured = os.getenv("OMNIMIND_ANN_EXPANSION")

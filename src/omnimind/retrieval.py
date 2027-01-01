@@ -18,7 +18,7 @@ from .query_cache import QueryCache
 from .rerank import LogitCache
 from .storage import FIELDS, JOIN, hit_view, scope
 from .types import Segment
-from .vector_cache import VectorBlocks
+from .vector_cache import BLOCK_ROWS, MIB, VectorBlocks, memory_mib
 
 _KINDS = {"text", "audio", "video", "pdf", "image"}
 
@@ -179,7 +179,7 @@ class Retriever:
         self.candidate_cache = CandidateCache(self.query_cache.ttl_seconds)
         self.logit_cache = LogitCache(self.query_cache.ttl_seconds)
         self._cache = VectorBlocks(getattr(kb, "root", None))
-        self._budget = max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64"))) * 1024**2
+        self._budget = memory_mib() * MIB
 
     @property
     def _size(self):
@@ -255,7 +255,7 @@ class Retriever:
                 ) ORDER BY v.seq""",
                 bound,
             )
-            while rows := cursor.fetchmany(1024):
+            while rows := cursor.fetchmany(BLOCK_ROWS):
                 ids = np.fromiter((r[0] for r in rows), dtype="<i8", count=len(rows))
                 matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(
                     len(rows), -1

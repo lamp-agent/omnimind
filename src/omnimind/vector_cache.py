@@ -14,6 +14,25 @@ from typing import BinaryIO
 import numpy as np
 
 Block = tuple[np.ndarray, np.ndarray]
+BLOCK_ROWS = 1024
+MIB = 1024**2
+MAX_SPILL_MIB = 65536
+
+
+def memory_mib() -> int:
+    return max(0, int(os.getenv("OMNIMIND_CACHE_MB", "64")))
+
+
+def spill_mib() -> int:
+    setting = os.getenv("OMNIMIND_VECTOR_SPILL_MB", "0")
+    if (
+        not setting.isascii()
+        or not setting.isdecimal()
+        or len(setting) > 8
+        or int(setting) > MAX_SPILL_MIB
+    ):
+        raise ValueError(f"OMNIMIND_VECTOR_SPILL_MB must be 0 to {MAX_SPILL_MIB}")
+    return int(setting)
 
 
 @dataclass
@@ -48,16 +67,8 @@ class VectorBlocks:
     """Cache an exact block prefix. An unreadable suffix is always read from SQLite."""
 
     def __init__(self, root):
-        setting = os.getenv("OMNIMIND_VECTOR_SPILL_MB", "0")
-        if (
-            not setting.isascii()
-            or not setting.isdecimal()
-            or len(setting) > 8
-            or int(setting) > 65536
-        ):
-            raise ValueError("OMNIMIND_VECTOR_SPILL_MB must be 0 to 65536")
         self._root = root
-        self.disk_limit = int(setting) * 1024**2
+        self.disk_limit = spill_mib() * MIB
         self.disk_bytes = 0
         self.memory_bytes = 0
         self._entries = OrderedDict()

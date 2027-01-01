@@ -74,6 +74,24 @@ def status(require_existing: RequireExisting = False):
     )
 
 
+@app.command("cache-plan")
+def plan_cache(
+    collection: Library = None,
+    cache_mb: Annotated[
+        int | None, typer.Option("--cache-mb", min=0, help="Try this RAM budget in MiB.")
+    ] = None,
+    spill_mb: Annotated[
+        int | None,
+        typer.Option("--spill-mb", min=0, max=65536, help="Try this temporary file budget in MiB."),
+    ] = None,
+):
+    """Estimate exact vector cache coverage for one current search without loading models."""
+    from .cache_plan import cache_plan
+
+    who = _who()
+    output(cache_plan(existing_home(), who, collection, cache_mb=cache_mb, spill_mb=spill_mb))
+
+
 @app.command("audio-index")
 def audio_index(collection: Library = None, history: bool = False):
     """Populate the optional sound index in an existing library. Safe to resume."""
