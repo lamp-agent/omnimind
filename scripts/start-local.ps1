@@ -27,7 +27,7 @@ Start a single offline OmniMind workspace on 127.0.0.1.
 .EXAMPLE
 .\scripts\start-local.ps1 -RequestsPerMinute 120 -MaxInflight 4 -MaxUploadMB 64 -Audit -CheckOnly
 .EXAMPLE
-.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5DecoderMB 8192 -QueryBatchMS 6 -QueryBatchSize 4 -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5DecoderMB 8192 -E5HostMB 4096 -QueryBatchMS 6 -QueryBatchSize 4 -CheckOnly
 #>
 [CmdletBinding()]
 param(
@@ -61,6 +61,8 @@ param(
     [string] $E5ResidentLayers,
     [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $E5DecoderMB,
+    [ValidatePattern('\A[0-9]{1,5}\z')]
+    [string] $E5HostMB,
     [ValidatePattern('\A[0-9]{1,5}\z')]
     [string] $QueryBatchMS,
     [ValidatePattern('\A[0-9]{1,5}\z')]
@@ -176,6 +178,7 @@ if ($dual) { $parameters += $gemmaSnapshot }
 if ($FactReader) { $parameters += '--fact-reader' }
 if ($E5Stream) { $parameters += '--e5-stream' }
 if ($PSBoundParameters.ContainsKey('E5DecoderMB')) { $parameters += "--e5-decoder-mb=$E5DecoderMB" }
+if ($PSBoundParameters.ContainsKey('E5HostMB')) { $parameters += "--e5-host-mb=$E5HostMB" }
 if ($PSBoundParameters.ContainsKey('QueryBatchMS')) { $parameters += "--query-batch-ms=$QueryBatchMS" }
 if ($PSBoundParameters.ContainsKey('QueryBatchSize')) { $parameters += "--query-batch-size=$QueryBatchSize" }
 if ($PSBoundParameters.ContainsKey('E5ResidentLayers')) { $parameters += "--e5-resident-layers=$E5ResidentLayers" }
@@ -214,6 +217,7 @@ e5 = encoder == "e5" or dual
 neural = e5 or encoder == "gemma+signal"
 limits = {
     "--e5-decoder-mb": ("-E5DecoderMB", 65536),
+    "--e5-host-mb": ("-E5HostMB", 65536),
     "--query-batch-ms": ("-QueryBatchMS", 8),
     "--query-batch-size": ("-QueryBatchSize", 8),
     "--e5-resident-layers": ("-E5ResidentLayers", 28),
@@ -248,6 +252,7 @@ fact = "--fact-reader" in parsed
 stream = "--e5-stream" in parsed
 resident = parsed.get("--e5-resident-layers", 0)
 decoder_mb = parsed.get("--e5-decoder-mb", 0)
+host_mb = parsed.get("--e5-host-mb", 0)
 batch_ms = parsed.get("--query-batch-ms", 0)
 batch_size = parsed.get("--query-batch-size", 4)
 cache_mb = parsed.get("--query-cache-mb", 4 if neural else 0)
@@ -269,6 +274,8 @@ except ValueError:
     sys.exit("-MaxUploadMB or OMNIMIND_MAX_UPLOAD_MB must be a positive integer.")
 if decoder_mb and (not stream or resident):
     sys.exit("-E5DecoderMB requires -E5Stream and no fixed resident layers.")
+if host_mb and not stream:
+    sys.exit("Nonzero -E5HostMB requires -E5Stream.")
 if batch_ms and not (neural and cache_mb and cache_ttl):
     sys.exit("-QueryBatchMS needs a local neural encoder and an enabled query cache.")
 if resident and not stream:
@@ -311,6 +318,7 @@ if e5:
         os.environ["OMNIMIND_E5_STREAM"] = "1"
         os.environ["OMNIMIND_E5_RESIDENT_LAYERS"] = str(resident)
         os.environ["OMNIMIND_E5_DECODER_MB"] = str(decoder_mb)
+        os.environ["OMNIMIND_E5_HOST_MB"] = str(host_mb)
     if dual:
         os.environ.update(OMNIMIND_GEMMA_PATH=gemma_snapshot, OMNIMIND_GEMMA_DEVICE=device,
                           OMNIMIND_GEMMA_DTYPE="bfloat16", OMNIMIND_GEMMA_BATCH_SIZE="4")
@@ -453,6 +461,8 @@ try:
             print(f"E5 decoder budget: {decoder_mb} MiB | Layers chosen on first load.", flush=True)
         elif stream:
             print(f"E5 resident layers: {resident}/28 | More layers use more GPU memory.", flush=True)
+        if host_mb:
+            print(f"E5 host cache budget: {host_mb} MiB | Streamed decoder weights in RAM.", flush=True)
         if dual:
             print(f"EmbeddingGemma 2 | device={device} | dtype=bfloat16 | batch=4", flush=True)
     if span != "-":

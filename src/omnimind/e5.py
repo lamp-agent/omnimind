@@ -236,6 +236,12 @@ class E5Encoder:
         if not re.fullmatch(r"[0-9]{1,5}", budget) or int(budget) > 65536:
             raise ValueError("OMNIMIND_E5_DECODER_MB must be 0 to 65536")
         self.decoder_mb = int(budget)
+        host = os.environ.get("OMNIMIND_E5_HOST_MB", "0")
+        if not re.fullmatch(r"[0-9]{1,5}", host) or int(host) > 65536:
+            raise ValueError("OMNIMIND_E5_HOST_MB must be 0 to 65536")
+        self.host_mb = int(host)
+        if self.host_mb and not self.streaming:
+            raise ValueError("OMNIMIND_E5_HOST_MB requires OMNIMIND_E5_STREAM=1")
         self._joint = os.environ.get("OMNIMIND_ENCODER", "").strip().lower() == "e5+gemma"
         if self.decoder_mb and (not self.streaming or self.resident_layers):
             raise ValueError(
@@ -248,6 +254,10 @@ class E5Encoder:
         self._decoder = None
         self._lock = threading.Lock()
         self._model = None
+
+    @property
+    def host_layers(self):
+        return self._decoder.host_layers if self._decoder is not None and self.host_mb else 0
 
     def _load(self):
         if self._model is not None:
@@ -268,6 +278,14 @@ class E5Encoder:
                     count = _resident_count(self.decoder_mb, torch.cuda, joint=self._joint)
                     decoder.resident_layers = count
                     self.resident_layers = count
+                if self.host_mb:
+                    # Exclude the GPU prefix. Round down before the first read
+                    # to avoid buffering a partial layer during a cold start.
+                    count = min(
+                        self.host_mb * 1024**2 // _LAYER_BYTES,
+                        _DECODER_LAYERS - self.resident_layers,
+                    )
+                    decoder.host_budget_bytes = count * _LAYER_BYTES
                 self._processor, self._model, self._decoder = processor, model, decoder
             self._torch = torch
         except ImportError as exc:

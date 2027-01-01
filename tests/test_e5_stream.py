@@ -77,8 +77,12 @@ def _batch(torch, text, left, length, *, multi_axis=False):
     return dict(args, inputs_embeds=text.embed_tokens(ids), position_ids=axes.permute(2, 0, 1))
 
 
-@pytest.mark.parametrize("count", [0, 1, 2, 3])
-def test_matches_native_bf16_across_batches_and_reloads(tiny, tmp_path, monkeypatch, count):
+@pytest.mark.parametrize(
+    "count, host_count", [(0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 3), (1, 1), (1, 2), (2, 3)]
+)
+def test_matches_native_bf16_across_batches_and_reloads(
+    tiny, tmp_path, monkeypatch, count, host_count
+):
     import safetensors
 
     torch, text = tiny
@@ -89,7 +93,10 @@ def test_matches_native_bf16_across_batches_and_reloads(tiny, tmp_path, monkeypa
             _batch(torch, text, [0, 2, 5, 8], length + 10, multi_axis=True),
         ]
         groups.append([(batch, text(**batch).last_hidden_state) for batch in batches])
+    layer_bytes = sum(t.nbytes for t in text.layers[0].state_dict().values())
     decoder = _stream(torch, text, tmp_path, resident_layers=count)
+    decoder.host_budget_bytes = host_count * layer_bytes
+    covered = min(count + host_count, len(decoder.layers))
     original = safetensors.safe_open
     opened = []
     reads = Counter()
@@ -133,23 +140,29 @@ def test_matches_native_bf16_across_batches_and_reloads(tiny, tmp_path, monkeypa
             assert all(p.is_meta == (i >= count) for p in layer.parameters())
             for name in layer.state_dict():
                 # Count tensor reads from the real synthetic shards, including split layers.
-                assert reads[f"model.layers.{i}.{name}"] == 1 + step * (i >= count)
-        assert len(opened) == 2 * (1 + step * (count < len(decoder.layers)))
+                assert reads[f"model.layers.{i}.{name}"] == 1 + step * (i >= covered)
+        assert decoder.host_layers == covered - count
+        assert decoder._host_bytes == (covered - count) * layer_bytes <= decoder.host_budget_bytes
+        assert len(opened) == 2 * (1 + step * (covered < len(decoder.layers)))
         assert np.isfinite(result).all()
         np.testing.assert_array_equal(result, np.concatenate(expected))
 
 
-@pytest.mark.parametrize("count", [0, 1, 3])
-def test_missing_second_layer_weight_fails_closed(tiny, tmp_path, count):
+@pytest.mark.parametrize(
+    "count, use_host", [(0, False), (0, True), (1, False), (1, True), (3, False)]
+)
+def test_missing_second_layer_weight_fails_closed(tiny, tmp_path, count, use_host):
     torch, text = tiny
     key = "model.layers.1.self_attn.q_proj.weight"
     decoder = _stream(torch, text, tmp_path, omit=key, resident_layers=count)
+    decoder.host_budget_bytes = 2**20 if use_host else 0
     hidden = text(**_batch(torch, text, [2], 9)).last_hidden_state
     pending = [[hidden, decoder.take(), torch.tensor([0]), torch.tensor([8]), [0]]]
     result = np.full((1, 64), np.nan, dtype=np.float32)
     with pytest.raises(KeyError) as error:
         decoder.finish(pending, result, "cpu")
     assert error.value.args == (key,)
+    assert decoder.host_layers == decoder._host_bytes == 0
     assert pending == []
     assert np.isnan(result).all()
     assert all(p.is_meta for p in decoder.layers.parameters())
@@ -173,11 +186,15 @@ def test_rejects_kv_cache(tiny, use_cache, cache):
 
 
 @pytest.mark.parametrize("failed_layer", [0, 2])
-def test_failure_drops_warm_layers_and_reloads_cleanly(tiny, tmp_path, monkeypatch, failed_layer):
+@pytest.mark.parametrize("use_host", [False, True])
+def test_failure_drops_warm_layers_and_reloads_cleanly(
+    tiny, tmp_path, monkeypatch, failed_layer, use_host
+):
     torch, text = tiny
     batch = _batch(torch, text, [1], 7)
     native = text(**batch).last_hidden_state[:, -1].float().numpy()
     decoder = _stream(torch, text, tmp_path, resident_layers=2)
+    decoder.host_budget_bytes = 2**20 if use_host else 0
     pending = []
 
     def run():
@@ -191,13 +208,16 @@ def test_failure_drops_warm_layers_and_reloads_cleanly(tiny, tmp_path, monkeypat
         raise RuntimeError("interrupted layer")
 
     run()
+    assert decoder.host_layers == int(use_host)
     with monkeypatch.context() as patch:
         patch.setattr(decoder.layers[failed_layer], "forward", fail)
         with pytest.raises(RuntimeError, match="interrupted layer"):
             run()
     assert pending == []
     assert all(p.is_meta for p in decoder.layers.parameters())
+    assert decoder.host_layers == decoder._host_bytes == 0
     run()
+    assert decoder.host_layers == int(use_host)
 
 
 def test_residency_checked_against_real_depth(tiny):
@@ -257,3 +277,58 @@ def test_residency_reaches_model_loader(monkeypatch, tmp_path):
     encoder._load()
     encoder._load()
     assert calls == [(tmp_path.resolve(), "cuda:1", True, 4)]
+
+
+@pytest.mark.parametrize("host", ["", "-1", "1.0", "auto", " 1", "1 ", "65537", "000001"])
+def test_invalid_host_budget_fails_before_reading_weights(tmp_path, monkeypatch, host):
+    monkeypatch.setenv("OMNIMIND_E5_PATH", str(tmp_path))
+    monkeypatch.setenv("OMNIMIND_E5_STREAM", "1")
+    monkeypatch.setenv("OMNIMIND_E5_HOST_MB", host)
+    with pytest.raises(ValueError, match="E5_HOST_MB"):
+        e5.E5Encoder()
+
+
+def test_host_weights_are_opt_in_and_require_streaming(tmp_path, monkeypatch):
+    monkeypatch.setattr(e5, "_FILES", {})
+    monkeypatch.setenv("OMNIMIND_E5_PATH", str(tmp_path))
+    monkeypatch.setenv("OMNIMIND_E5_STREAM", "0")
+    monkeypatch.delenv("OMNIMIND_E5_HOST_MB", raising=False)
+    encoder = e5.E5Encoder()
+    assert encoder.host_mb == encoder.host_layers == 0
+    monkeypatch.setenv("OMNIMIND_E5_HOST_MB", "512")
+    with pytest.raises(ValueError, match="STREAM=1"):
+        e5.E5Encoder()
+
+
+@pytest.mark.parametrize(
+    ("resident", "automatic", "budget", "host_layers"),
+    [(0, 0, 444, 0), (0, 0, 445, 1), (0, 14000, 4096, 9), (25, 0, 8192, 3), (28, 0, 65536, 0)],
+)
+def test_host_budget_excludes_gpu_layers_and_rounds_down(
+    tmp_path, monkeypatch, resident, automatic, budget, host_layers
+):
+    monkeypatch.setattr(e5, "_FILES", {})
+    monkeypatch.setenv("OMNIMIND_E5_PATH", str(tmp_path))
+    monkeypatch.setenv("OMNIMIND_E5_STREAM", "1")
+    monkeypatch.setenv("OMNIMIND_E5_RESIDENT_LAYERS", str(resident))
+    monkeypatch.setenv("OMNIMIND_E5_DECODER_MB", str(automatic))
+    monkeypatch.setenv("OMNIMIND_E5_HOST_MB", str(budget))
+    cuda = SimpleNamespace(
+        is_available=lambda: True,
+        device=nullcontext,
+        is_bf16_supported=lambda **kwargs: True,
+        current_device=lambda: 0,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda))
+    decoder = SimpleNamespace(resident_layers=resident, host_layers=0)
+    monkeypatch.setattr(e5, "_load_model", lambda *_: (object(), object(), decoder))
+    monkeypatch.setattr(e5, "_resident_count", lambda *a, **kw: 19)
+    encoder = e5.E5Encoder()
+    assert encoder.host_mb == budget and encoder.host_layers == 0
+    encoder._load()
+    assert encoder.name == e5.NAME
+    assert decoder.host_budget_bytes == host_layers * e5._LAYER_BYTES
+    assert decoder.host_budget_bytes <= budget * 1024**2
+    assert decoder.resident_layers == (19 if automatic else resident)
+    decoder.host_layers = host_layers
+    assert encoder.host_layers == host_layers

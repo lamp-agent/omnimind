@@ -77,6 +77,7 @@ _FIRST = (5, "请问员工餐厅在哪几个小时营业？")
 _BURST = (2, "研发例会安排在星期几几点钟？")
 _FRESH = tuple((i, row[j]) for j in (1, 2, 3) for i, row in enumerate(_CUES))
 _PROTOCOL = "omnimind-encoder-latency-v1"
+_RESIDENCY = ("resident_layers", "decoder_budget_mb", "host_layers", "host_budget_mb")
 
 
 def _digest(data):
@@ -91,6 +92,14 @@ def _subtitle():
 
 
 def _configure(opts):
+    if opts.cuda_limit_percent is not None and (
+        opts.device != "cuda" or not 1 <= opts.cuda_limit_percent <= 100
+    ):
+        raise ValueError("--cuda-limit-percent needs CUDA and an integer from 1 to 100")
+    if not 0 <= opts.host_mb <= 65536 or not 0 <= opts.decoder_mb <= 65536:
+        raise ValueError("--host-mb and --decoder-mb must be between 0 and 65536 MiB")
+    if opts.decoder_mb and opts.resident:
+        raise ValueError("Choose either --decoder-mb or --resident")
     env = {k: v for k, v in os.environ.items() if not k.startswith("OMNIMIND_")}
     env.update(
         HF_HUB_OFFLINE="1",
@@ -123,14 +132,44 @@ def _configure(opts):
             OMNIMIND_E5_STREAM="1",
             OMNIMIND_E5_RESIDENT_LAYERS=str(opts.resident),
             OMNIMIND_E5_DECODER_MB=str(opts.decoder_mb),
+            OMNIMIND_E5_HOST_MB=str(opts.host_mb),
         )
-    elif opts.resident or opts.decoder_mb:
-        raise ValueError("Resident layers apply to E5 only")
+    elif opts.resident or opts.decoder_mb or opts.host_mb:
+        raise ValueError("Decoder memory settings apply to E5 only")
     if opts.encoder == "local" and opts.device != "cpu":
         raise ValueError("The lightweight encoder runs on CPU")
     if opts.batch_ms and (not opts.cache_mb or opts.encoder == "local"):
         raise ValueError("Batch requests need a cached neural profile")
     return env
+
+
+def _configure_cuda(torch, percent):
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        raise RuntimeError("CUDA with bfloat16 support is required")
+    if percent is not None:
+        torch.cuda.set_per_process_memory_fraction(percent / 100, 0)
+    torch.cuda.reset_peak_memory_stats()
+    return dict(
+        gpu=torch.cuda.get_device_name(),
+        cuda=torch.version.cuda,
+        gpu_device_bytes=torch.cuda.get_device_properties(0).total_memory,
+    )
+
+
+def _residency(opts, encoder):
+    # The E5 backend chooses the actual layer counts during its first successful load.
+    if "e5" not in opts.encoder:
+        return dict.fromkeys(_RESIDENCY, 0)
+    backend = encoder._backend
+    e5 = backend.e5 if opts.encoder == "e5+gemma" else backend
+    if e5.host_mb != opts.host_mb:
+        raise RuntimeError("Unexpected E5 host budget")
+    return dict(
+        resident_layers=e5.resident_layers,
+        decoder_budget_mb=opts.decoder_mb,
+        host_layers=e5.host_layers,
+        host_budget_mb=e5.host_mb,
+    )
 
 
 def _resources(torch, cuda):
@@ -254,14 +293,7 @@ def run(opts):
             import torch
 
             if cuda:
-                if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
-                    raise RuntimeError("CUDA with bfloat16 support is required")
-                metadata.update(
-                    gpu=torch.cuda.get_device_name(),
-                    cuda=torch.version.cuda,
-                    gpu_device_bytes=torch.cuda.get_device_properties(0).total_memory,
-                )
-                torch.cuda.reset_peak_memory_stats()
+                metadata.update(_configure_cuda(torch, opts.cuda_limit_percent))
             metadata.update(torch=str(torch.__version__), torch_threads=torch.get_num_threads())
         doc = root / "office.srt"
         doc.write_text(_subtitle(), encoding="utf8", newline="\n")
@@ -313,7 +345,7 @@ def run(opts):
                 raise RuntimeError("Repeated query changed ranking")
             if opts.batch_ms and trials["parallel"]["max_batch"] < 2:
                 raise RuntimeError("No concurrent queries were batched")
-            return dict(
+            report = dict(
                 protocol=_PROTOCOL,
                 panel_sha256=_digest([_CUES, _FIRST, _BURST]),
                 version=__version__,
@@ -323,27 +355,52 @@ def run(opts):
                 python=platform.python_version(),
                 numpy=np.__version__,
                 mode=opts.mode,
-                decoder_budget_mb=opts.decoder_mb,
-                resident_layers=getattr(
-                    getattr(kb.encoder._backend, "e5", kb.encoder._backend), "resident_layers", 0
-                ),
+                cuda_limit_percent=opts.cuda_limit_percent,
                 cache_mb=opts.cache_mb,
                 batch_ms=opts.batch_ms,
                 open_ms=open_ms,
                 index_ms=index_ms,
                 trials=trials,
                 resources=_resources(torch, cuda),
+                **_residency(opts, kb.encoder),
                 **metadata,
             )
+            return _memory_fields(report)
+
+
+def _memory_fields(report):
+    # Original v1 reports predate host caching and have no recorded allocator limit.
+    if ("host_layers" in report) != ("host_budget_mb" in report):
+        raise ValueError("Incomplete host_layers and host_budget_mb")
+    values = {"host_layers": 0, "host_budget_mb": 0, "cuda_limit_percent": None, **report}
+    percent = values["cuda_limit_percent"]
+    if percent is not None and (
+        type(percent) is not int or not 1 <= percent <= 100 or values.get("device") != "cuda"
+    ):
+        raise ValueError("Invalid cuda_limit_percent")
+    for field in _RESIDENCY:
+        value = values.get(field)
+        limit = 28 if field.endswith("_layers") else 65536
+        if type(value) is not int or not 0 <= value <= limit:
+            raise ValueError(f"Missing or invalid {field}")
+    if values.get("encoder", "").startswith(("e5-omni:", "e5+gemma:")):
+        from omnimind.e5 import _LAYER_BYTES
+
+        if values["host_layers"] + values["resident_layers"] > 28:
+            raise ValueError("Too many combined resident_layers and host_layers")
+        if values["host_layers"] * _LAYER_BYTES > values["host_budget_mb"] * 1024**2:
+            raise ValueError("host_layers exceed host_budget_mb")
+    elif any(values[k] for k in _RESIDENCY):
+        raise ValueError("Decoder residency data requires an E5 encoder")
+    return values
 
 
 def compare(left, right, *, compare_residency=False):
     if left.get("protocol") != _PROTOCOL:
         raise ValueError("Unexpected measurement protocol")
+    left, right = _memory_fields(left), _memory_fields(right)
     # A fixed budget can select different layer counts as other processes use the GPU.
-    fixed = (
-        ("cache_mb", "batch_ms") if compare_residency else ("resident_layers", "decoder_budget_mb")
-    )
+    fixed = ("cache_mb", "batch_ms") if compare_residency else _RESIDENCY
     for field in (
         "protocol",
         "panel_sha256",
@@ -353,6 +410,7 @@ def compare(left, right, *, compare_residency=False):
         "device",
         "gpu",
         "gpu_device_bytes",
+        "cuda_limit_percent",
         "torch",
         "torch_threads",
         "platform",
@@ -366,12 +424,6 @@ def compare(left, right, *, compare_residency=False):
     e5 = left.get("encoder", "").startswith(("e5-omni:", "e5+gemma:"))
     if compare_residency and (not e5 or left.get("device") != "cuda"):
         raise ValueError("Decoder residency comparisons require E5 CUDA reports")
-    if e5:
-        for report in (left, right):
-            for field, limit in (("resident_layers", 28), ("decoder_budget_mb", 65536)):
-                value = report.get(field)
-                if type(value) is not int or not 0 <= value <= limit:
-                    raise ValueError(f"Missing or invalid {field}")
     if left["trials"].keys() != right["trials"].keys():
         raise ValueError("Unpaired runs")
     pairs = {}
@@ -387,7 +439,7 @@ def compare(left, right, *, compare_residency=False):
             changed_rankings=sum(x != y for x, y in zip(a["rankings"], b["rankings"], strict=True)),
         )
         if compare_residency:
-            for field in ("resident_layers", "decoder_budget_mb"):
+            for field in _RESIDENCY:
                 pairs[name][field] = [left[field], right[field]]
     return pairs
 
@@ -417,6 +469,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--encoder", choices=("local", "gemma", "e5", "e5+gemma"), default="local")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument(
+        "--cuda-limit-percent",
+        type=int,
+        help="Set the CUDA process allocator limit to 1–100 percent (default: leave unchanged)",
+    )
     parser.add_argument("--gemma", type=Path)
     parser.add_argument(
         "--gemma-dtype",
@@ -426,6 +483,9 @@ def main(argv=None):
     parser.add_argument("--e5", type=Path)
     parser.add_argument("--resident", type=int, choices=range(29), default=0)
     parser.add_argument("--decoder-mb", type=int, default=0)
+    parser.add_argument(
+        "--host-mb", type=int, default=0, help="Host RAM for streamed E5 layers in MiB (0–65536)"
+    )
     parser.add_argument("--cache-mb", type=int, choices=(0, 4), default=4)
     parser.add_argument("--batch-ms", type=int, choices=range(9), default=0)
     parser.add_argument("--mode", choices=("dense", "hybrid"), default="hybrid")
@@ -435,7 +495,7 @@ def main(argv=None):
     parser.add_argument(
         "--compare-residency",
         action="store_true",
-        help="With --compare, vary E5 decoder residency while holding cache and batching fixed",
+        help="Vary E5 host and GPU residency with cache, batching and CUDA limit fixed",
     )
     opts = parser.parse_args(argv)
     if opts.compare:

@@ -4,6 +4,7 @@ import copy
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,6 +22,8 @@ def test_real_search_probe_exercises_repeats_and_concurrent_misses(tmp_path, mon
         probe.main(args)
         out = json.loads(path.read_text(encoding="utf8"))
         assert str(tmp_path) not in path.read_text(encoding="utf8")
+        assert out["host_budget_mb"] == out["host_layers"] == 0
+        assert out["cuda_limit_percent"] is None
         assert out["trials"]["new"]["encoded_rows"] == 24
         assert out["trials"]["same"]["model_calls"] == (1 if mb else 4)
         assert out["trials"]["repeat"]["model_calls"] == (0 if mb else 4)
@@ -56,6 +59,12 @@ def test_real_search_probe_exercises_repeats_and_concurrent_misses(tmp_path, mon
         ["--encoder", "e5+gemma"],
         ["--batch-ms", "2"],
         ["--resident", "1"],
+        ["--host-mb", "1"],
+        ["--host-mb", "-1"],
+        ["--host-mb", "65537"],
+        ["--cuda-limit-percent", "78"],
+        ["--device", "cuda", "--cuda-limit-percent", "0"],
+        ["--device", "cuda", "--cuda-limit-percent", "101"],
     ],
 )
 def test_probe_never_selects_a_remote_or_missing_model(tmp_path, flags):
@@ -98,7 +107,7 @@ def _archived(name):
     return json.loads((folder / f"gemma-{name}.json").read_bytes())
 
 
-@pytest.mark.parametrize("profile", ["cpu", "cpu-fp32", "4090"])
+@pytest.mark.parametrize("profile", ["cpu", "cpu-fp32", "4090", "4090-wsl"])
 def test_existing_reports_compare_without_remeasurement(profile):
     off, on, batch = (_archived(f"{profile}-{arm}") for arm in ("off", "on", "batch"))
     assert probe.compare(off, on)["same"]["model_calls"] == [4, 1]
@@ -134,6 +143,129 @@ def test_compare_decoder_residency_requires_an_explicit_control(encoder, tmp_pat
     with pytest.raises(SystemExit):
         probe.main(["--compare-residency", "--output", str(tmp_path / "unexpected.json")])
     assert not (tmp_path / "unexpected.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("profile", "args", "budget", "count"),
+    [
+        ("e5", [], 0, 0),
+        ("e5", ["--resident", "20", "--host-mb", "65536"], 65536, 8),
+        ("e5+gemma", ["--decoder-mb", "14000", "--host-mb", "445"], 445, 1),
+    ],
+)
+def test_host_budget_reaches_streamed_backend(profile, args, budget, count, monkeypatch, tmp_path):
+    monkeypatch.setenv("OMNIMIND_E5_HOST_MB", "999")
+
+    def capture(opts):
+        env = probe._configure(opts)
+        assert env["OMNIMIND_E5_HOST_MB"] == str(budget) and env["OMNIMIND_E5_STREAM"] == "1"
+        assert env["OMNIMIND_E5_RESIDENT_LAYERS"] == str(opts.resident)
+        assert env["OMNIMIND_E5_DECODER_MB"] == str(opts.decoder_mb)
+        assert opts.cuda_limit_percent == 78
+        e5 = SimpleNamespace(resident_layers=20, host_mb=budget, host_layers=count)
+        backend = SimpleNamespace(e5=e5) if profile == "e5+gemma" else e5
+        return probe._residency(opts, SimpleNamespace(_backend=backend))
+
+    monkeypatch.setattr(probe, "run", capture)
+    path = tmp_path / "profile.json"
+    probe.main(
+        [
+            "--encoder",
+            profile,
+            "--device",
+            "cuda",
+            "--cuda-limit-percent",
+            "78",
+            "--e5",
+            str(tmp_path),
+            "--gemma",
+            str(tmp_path),
+            "--output",
+            str(path),
+            *args,
+        ]
+    )
+    report = json.loads(path.read_bytes())
+    assert report["host_budget_mb"] == budget and report["host_layers"] == count
+    assert report["resident_layers"] == 20
+
+
+@pytest.mark.parametrize("limit", [None, 1, 22, 78, 100])
+def test_cuda_limit_only_changes_the_allocator_on_request(limit):
+    calls = []
+    cuda = SimpleNamespace(
+        is_available=lambda: True,
+        is_bf16_supported=lambda: True,
+        set_per_process_memory_fraction=lambda value, device: calls.append((value, device)),
+        reset_peak_memory_stats=lambda: calls.append("reset"),
+        get_device_name=lambda: "test",
+        get_device_properties=lambda index: SimpleNamespace(total_memory=2048),
+    )
+    torch = SimpleNamespace(cuda=cuda, version=SimpleNamespace(cuda="test"))
+    assert probe._configure_cuda(torch, limit)["gpu_device_bytes"] == 2048
+    assert calls == (["reset"] if limit is None else [(limit / 100, 0), "reset"])
+
+
+def test_old_reports_and_explicit_host_comparisons():
+    old = dict(_archived("4090-on"), encoder="e5+gemma:fixture", resident_layers=20)
+    empty = dict(old, host_layers=0, host_budget_mb=0, cuda_limit_percent=None)
+    assert probe.compare(old, empty)["new"]["identical_scores"]
+    assert "host_layers" not in old
+    host = dict(old, host_layers=4, host_budget_mb=2048)
+    with pytest.raises(ValueError, match="host_layers"):
+        probe.compare(old, host)
+    with pytest.raises(ValueError, match="host_budget_mb"):
+        probe.compare(host, dict(host, host_budget_mb=2100))
+    result = probe.compare(old, host, compare_residency=True)["new"]
+    assert result["host_layers"] == [0, 4] and result["host_budget_mb"] == [0, 2048]
+    for explicit in (False, True):
+        for limit in (None, 22):
+            with pytest.raises(ValueError, match="cuda_limit_percent"):
+                probe.compare(
+                    dict(host, cuda_limit_percent=78),
+                    dict(host, cuda_limit_percent=limit),
+                    compare_residency=explicit,
+                )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"host_budget_mb": True},
+        {"host_budget_mb": -1},
+        {"host_budget_mb": 65537},
+        {"host_layers": -1},
+        {"host_layers": True},
+        {"host_layers": 9},
+        {"host_layers": 1, "host_budget_mb": 444},
+        {"host_budget_mb": 0},
+        {"cuda_limit_percent": True},
+        {"cuda_limit_percent": 0},
+        {"cuda_limit_percent": 101},
+    ],
+)
+def test_malformed_memory_data_is_rejected_even_when_both_reports_match(changes):
+    report = dict(
+        _archived("4090-on"),
+        encoder="e5-omni:fixture",
+        resident_layers=20,
+        host_layers=4,
+        host_budget_mb=65536,
+    )
+    report.update(changes)
+    with pytest.raises(ValueError, match="host_|cuda_limit_percent"):
+        probe.compare(report, report, compare_residency=True)
+
+
+def test_foreign_or_partial_memory_fields_are_rejected():
+    cpu = _archived("cpu-on")
+    for invalid in (
+        dict(cpu, host_budget_mb=0),
+        dict(cpu, host_budget_mb=800, host_layers=1),
+        dict(cpu, cuda_limit_percent=22),
+    ):
+        with pytest.raises(ValueError):
+            probe.compare(invalid, invalid)
 
 
 def test_partial_report_is_never_published(tmp_path):

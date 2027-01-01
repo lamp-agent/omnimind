@@ -12,7 +12,7 @@ python -m benchmarks.encoder_latency --encoder gemma --device cuda --gemma model
 python -m benchmarks.encoder_latency --encoder e5+gemma --device cuda --gemma models/embeddinggemma-2 --e5 models/e5-omni-7B --decoder-mb 14000 --output work/dual.json
 ~~~
 
-Choose `--resident N` for an explicit count from 0 to 28, or a positive `--decoder-mb` for a device-aware limit. E5 always uses the streamed decoder here. Record the actual `resident_layers`. For short concurrent questions repeat a neural run with `--batch-ms 6`. To isolate vector-only ranking set `--mode dense` in both runs.
+Choose `--resident N` for an explicit count from 0 to 28, or a positive `--decoder-mb` for a device-aware limit. E5 always uses the streamed decoder here. Record the actual `resident_layers`. To keep additional layers in host RAM, add `--host-mb 4096`. Use `--cuda-limit-percent 78` to cap the PyTorch allocator at 78% of the GPU during the test. The default leaves the allocator unchanged. For short concurrent questions repeat a neural run with `--batch-ms 6`. To isolate vector-only ranking set `--mode dense` in both runs.
 
 Each report is written to a temporary file in the output directory. The final name appears only after writing succeeds. An existing file wins even if another process creates it during the run. On POSIX use a filesystem that supports hard links. A forced stop can leave a `.tmp` file. Only compare the completed JSON files.
 
@@ -27,7 +27,7 @@ python -m benchmarks.encoder_latency --encoder e5+gemma --device cuda --gemma mo
 python -m benchmarks.encoder_latency --compare work/dual.json work/dual-fixed.json --compare-residency
 ~~~
 
-Each phase lists the actual `resident_layers` and requested `decoder_budget_mb` in file order. A zero budget uses the fixed layer count. Each additional resident layer saves about 445 MiB of weight reads per subsequent decoder group. See the [E5 memory guide](e5.md#choose-a-decoder-memory-budget) before choosing a fixed count.
+Each phase lists the requested `decoder_budget_mb`, `host_budget_mb` and observed `resident_layers`, `host_layers` in file order. Both comparisons require identical recorded CUDA limits. Use the explicit flag for a cap. Older reports and runs without the flag do not record external limits. A zero `decoder_budget_mb` uses the fixed GPU count. With G layers on the GPU and H in host RAM, a subsequent decoder group reads 28 − G − H layers from the checkpoint and transfers 28 − G layers to the GPU. Each layer is about 445 MiB. See the [E5 memory guide](e5.md#choose-a-decoder-memory-budget) before choosing a fixed count.
 
 ## Reading a report
 
@@ -45,9 +45,9 @@ Reports include median and nearest-rank P95, wall time, process CPU time, proces
 
 ## 模型时延测试
 
-先按上面的命令在干净进程里各跑一次关闭和开启缓存。神经模型只读本地目录，实际运行时用自己的模型路径。双模型可给定常驻层数 `--resident`，也可以用 `--decoder-mb` 给解码层分配预算。查询合批默认关闭，另加 `--batch-ms 6` 可以测试等待 6 毫秒收集请求的效果。
+先按上面的命令在干净进程里各跑一次关闭和开启缓存。神经模型只读本地目录，实际运行时用自己的模型路径。双模型可给定常驻层数 `--resident`，也可以用 `--decoder-mb` 给解码层分配显存预算。另加 `--host-mb 4096` 可以在主机内存保留部分或全部剩余层。`--cuda-limit-percent 78` 将本次测试的 PyTorch 显存分配上限设为 78%。默认保持原状，旧报告和未传这个参数的报告都没有记录外部限额。查询合批默认关闭，另加 `--batch-ms 6` 可以测试等待 6 毫秒收集请求的效果。
 
-比较缓存或合批时用 `--compare`，每次只改一项。程序会核对软件版本、模型、测试问题、设备、显存容量、解码层预算和实际常驻层数。即使预算相同，其他应用占用显存也可能改变常驻层数。要单独测 E5 显存配置的影响，可按上面的示例加 `--compare-residency`，两轮保持缓存容量和合批等待时间一致。结果按文件顺序列出预算和实际层数。预算为 0 表示使用固定层数。
+比较缓存或合批时用 `--compare`，每次只改一项。程序会核对软件版本、模型、测试问题、设备、显存容量、解码层预算和实际常驻层数。即使预算相同，其他应用占用显存也可能改变常驻层数。两种比较都要求显式传入的显存上限一致。要单独测 E5 显存或主机内存配置的影响，可按上面的示例加 `--compare-residency`，两轮保持缓存容量和合批等待时间一致。结果按文件顺序列出预算和实际层数。显存预算为 0 表示使用固定层数。假设显存保留 G 层，主机内存保留 H 层，每组解码从第二组起还需从文件读 28 − G − H 层，向显卡传 28 − G 层，每层约 445 MiB。
 
 每次指定新的输出文件名。完整报告写好后才会出现在指定位置，已有结果会保留。强制结束可能留下同目录的 `.tmp` 临时文件，请只用正式的 JSON 文件比较。
 
@@ -98,3 +98,21 @@ Peak reserved GPU memory was 1.47 GiB in all three runs. First ingestion took 13
 The intended subtitle came first on 23 of the 24 new questions in each run. The one miss was also the question repeated 32 times. A quick repeat can still return an irrelevant result.
 
 同一新问题并发提交四次，开启 4 MiB 缓存后只推理一次。四人同时提出不同问题时，允许等 6 毫秒，24 个问题分成 6 批，前五名顺序与串行检索一致。新问题有 23 道首位命中，另 1 道首位错误。这道题恰好也是重复提问用例，缓存把延迟降到 3.5 毫秒，也保留了原来的错误排序。该测试不含长媒体处理、网络或大库扫描。
+
+## RTX 4090 on Ubuntu under WSL · 双语短字幕
+
+[Source for 0.47.0](https://github.com/lamp-agent/omnimind/tree/3612c0439ef0a24b9c947d3617c7841bd59968ba) · Python 3.12.3 · Ubuntu 24.04 under WSL · RTX 4090 · PyTorch 2.12.1+cu130 · Transformers 5.27.1 · NumPy 2.5.5 · BF16
+
+The eight subtitle cues and questions are the same as above. Each profile uses a fresh process with one PyTorch CPU thread. All queries search the built-in lexical index and the selected encoder's vectors. Cells give **P95 milliseconds / model calls**. A 6 ms batch wait applies to new embeddings. With the cache enabled, simultaneous identical requests share a pending computation. Results include the lookup and ranking work inside `kb.search`. They exclude HTTP, a language model response and playback.
+
+### EmbeddingGemma 2
+
+| Profile | 24 new | 32 repeats | 4 identical | 24 concurrent |
+| --- | ---: | ---: | ---: | ---: |
+| [No cache](../benchmarks/results/latency/gemma-4090-wsl-off.json) | 74.5 / 24 | 74.3 / 32 | 281.1 / 4 | 293.2 / 24 |
+| [4 MiB](../benchmarks/results/latency/gemma-4090-wsl-on.json) | 83.3 / 24 | 1.5 / 0 | 73.2 / 1 | 279.1 / 24 |
+| [4 MiB, 6 ms batch wait](../benchmarks/results/latency/gemma-4090-wsl-batch.json) | 115.4 / 24 | 1.6 / 0 | 87.0 / 1 | 92.9 / 6 |
+
+The process allocator was limited to 22% of device memory. Peak reserved memory was 1,508 MiB in all three runs. Turning on the cache preserved the score digests. With batching only the concurrent score digest changed. The top five stayed in the same order in all trials. The same 23 of 24 new questions had the correct first hit. The 32 repeats were all of the miss. These runs used the same machine at different times. Use the settings within each block to estimate trade-offs on similar inputs.
+
+在这组短字幕上，Gemma 的新问题有 23/24 题首位命中。重复提问的那道题首位始终不对，开启 4 MiB 查询缓存后，32 次重复提问无需重新编码。四个相同的新问题同时到达时，只编码一次。允许等候 6 毫秒后，24 个并发请求的编码调用从 24 次减为 6 次，P95 从 279.1 毫秒降到 92.9 毫秒。分批会改变少量分数，这里没有改变排序。单人连续提交不同问题时，等候会增加延迟。

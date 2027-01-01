@@ -57,6 +57,8 @@ Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The Po
   非零值需同时传入 `-E5Stream`。增加层数可减少后续读取权重的次数，也会占用更多显存。
 - 使用 `-E5Stream` 时，也可以用 `-E5DecoderMB` 为解码层权重设置预算（0–65536 MiB，默认 0）。
   设置正数时请保持固定常驻层数为 0。首次加载时才会估算常驻层数，推理和其他模型另需显存。
+- 在 `-E5Stream` 下可以加 `-E5HostMB 4096`，使用最多 4096 MiB 主机内存保留显存外的完整解码层。
+  默认 0 关闭。请为模型加载和推理预留额外内存，详见 [E5 配置](e5.md)。
 
 启动器忽略上述参数对应的环境变量，每次启动都请显式传入需要调整的参数。
 下列命令分别预检两层常驻、关闭缓存和按预算常驻并合批。预检不检测显存余量。
@@ -65,7 +67,7 @@ Use the [E5 setup guide](e5.md) to install the dependencies and snapshot. The Po
 ~~~powershell
 .\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5ResidentLayers 2 -QueryCacheMB 4 -QueryCacheTTL 120 -CheckOnly
 .\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -QueryCacheMB 0 -CheckOnly
-.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5DecoderMB 8192 -QueryBatchMS 6 -QueryBatchSize 4 -CheckOnly
+.\scripts\start-local.ps1 -Environment .venv-e5 -E5Path models\e5-omni-7B -E5Stream -E5DecoderMB 8192 -E5HostMB 4096 -QueryBatchMS 6 -QueryBatchSize 4 -CheckOnly
 ~~~
 
 Pass query cache, batching and E5 memory options on each launch. The launcher ignores their inherited settings.
@@ -396,6 +398,7 @@ Paths with spaces are supported. For example:
 | `-E5Stream` | Load E5 decoder layers as needed to reduce GPU memory use. Disabled by default. |
 | `-E5ResidentLayers` | Keep the first 0–28 E5 decoder layers on the GPU. Defaults to 0. Positive values require `-E5Stream` and use more GPU memory to reduce repeated weight reads. |
 | `-E5DecoderMB` | Decoder weight budget, 0–65536 MiB. Defaults to 0. Positive values require `-E5Stream` and zero fixed resident layers. |
+| `-E5HostMB` | Host RAM for streamed E5 layers outside GPU memory, 0–65536 MiB. Defaults to 0. Positive values require `-E5Stream` and work with either GPU setting. |
 | `-QueryCacheMB` | Per-library query vector budget, 0–256 MiB plus bookkeeping. Defaults to 4 for local Gemma and E5 profiles, including combinations, and 0 for the lightweight profile. |
 | `-QueryCacheTTL` | Query vector lifetime in seconds, 0–86400. Defaults to 300. Setting either query cache option to 0 disables reuse. |
 | `-QueryBatchMS` | Collect short text questions for 1–8 ms. Defaults to 0 (off). Requires a local neural profile and an enabled query cache. |
