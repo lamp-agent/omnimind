@@ -106,7 +106,7 @@ def child(home, path, *options, check=True, extras=False, second=None):
         patch.object(sys, "argv", args),
         patch("socket.socket.bind") as bind,
         patch("socket.socket.connect") as connect,
-        patch("uvicorn.run") as serve,
+        patch("omnimind.http_runtime.run_server") as serve,
     ):
         with pytest.raises(SystemExit) as status:
             exec(compile(body, str(SCRIPT), "exec"), {"__name__": "__main__"})

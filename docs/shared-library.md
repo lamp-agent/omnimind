@@ -78,6 +78,10 @@ On a machine with a LampOS source checkout, run the [shared service check](../in
 
 有 LampOS 源码时，可以[运行共享联调](../integrations/lampos/README.zh-CN.md#三个-mcp-会话和-lampos-共用一个库)。三个独立的 MCP 进程和 LampOS 签名工具客户端接入同一临时服务，检查修订、权限隔离、独立用量统计和撤权。测试使用临时样例资料和授权，无需模型或桌面客户端。
 
+The [two-Agent walkthrough](../integrations/lampos/agents/README.md) uses an actual LampOS Gateway. It creates two Agents, checks collection boundaries and follows a manual through an update across six independent Agent API sessions. A scripted provider selects the tools.
+
+[双 Agent 操作示例](../integrations/lampos/agents/README.md)会启动真实的 LampOS Gateway，创建两个 Agent，验证各自能读取的集合，并通过六个独立的 Agent API 会话核对修订前后的手册。工具选择由脚本给出。
+
 ## Local check / 本机验证
 
 With development dependencies installed, run the [integration test](../tests/test_shared_library.py) from the checkout. It uses a temporary catalog, loopback HTTP and locally signed LampOS requests. It exercises the service interfaces without starting desktop clients or a LampOS runtime.

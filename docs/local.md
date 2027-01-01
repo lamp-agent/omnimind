@@ -9,6 +9,10 @@ For an [existing installation](recovery.md#windows), use `-RequireExisting -Data
 
 [升级或迁移](recovery.md#升级现有安装)时请用 `-RequireExisting -DataDirectory 'D:\OmniMind\live'` 明确指定原库，路径换成自己的绝对路径。沿用原租户和编码器，先用 `-CheckOnly` 预检。快捷方式会根据当前源码目录选择默认库。
 
+On Windows, the single-process server uses a selector with Python 3.11–3.13, 3.14 before 3.14.11 and 3.15 before 3.15.3. This lets it shut down after the browser [cancels a media transfer](https://github.com/python/cpython/issues/163645). The [selector supports up to 512 sockets](https://docs.python.org/3.12/library/asyncio-platforms.html#windows). For larger deployments use Linux or a Python version with the fix.
+
+在 Windows 上使用 Python 3.11 至 3.13、3.14.0 至 3.14.10 或 3.15.0 至 3.15.2 时，单进程服务会采用 Selector，避免浏览器[中断音视频请求后服务无法退出](https://github.com/python/cpython/issues/163645)。此时[最多支持 512 个套接字](https://docs.python.org/3.12/library/asyncio-platforms.html#windows)。需要更多连接时可使用 Linux 或已修复的 Python 版本。
+
 ## One-click profiles · 双击启动
 
 After installing a profile, double-click [Start-OmniMind.cmd](../Start-OmniMind.cmd) in the repository root. Run `.\Start-OmniMind.cmd --check` in PowerShell to check prerequisites without starting the server. The shortcut does not install packages, download models or contact an inference service. Run the PowerShell script directly to choose explicit locations or an alternative port.

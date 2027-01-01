@@ -98,17 +98,10 @@ def _run(port: int, check: bool):
         if check:
             print(json.dumps(check_exhibits(kb)))
             return
-        import uvicorn
-
+        from ..http_runtime import run_server
         from ..server import create_app
 
-        uvicorn.run(
-            create_app(kb, tour=True),
-            host="127.0.0.1",
-            port=port,
-            access_log=False,
-            proxy_headers=False,
-        )
+        run_server(create_app(kb, tour=True), host="127.0.0.1", port=port)
 
 
 @contextmanager

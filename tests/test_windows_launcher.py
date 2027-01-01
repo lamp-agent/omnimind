@@ -93,7 +93,7 @@ def launch(
         patch.dict(os.environ),
         patch.object(sys, "path", sys.path.copy()),
         patch.object(sys, "argv", args),
-        patch("uvicorn.run") as serve,
+        patch("omnimind.http_runtime.run_server") as serve,
     ):
         try:
             exec(compile(body, str(SCRIPT), "exec"), {"__name__": "__main__"})
@@ -401,8 +401,9 @@ def test_windows_shortcut_check_and_powershell_index(tmp_path):
     home = root / ".omnimind-local"
     kb = library(home)
     before = snapshot(home)
-    (root / "src" / "uvicorn.py").write_text(
-        "def run(app, **kwargs):\n    assert kwargs['host'] == '127.0.0.1'\n", encoding="utf8"
+    (root / "src" / "omnimind" / "http_runtime.py").write_text(
+        "def run_server(app, **kwargs):\n    assert kwargs['host'] == '127.0.0.1'\n",
+        encoding="utf8",
     )
 
     def run(*cmd):

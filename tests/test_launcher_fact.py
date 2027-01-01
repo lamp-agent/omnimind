@@ -58,7 +58,7 @@ def check(home, *, fact=True, port=8765, span="-"):
         patch.object(sys, "argv", args),
         patch("socket.socket.connect") as connect,
         patch("socket.socket.connect_ex") as connect_ex,
-        patch("uvicorn.run") as serve,
+        patch("omnimind.http_runtime.run_server") as serve,
     ):
         with pytest.raises(SystemExit) as status:
             exec(compile(body, str(SCRIPT), "exec"), {"__name__": "__main__"})

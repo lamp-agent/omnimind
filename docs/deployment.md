@@ -83,6 +83,7 @@ The command opens the existing database read-only without loading a model. It ch
 
 ## Operational limits
 
+- On Windows, the single-process server uses a selector with Python 3.11–3.13, 3.14 before 3.14.11 and 3.15 before 3.15.3. This lets it shut down after the browser [cancels a media transfer](https://github.com/python/cpython/issues/163645). The [selector supports up to 512 sockets](https://docs.python.org/3.12/library/asyncio-platforms.html#windows). For larger deployments use Linux or a Python version with the fix.
 - Run one HTTP worker per library. For [folder sync](folder-sync.md) use the same library and model settings. A separate watcher loads its own models and caches. A file becomes searchable after its revision commits.
 - Budget RAM for the encoder, SQLite, decoding, active requests and [vector blocks](vector-cache.md). Each worker has its own [query cache](query-cache.md). Temporary vector storage uses disk in the library. See the [scale measurements](scale.md) before selecting cache sizes or enabling an approximate index.
 - For an [online snapshot](recovery.md) run `omnimind backup` from a separate local owner shell with volume access. Reads continue while publication and deletion wait during the copy. Use a destination outside the library and the sync root. To take a manual directory copy instead, stop all writers and include the catalog, sidecars and objects. Restore to a separate location with matching model settings. Preserve the pre-upgrade snapshot and verify representative sources before switching paths.
@@ -91,6 +92,8 @@ The command opens the existing database read-only without loading a model. It ch
 - The basic image omits optional neural dependencies. To use a local neural model, start with the [native setup](gemma.md) and allocate a separate library. Installing new weights does not re-encode an existing index.
 
 ## 中文说明
+
+在 Windows 上使用 Python 3.11 至 3.13、3.14.0 至 3.14.10 或 3.15.0 至 3.15.2 时，单进程服务会采用 Selector，避免浏览器[中断音视频请求后服务无法退出](https://github.com/python/cpython/issues/163645)。此时[最多支持 512 个套接字](https://docs.python.org/3.12/library/asyncio-platforms.html#windows)。需要更多连接时可使用 Linux 或已修复的 Python 版本。
 
 个人电脑可使用[本机启动器](local.md)。Docker 默认在容器内监听所有网卡，必须配置摘要授权文件。上方示例只把服务映射到宿主机回环地址，数据保存在独立卷中。请妥善保管宿主机上的 `owner.json`，其中包含访问令牌。只给 Agent 授予所需集合的只读权限。
 

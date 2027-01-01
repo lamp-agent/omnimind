@@ -712,19 +712,12 @@ def versions(identifier: str):
 @app.command()
 def serve(host: str = "127.0.0.1", port: int = 8765, require_existing: RequireExisting = False):
     """Start the API and web workspace. Non-loopback binds require access control."""
-    import uvicorn
-
+    from .http_runtime import run_server
     from .server import create_app
 
     if host != "localhost" and not ip_address(host).is_loopback and Access().local:
         raise ValueError("Set OMNIMIND_ACCESS_FILE before binding a network interface")
-    uvicorn.run(
-        create_app(require_existing=require_existing),
-        host=host,
-        port=port,
-        proxy_headers=False,
-        access_log=False,
-    )
+    run_server(create_app(require_existing=require_existing), host=host, port=port)
 
 
 @app.command()

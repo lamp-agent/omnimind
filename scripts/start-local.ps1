@@ -414,7 +414,7 @@ try:
     db = Path(data, "catalog.sqlite3")
     if require_existing:
         original_catalog = existing_catalog_identity(db)
-    import uvicorn
+    from omnimind.http_runtime import run_server
     from omnimind.config import Access
     from omnimind.core import KnowledgeBase
     from omnimind.embeddings import Encoder
@@ -641,6 +641,6 @@ if action == "open":
 
     threading.Thread(target=open_when_ready, daemon=True).start()
 print(f"Open {url}  (Ctrl+C to stop)", flush=True)
-uvicorn.run(app, host=host, port=int(port), proxy_headers=False, access_log=False)
+run_server(app, host=host, port=int(port))
 '@ | & $python @parameters
 if ($LASTEXITCODE -ne 0) { throw "OmniMind exited with code $LASTEXITCODE." }

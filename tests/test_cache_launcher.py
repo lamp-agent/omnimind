@@ -57,7 +57,7 @@ def _launch(home, action, options):
         patch.object(sys, "path", sys.path.copy()),
         patch.object(sys, "argv", args),
         patch("socket.socket.bind") as bind,
-        patch("uvicorn.run") as serve,
+        patch("omnimind.http_runtime.run_server") as serve,
         patch("omnimind.server.create_app", wraps=create_app) as create,
     ):
         try:

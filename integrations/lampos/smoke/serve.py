@@ -198,6 +198,29 @@ def fixture_app(home: Path):
     return create_app(kb)
 
 
+def publish_agent_revision(home: Path) -> dict:
+    """A separate editor publishes one local test revision while the bridge stays live."""
+    from omnimind.core import KnowledgeBase
+    from omnimind.types import Principal
+
+    shelf = "published-manuals"
+    editor = Principal("helpdesk", frozenset({shelf}), True)
+    kb = KnowledgeBase(home / "kb")
+    try:
+        path = home / "guide.txt"
+        path.write_bytes(b"ALD-77\nDesk: Lobby")
+        doc = kb.ingest(editor, path, shelf)
+        (segment,) = kb.segments(editor, doc["id"])
+        return {
+            "evidence_id": segment["id"],
+            "document_id": doc["id"],
+            "version": doc["version"],
+            "collection": shelf,
+        }
+    finally:
+        kb.close()
+
+
 async def main():
     with tempfile.TemporaryDirectory(prefix="omnimind-lamp-") as name, socket.socket() as sock:
         home = Path(name)
@@ -221,7 +244,12 @@ async def main():
                 print(json.dumps(await check_shared(home, port)), flush=True)
             else:
                 print(port, flush=True)
-            await asyncio.to_thread(sys.stdin.buffer.readline)
+            command = await asyncio.to_thread(sys.stdin.buffer.readline)
+            if sys.argv[1:] == ["--agents"] and command:
+                if command.strip() != b"publish":
+                    raise ValueError("Expected a single test revision")
+                print(json.dumps(publish_agent_revision(home)), flush=True)
+                await asyncio.to_thread(sys.stdin.buffer.readline)
         finally:
             server.should_exit = True
             await operation

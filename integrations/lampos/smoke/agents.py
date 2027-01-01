@@ -1,4 +1,4 @@
-"""Exercise the minimal two-Agent deployment with a local LampOS gateway."""
+"""Check direct tools and a scripted two-Agent conversation through a local LampOS gateway."""
 
 import argparse
 import json
@@ -67,11 +67,10 @@ def main():
             check=False,
         )
         sys.stdout.buffer.write(process.stdout)
-        if (
-            not process.returncode
-            and b"--- PASS: TestOmniMindAgentCollections " not in process.stdout
-        ):
-            raise SystemExit("The two-Agent test did not run")
+        if not process.returncode:
+            for name in ("TestOmniMindAgentCollections", "TestOmniMindAgentCollections/AgentAPI"):
+                if f"--- PASS: {name} ".encode() not in process.stdout:
+                    raise SystemExit(f"Missing successful two-Agent check: {name}")
         return process.returncode
 
 

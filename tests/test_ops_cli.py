@@ -79,7 +79,9 @@ def _grant(workspace, monkeypatch, *, write):
     ],
 )
 def test_failed_read_keeps_the_restore_destination_available(workspace, args, monkeypatch):
-    monkeypatch.setattr("uvicorn.run", lambda *a, **kw: pytest.fail("started with no library"))
+    monkeypatch.setattr(
+        "omnimind.http_runtime.run_server", lambda *a, **kw: pytest.fail("started with no library")
+    )
     target = cli.home()
     assert not target.exists()
     failed = _result(*args)
@@ -92,7 +94,9 @@ def test_failed_read_keeps_the_restore_destination_available(workspace, args, mo
 def test_existing_catalog_rejects_placeholders_before_initialization(
     workspace, monkeypatch, placeholder
 ):
-    monkeypatch.setattr("uvicorn.run", lambda *a, **kw: pytest.fail("launched with no catalog"))
+    monkeypatch.setattr(
+        "omnimind.http_runtime.run_server", lambda *a, **kw: pytest.fail("launched with no catalog")
+    )
     root = cli.home()
     root.mkdir()
     path = root / "catalog.sqlite3"
@@ -135,7 +139,9 @@ def test_guarded_start_uses_the_existing_library(workspace, monkeypatch):
             assert response.status_code == 200
             called.append(response.json()["hits"][0]["evidence_id"])
 
-    monkeypatch.setattr("uvicorn.run", lambda app, **kw: asyncio.run(probe(app)))
+    monkeypatch.setattr(
+        "omnimind.http_runtime.run_server", lambda app, **kw: asyncio.run(probe(app))
+    )
     result = _result("serve", "--require-existing")
     assert result.exit_code == 0, result.exception
     assert called == [_report("lookup", "E17")["hits"][0]["evidence_id"]]

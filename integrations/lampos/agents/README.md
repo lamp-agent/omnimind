@@ -101,7 +101,9 @@ def ask(viewer, agent, message):
 python -I -B integrations/lampos/smoke/agents.py --lamp ../lampos
 ~~~
 
-检查使用临时签名和本地服务，读取本目录的三个文件。它为同一编号准备三份资料，核对两个 Agent 各自只能查到两条，公共证据 ID 一致，所有可见原文均可打开，指定对方私有集合或直接打开对方证据都会失败。该检查使用真实 Runtime 工具调用，跳过模型和业务账号。模型如何选择工具请用[业务验收](../acceptance/README.zh-CN.md)单独检查。
+本机检查使用临时签名和本目录的三份资料。两个 Agent 查同一编号，分别能看到公共手册和自己的一份私有说明。程序检查两边的公共证据 ID 是否一致，逐条打开可见原文，并尝试指定对方的集合和直接读取对方的证据，两种访问都应被拒绝。
+
+随后程序在临时 LampOS 应用里创建两个 Agent、安装扩展，通过 Agent API 发起六次独立会话。编辑者修订手册后，两个 Agent 都要能查到同一份新版，并用保存的旧引用读回原文。最后卸载扩展并核对清单。检查使用真实 Gateway 和本地脚本给出的工具选择，无需业务账号。已在上方版本和 [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc) 上跑通。模型如何选择工具请用[业务验收](../acceptance/README.zh-CN.md)单独检查。
 
 ## Two Agents in one application
 
@@ -118,4 +120,6 @@ Use the [Python example](#业务后端示例) with two server-side `httpx.Client
 3. Change the public line to `Desk: Lobby` and upload it again under the same collection and source identifier. Both Agents should find the new public ID. Reopening the retained old ID with `omnimind_evidence` should show Public with `is_current=false`.
 4. Remove only the manual assistant's grants and replace the configuration atomically. Only the service assistant should still be able to read both public revisions. To remove this package for the whole app, use the management identity to call `DELETE /v1/agent-api/plugins/omnimind-lookup?app_id=support` and verify with `GET /v1/agent-api/plugins?app_id=support`. The full package has a different ID, `omnimind`.
 
-The [local check](#本机核验) runs offline with a matching OmniMind installation, the pinned LampOS checkout, a local Go toolchain and cached modules. The temporary gateway test invokes both signed tools as each Agent. It checks equality of the public reference, reads the private documents and tests denials for both direct references and explicit collection searches. Use the [Agent API evaluation](../acceptance/README.md) for model behavior.
+The [local check](#本机核验) works offline with a matching OmniMind installation, a LampOS checkout, Go and cached modules. It exercises both signed tools as each Agent, checks a shared reference and private notes, and verifies that both direct reads and explicit collection searches deny access to the other Agent’s notes.
+
+A temporary LampOS app then creates two Agents, installs the extension and runs six separate Agent API sessions. Both Agents must find the same revision after a manual update and reopen the saved citation from the earlier version. The check also verifies extension removal. It uses a real Gateway with scripted tool choices and runs on both the pinned checkout and [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc). Use the [Agent API evaluation](../acceptance/README.md) to measure model decisions.
