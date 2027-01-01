@@ -1,4 +1,4 @@
-"""Check direct tools and a scripted two-Agent conversation through a local LampOS gateway."""
+"""Check the full and two-tool extensions through separate local LampOS gateways."""
 
 import argparse
 import json
@@ -68,9 +68,13 @@ def main():
         )
         sys.stdout.buffer.write(process.stdout)
         if not process.returncode:
-            for name in ("TestOmniMindAgentCollections", "TestOmniMindAgentCollections/AgentAPI"):
+            for name in (
+                "TestOmniMindAgentCollections",
+                "TestOmniMindAgentCollections/FullExtension",
+                "TestOmniMindAgentCollections/AgentAPI",
+            ):
                 if f"--- PASS: {name} ".encode() not in process.stdout:
-                    raise SystemExit(f"Missing successful two-Agent check: {name}")
+                    raise SystemExit(f"Missing successful Agent check: {name}")
         return process.returncode
 
 

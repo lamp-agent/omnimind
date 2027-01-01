@@ -116,3 +116,50 @@ The eight subtitle cues and questions are the same as above. Each profile uses a
 The process allocator was limited to 22% of device memory. Peak reserved memory was 1,508 MiB in all three runs. Turning on the cache preserved the score digests. With batching only the concurrent score digest changed. The top five stayed in the same order in all trials. The same 23 of 24 new questions had the correct first hit. The 32 repeats were all of the miss. These runs used the same machine at different times. Use the settings within each block to estimate trade-offs on similar inputs.
 
 在这组短字幕上，Gemma 的新问题有 23/24 题首位命中。重复提问的那道题首位始终不对，开启 4 MiB 查询缓存后，32 次重复提问无需重新编码。四个相同的新问题同时到达时，只编码一次。允许等候 6 毫秒后，24 个并发请求的编码调用从 24 次减为 6 次，P95 从 279.1 毫秒降到 92.9 毫秒。分批会改变少量分数，这里没有改变排序。单人连续提交不同问题时，等候会增加延迟。
+
+### E5 + Gemma without a host cache
+
+With 19 decoder layers on the GPU, a 14,000 MiB decoder budget and a 78% process allocator limit, the remaining layers were read from files. Compare [immediate execution](../benchmarks/results/latency/dual-4090-wsl-on.json) and [a 6 ms wait](../benchmarks/results/latency/dual-4090-wsl-batch.json) on 0.47.0. P95 for new questions was 4,087 and 3,740 ms. For 24 distinct questions at four-way concurrency, the wait reduced model calls from 24 to 6 and P95 from 16,288 to 3,080 ms. Two top-five lists changed below first place.
+
+0.47.0 双模型保留 19 层在显存，其他层按需读文件。合批后，四路并发的 P95 仍有 3.08 秒。下表在 0.49.0 内分别测量了从文件和从内存读取的表现。
+
+## E5 on RTX 4090 · 主机缓存和合批
+
+[Source for 0.49.0](https://github.com/lamp-agent/omnimind/tree/c1701c84ac937212cc86430e6bb478ddc947fedf) · [E5 memory guide](e5.md#choose-a-decoder-memory-budget) · [Eight-cue workload](#reading-a-report)
+
+Each row links to one fresh process on the RTX 4090 under Ubuntu 24.04 in WSL. Both encoders used BF16. Python 3.12.3, PyTorch 2.12.1+cu130, Transformers 5.27.1, NumPy 2.5.5, one PyTorch CPU thread. The 4 MiB query cache, hybrid search and 78% PyTorch allocator limit stayed fixed. For the host-cache comparison, only the host budget changed. The batch delay was zero in both arms. A 14,000 MiB decoder budget retained 19 layers with both models and 24 with E5 alone. The 25-layer alternative uses a fixed count.
+
+The first numeric column counts decoder layers retained on **GPU + host**. Wait is the batch delay in milliseconds. The next four columns give P95 in milliseconds. *Read* counts all process reads including the OS page cache, imports, weight verification and ingestion. It measures Linux `rchar`, which can be much larger than physical disk traffic. RSS is peak process RAM. GPU is peak memory reserved by PyTorch.
+
+| Model and report | Layers | Wait | New | Repeat | Same ×4 | Parallel | Read GiB | RSS GiB | GPU MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [E5 + Gemma](../benchmarks/results/latency/host/dual-4090-wsl-on.json) | 19 + 0 | 0 | 3,318.5 | 2.6 | 3,116.3 | 17,017.3 | 229.3 | 3.2 | 14,088 |
+| [E5 + Gemma](../benchmarks/results/latency/host/dual-4090-wsl-fixed.json) | 25 + 0 | 0 | 1,192.2 | 2.1 | 1,046.1 | 4,646.8 | 99.0 | 3.3 | 16,788 |
+| [E5 + Gemma](../benchmarks/results/latency/host/dual-4090-wsl-host.json) | 19 + 9 | 0 | 679.0 | 1.2 | 607.3 | 2,599.3 | 33.9 | 7.2 | 14,088 |
+| [E5 + Gemma](../benchmarks/results/latency/host/dual-4090-wsl-hostbatch.json) | 19 + 9 | 6 | 821.2 | 1.7 | 724.2 | 801.5 | 33.9 | 7.0 | 14,110 |
+| [E5](../benchmarks/results/latency/host/e5-4090-wsl-on.json) | 24 + 0 | 0 | 1,455.8 | 1.4 | 1,417.1 | 5,232.0 | 119.3 | 2.0 | 15,050 |
+| [E5](../benchmarks/results/latency/host/e5-4090-wsl-host.json) | 24 + 4 | 0 | 311.2 | 1.0 | 250.3 | 1,129.4 | 32.5 | 3.1 | 15,050 |
+| [E5](../benchmarks/results/latency/host/e5-4090-wsl-hostbatch.json) | 24 + 4 | 6 | 315.0 | 1.5 | 289.6 | 336.0 | 32.5 | 3.3 | 15,056 |
+
+With the dual encoder, keeping the remaining nine layers in RAM cut P95 for a new question by **79.5%**. The change from 24 + 0 to 24 + 4 with E5 alone cut it by **78.6%**. With batching off, changing only where weights were kept preserved the five reported score digests and every top-five list within each model. The host memory setting is opt-in. These runs shared the desktop with other processes and used short inputs. Test large images and audio separately.
+
+With batching, four workers issued 24 different requests in six model calls. The top result stayed the same in every case. Three E5 lists changed order below the first result. Two dual lists changed, including one replacement in fifth place. In every run, four concurrent copies of a new question shared a single invocation, and 23 of 24 distinct questions were correct at rank one. All 32 repetitions replayed the same miss.
+
+Opening took 17.7–54.5 seconds. Adding eight cues took another 21.9–51.9 seconds, including initial model loading. Both times depend on the file cache and load on the machine. The search percentiles apply after ingestion and exclude network access and answer generation.
+
+~~~sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python -m benchmarks.encoder_latency --encoder e5+gemma --device cuda --e5 models/e5-omni-7B --gemma models/embeddinggemma-2 --cuda-limit-percent 78 --decoder-mb 14000 --output work/from-file.json
+python -m benchmarks.encoder_latency --encoder e5+gemma --device cuda --e5 models/e5-omni-7B --gemma models/embeddinggemma-2 --cuda-limit-percent 78 --decoder-mb 14000 --host-mb 4096 --output work/from-ram.json
+python -m benchmarks.encoder_latency --compare work/from-file.json work/from-ram.json --compare-residency
+~~~
+
+For the batched run, add `--batch-ms 6` to the second invocation and write a new output file. Compare it with `work/from-ram.json` using `--compare` without `--compare-residency`. For E5 alone, replace `--encoder e5+gemma` with `--encoder e5` and omit `--gemma models/embeddinggemma-2`. To test the fixed layer setting, replace `--decoder-mb 14000` with `--resident 25` in the first invocation if the GPU has room for the model and inputs.
+
+### 如何选择
+
+表中每行都链接到原始结果。层数依次表示常驻显存和主机内存的解码层数。等待时间与四项 P95 均以毫秒计，依次测 24 个新问题、32 次重复、4 人同时问同一个新问题和 4 路并发的 24 个不同请求。读取量是进程累计读取的字节数，包含命中系统缓存的内容。最后两列分别是进程内存峰值和 PyTorch 预留显存峰值。
+
+- 双模型保留 19 层在显存、9 层在主机内存时，新问题的 P95 从 3,319 降至 679 毫秒，进程内存峰值从 3.2 增至 7.2 GiB。E5 单模型保留 24 层在显存，另 4 层从文件改为从内存读取，P95 从 1,456 降至 311 毫秒。只改变权重存放位置时，同一模型各阶段的分数摘要和前五名完全相同。
+- 有多路短问题时可试 6 毫秒合批。双模型并发 P95 从 2,599 降至 801 毫秒，E5 单模型从 1,129 降至 336 毫秒。两者的模型调用都从 24 次减少到 6 次。首条结果保持不变，双模型有 2 题、单模型有 3 题的前五名发生变化。单人逐题提问时，等待可能增加延迟。
+- 每轮 24 个不同问题里有 23 个首位命中。重复测试恰好选中了检索首位未命中的那道题，32 次都沿用原排序。打开模型耗时 17.7 至 54.5 秒，导入八条字幕又用去 21.9 至 51.9 秒。上表单独测入库后的检索，无法据此推断大库、长录音或视频的整体耗时。

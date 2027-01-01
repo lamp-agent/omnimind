@@ -120,9 +120,9 @@ Call `omnimind_evidence` with `{"evidence_id":"<segment-id>","related_limit":3}`
 
 **Only `binding` marks an explicit attachment recorded by a person.** Other neighbors may be inferred from shared terms or nearby positions in a document. Use them as leads and check the original evidence. Direct bindings rank first. Both directions carry the same `binding` object, for example `{"text_id":"abc","media_id":"def","start":3,"end":5}`. The range selects Unicode code points in the full stored text, starting at zero and excluding the end. For `A📷 北厅 blue`, it selects `北厅`. Media times stay in `start_seconds` and `end_seconds`.
 
-Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. All eight Agent tools remain read-only.
+Follow the neighbor's `evidence_id` with a new `omnimind_evidence` call. To read the selected text from the media side, use `binding.text_id` as `evidence_id` and `binding.start` as `offset`. Both lookups use the caller's current grant. Bindings only connect current revisions in one collection. A retired citation can still be read by an authorized caller but yields no related references. Operators can [create and remove bindings](../../docs/bindings.md) with a separate write grant. All nine Agent tools are read-only.
 
-### Find audio and video segments
+### Find a sequence of events
 
 For a sequence query, the smoke fixture accepts `{"first":"red","then":"blue","max_gap":0.5}`. Both windows belong to the same current audio or video revision. The gap runs from the end of the first window to the start of the second. The service returns at most one pair per revision. Cite both `evidence_id` values and their `start_seconds` and `end_seconds`. Use `omnimind_evidence` to expand either excerpt beyond 450 characters. Empty results mean the retriever found no qualifying pair. Events within one window or overlapping windows cannot form a pair.
 
@@ -138,7 +138,7 @@ The expected hit is at 5–8 seconds. A second speaker uses the same phrase at 9
 
 Omit unused fields. Use `"match":"han"` for Chinese script variants and cite the returned spelling. Explicit `evidence_ids` must all be current, authorized and timed. If `truncated` is true, narrow the search. An empty result cannot establish that nobody said the words. [Matching and timing details](../../docs/moment-quotes.md).
 
-### Find a sequence of events
+### Find audio and video segments
 
 Use `omnimind_moments` when the caller provides one description, such as `{"query":"red then blue","max_gap":0.5}`. It can return one matching window or a sequence of windows from one audio or video revision. The outer `start` and `end` are seconds from the start of the recording. `max_gap` limits the time between successive windows. Each segment keeps its own `start_seconds`, `end_seconds`, `evidence_id` and up to 256 characters. Use `omnimind_evidence` and the segment's `next_offset` to continue.
 
@@ -290,7 +290,7 @@ Install OmniMind's dependencies in your Python environment and prepare the targe
 go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE"
 ```
 
-Expect **20 PASS lines**. The first 15 checks cover search scope, citations, linked images, grouped results, follow-ups, PDF pages and timed video. Five more check the original six-tool grant, explicit tool and collection restrictions, ticket results by firmware, business dates by department, and how conflicts and excessive matches block both answers. The temporary service closes when the test ends. Verify installation and the Agent's tool choice separately.
+Expect **23 PASS lines**. The first 15 cover search scope, citations, linked images, grouped results, follow-ups, PDF pages and video timing. The next five check grants, firmware-specific tickets, dated policies and cases where the Agent should withhold an answer. The last three check access to captions, separate the same phrase by WebVTT label and rule out invalid or retired matches. The temporary service shuts down after the run.
 
 ### Share one revision across three MCP sessions
 
@@ -303,6 +303,8 @@ go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE" --shared
 An editor uses the HTTP API to change the opening time for `ALD-77` from 10:00 to 11:00. Three installed MCP bridges read the same revisions under separate grants. None may open the internal copy. The check revokes one grant and confirms that the two remaining sessions can still open both revisions. The LampOS runtime then looks up the new revision and opens both original citations on that same service. Expect one PASS line. This checks the MCP protocol and LampOS tools. Use each host's own configuration to verify the final installation.
 
 ### Business acceptance
+
+Run the [Agent API checks](agents/README.md#本机核验) to install each extension in a separate temporary app. The full extension opens two caption citations. The two-tool example tests shared and private manuals in six sessions. Both use scripted tool choices.
 
 Send a question about the test manual through the business Agent API. Verify a search call, a matching evidence ID, the cited version, and a page or timestamp when available. For the included field guide, ask “Where is the Tide sound exhibit?” and check for the North Hall on level two. Repeat with a separate, ungranted participant. A listing in the plugin inventory alone does not exercise remote delivery.
 

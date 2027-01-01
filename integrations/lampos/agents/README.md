@@ -15,7 +15,7 @@
 2. 在知识库服务上按[配置说明](../README.zh-CN.md)设置 [bridge.example.json](bridge.example.json)、Runtime 公钥和签名配置。每条授权都绑定应用、Agent、账号和发言人。工具调用中的 `collection` 只能在授权范围内进一步筛选。
 3. 将 [runtime.example.yaml](runtime.example.yaml) 中的两个目标合并到 Runtime。通过应用的管理接口 `POST /v1/agent-api/plugins/install?app_id=support` 安装本目录的 [lamp-extension.yaml](lamp-extension.yaml)，请求类型用 `application/yaml`，正文为清单原文。为两个 Agent 授予 `omnimind_lookup` 和 `omnimind_evidence`。
 
-该示例扩展名为 `omnimind-lookup`，只有两项工具。它与完整扩展使用相同的工具名，一个应用选择其中一套。已安装完整扩展的应用可保留原有清单，按本例设置这两个端点及对应的知识库授权。需要[工单卡片](../../../docs/lampos-tickets.md)或[制度卡片](../../../docs/lampos-policies.md)时请用完整扩展，并显式授予相应工具。
+该示例扩展名为 `omnimind-lookup`，只有两项工具。它与完整扩展使用相同的工具名，一个应用选择其中一套。已安装完整扩展的应用可保留原有清单，按本例设置这两个端点及对应的知识库授权。需要[按字幕署名查原话](../../../docs/moment-quotes.md#音视频原话定位)、[工单卡片](../../../docs/lampos-tickets.md)或[制度卡片](../../../docs/lampos-policies.md)时请用完整扩展，并显式授予相应工具。
 
 ### 准备三条资料
 
@@ -103,14 +103,19 @@ python -I -B integrations/lampos/smoke/agents.py --lamp ../lampos
 
 本机检查使用临时签名和本目录的三份资料。两个 Agent 查同一编号，分别能看到公共手册和自己的一份私有说明。程序检查两边的公共证据 ID 是否一致，逐条打开可见原文，并尝试指定对方的集合和直接读取对方的证据，两种访问都应被拒绝。
 
-随后程序在临时 LampOS 应用里创建两个 Agent、安装扩展，通过 Agent API 发起六次独立会话。编辑者修订手册后，两个 Agent 都要能查到同一份新版，并用保存的旧引用读回原文。最后卸载扩展并核对清单。检查使用真实 Gateway 和本地脚本给出的工具选择，无需业务账号。已在上方版本和 [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc) 上跑通。模型如何选择工具请用[业务验收](../acceptance/README.zh-CN.md)单独检查。
+程序还会启动两个独立的临时 LampOS 网关，分别验收两套清单。
+
+- 完整扩展安装九项工具。手册助手通过两个 Agent API 会话查询“林老师”和“林老师助教”分别在什么时候说了“请打开北门”。系统逐条回查字幕，核对保存的事件、版本和最终引文。两条原话分别位于 1.25–2.75 秒和 3.5–5 秒。署名来自字幕文件。
+- 双工具示例创建两个 Agent，通过 Agent API 发起六次独立会话。编辑者修订手册后，两个 Agent 都要能查到同一份新版，并用保存的旧引用读回原文。
+
+两边都会卸载扩展并核对清单。检查使用真实 Gateway 和本地脚本给出的工具选择，无需业务账号。已在上方版本和 [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc) 上跑通。模型如何选择工具请用[业务验收](../acceptance/README.zh-CN.md)单独检查。
 
 ## Two Agents in one application
 
 One account and participant, `customer-42`, can use two Agents in the `support` app. Store shared documents in `published-manuals` and each Agent's private records in its own collection as listed above. All three collections belong to the same `helpdesk` knowledge tenant.
 
 1. In a separate test app, add both IDs to the application's `allowed_agent_ids` under `tenant_apps` if using static configuration. The endpoint lists alone do not authorize Agent creation. Copy the three example files here and update the service origin, application and identities consistently. Follow the [bridge setup](../README.md) with this [grant file](bridge.example.json). Each grant identifies the app, Agent, user and participant.
-2. Merge both [destinations](runtime.example.yaml) into Runtime. Install this directory's [two-tool extension](lamp-extension.yaml) through the authenticated plugin installation endpoint. Grant `omnimind_lookup` and `omnimind_evidence` to both Agents. The full extension exports the same names, so choose one manifest for the application. For tickets or policies, use the full manifest and enable those tools explicitly.
+2. Merge both [destinations](runtime.example.yaml) into Runtime. Install this directory's [two-tool extension](lamp-extension.yaml) through the authenticated plugin installation endpoint. Grant `omnimind_lookup` and `omnimind_evidence` to both Agents. The full extension exports the same names, so choose one manifest for the application. For timed quotes, tickets or policies, use the full manifest and enable those tools explicitly.
 3. In the desk, upload one `guide.txt` per empty test collection. Start each file with `ALD-77` on the first line. Use the [second lines above](#准备三条资料) for the three collections.
 
 Use the [Python example](#业务后端示例) with two server-side `httpx.Client` instances. Set both base URLs to the LampOS Agent API ending in `/v1/agent-api/` and supply `X-Lamp-App-Key`. Use the publisher's `X-Lamp-User-ID` and `X-Lamp-Actor-ID` on `admin`. Set these to the actual account and participant on `viewer`, both `customer-42` here.
@@ -122,4 +127,9 @@ Use the [Python example](#业务后端示例) with two server-side `httpx.Client
 
 The [local check](#本机核验) works offline with a matching OmniMind installation, a LampOS checkout, Go and cached modules. It exercises both signed tools as each Agent, checks a shared reference and private notes, and verifies that both direct reads and explicit collection searches deny access to the other Agent’s notes.
 
-A temporary LampOS app then creates two Agents, installs the extension and runs six separate Agent API sessions. Both Agents must find the same revision after a manual update and reopen the saved citation from the earlier version. The check also verifies extension removal. It uses a real Gateway with scripted tool choices and runs on both the pinned checkout and [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc). Use the [Agent API evaluation](../acceptance/README.md) to measure model decisions.
+The command also starts two independent LampOS gateways.
+
+- The full nine-tool extension runs two Agent API sessions. The Agent searches for the same phrase under two different WebVTT labels, `林老师` and `林老师助教`. It reopens both citations. The saved tool events and final references must identify the two cues at 1.25–2.75 and 3.5–5 seconds in revision 2.
+- The two-tool example creates two Agents and runs six separate Agent API sessions. Both Agents must find the same revision after a manual update and reopen the saved citation from the earlier version.
+
+Both gateways verify extension removal. The command uses scripted tool choices and runs on both the pinned checkout and [`1f68c235`](https://github.com/lamp-agent/lampos/tree/1f68c2353e169680e4c6fc48c5c9a90bc23be3bc). Use the [Agent API evaluation](../acceptance/README.md) to measure model decisions.

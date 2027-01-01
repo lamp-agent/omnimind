@@ -13,15 +13,15 @@ from pathlib import Path
 import uvicorn
 from PIL import Image
 
-# The shared and two-agent checks use the installed package.
+# The shared and Agent API checks use the installed package.
 BRIDGE = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     if sys.argv[1:] == ["--shared"]:
         sys.path.insert(0, str(BRIDGE / "smoke"))
     elif not sys.argv[1:]:
         sys.path.insert(0, str(BRIDGE.parents[1] / "src"))
-    elif sys.argv[1:] != ["--agents"]:
-        raise SystemExit("Expected no arguments, --shared or --agents")
+    elif sys.argv[1:] not in (["--agents"], ["--agent-quotes"]):
+        raise SystemExit("Expected no arguments, --shared, --agents or --agent-quotes")
 
 
 def configure(home: Path, port: int) -> None:
@@ -30,7 +30,14 @@ def configure(home: Path, port: int) -> None:
     cfg = json.loads((examples / "bridge.example.json").read_bytes())
     cfg["origin"] = f"http://127.0.0.1:{port}"
     cfg["jwks_file"] = "smoke.jwks.json"
-    if examples == BRIDGE:
+    if sys.argv[1:] == ["--agent-quotes"]:
+        # A separate application fixture installs the full extension. Grant its
+        # Agent only the two tools needed to locate and reopen subtitle cues.
+        (agent,) = cfg["grants"]
+        agent.update(
+            collections=["published-subtitles"], tools=["omnimind_quotes", "omnimind_evidence"]
+        )
+    elif examples == BRIDGE:
         # Keep the example's original, implicit tool grant for the first Agent.
         (legacy,) = cfg["grants"]
         cfg["grants"].append(
@@ -189,6 +196,9 @@ def fixture_app(home: Path):
 
     kb = KnowledgeBase(home / "kb")
     who = Principal("helpdesk", frozenset({"*"}), True)
+    if sys.argv[1:] == ["--agent-quotes"]:
+        add_subtitles(kb, who, home)
+        return create_app(kb)
     if sys.argv[1:] == ["--agents"]:
         for shelf, label in (
             ("published-manuals", "Public"),
