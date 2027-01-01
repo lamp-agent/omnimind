@@ -188,6 +188,28 @@ omnimind search "Tide sound exhibit" -c published-manuals
 
 ## 3. 安装扩展并发布业务调用
 
+### 创建手册助手
+
+以下示例使用 [LampOS 的 Agent API](https://github.com/lamp-agent/lampos/tree/366ac20b255fabe5bb7c7596908f32ecfbc36987)。先在 LampOS 的 `support` 应用授权名单 `allowed_agent_ids` 中加入 `manual-expert`。使用静态配置时，修改 `tenant_apps` 中对应的应用。Runtime 端点的同名名单决定谁能调用工具，单独修改它仍可能在创建 Agent 时收到 403。
+
+已有可用的 Agent 时，沿用它的 ID 和指令，跳到安装步骤。首次试用可在独立测试应用里创建一个对该应用用户可见的助手。由受信任的业务后端使用管理身份提交 `POST /v1/agent-api/agents`，请求类型为 `application/json`。设置 `X-Lamp-App-Key`，将 `X-Lamp-User-ID` 和 `X-Lamp-Actor-ID` 设为实际发布者的身份。密钥留在业务后端。
+
+```json
+{
+  "agent_id": "manual-expert",
+  "visibility": "PUBLIC",
+  "archetype": "TASK_SPECIALIST",
+  "version": {
+    "system_prompt": "先用 omnimind_search 查手册，再用 omnimind_evidence 按 evidence_id 打开原文。引用原文、版本和完整证据编号。找不到依据就说明缺少什么。",
+    "harness_defaults": {"max_recent_turns": 1, "max_steps": 5, "max_run_tool_calls": 4}
+  }
+}
+```
+
+创建成功返回 201。若业务应用需要按编号区分公开手册和不同部门的私有备注，参照[双 Agent 示例](agents/README.md)选择另一份清单。
+
+### 安装完整扩展
+
 先复制 [runtime.example.yaml](runtime.example.yaml) 和 [lamp-extension.yaml](lamp-extension.yaml)，在副本中将八个示例网址换为正式的 `origin` 加各自的路径。同步更新允许的应用和 Agent 标识。把目标服务项合并到 Runtime 的 `remote_tools.endpoints` 后部署。
 
 由业务后端通过 LampOS 的应用管理身份发送以下请求。沿用平台规定的应用与操作者身份请求头，正文直接发送扩展清单的完整 YAML。
@@ -205,7 +227,29 @@ Content-Type: application/yaml
 
 从 1.8.x 升级时，还需在反向代理和 Runtime 中加入 `/integrations/lampos/lookup` 和 `/integrations/lampos/review`。更早的版本请对照 Runtime 配置示例核对全部路径，包括 `sequence` 和 `moments`。
 
-业务系统照常向 `/v1/agent-api/agents/manual-expert/messages` 发送消息。需要撤销绑定时，调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`。
+### 提问并核对结果
+
+由业务后端向 `POST /v1/agent-api/agents/manual-expert/messages` 提交以下 JSON。沿用应用密钥，把两个身份请求头换为实际账号和参与者，本例均为 `customer-42`。每次新建测试会话时换一组标识，提交前保存请求。
+
+```json
+{
+  "external_session_key": "guide-demo-01",
+  "external_message_id": "guide-question-01",
+  "upsert_session": true,
+  "topology": "GROUP",
+  "text": "潮汐声音展在哪里？请查手册并核实原文，给出版本和证据编号。"
+}
+```
+
+1. **202 表示已受理。** 保存回执中的 `run_id` 和 `session_id`。若 `duplicate` 为真，查回原请求。提交超时后先核实状态，避免重复发问。
+2. 使用同一账号和参与者限时轮询 `GET /v1/agent-api/runs/{run_id}`。若运行失败、等待审批或超时，先处理该状态。运行状态为 `COMPLETED` 后，读取 `GET /v1/agent-api/sessions/{session_id}/events?limit=100`，按本次运行核对工具请求、对应结果和最终回复。长会话需继续翻页。
+3. 示例手册中的答案为“二层北厅”。核对检索命中与展开原文的 `evidence_id`、版本及引句。只有模型回复而缺少对应的工具记录时，不要标为已核实。[工单](../../docs/lampos-tickets.md)和[制度](../../docs/lampos-policies.md)另有专用的回执读取示例。
+
+### 更新与解绑
+
+在同一知识库租户、集合和来源标识下发布修订。让 Agent 重新检索，再用 `omnimind_evidence` 读取已保存的旧编号。新检索应指向新版，仍保留且可读的旧版应显示 `is_current=false`。工具返回证据片段及其位置。查看原始 PDF 或播放音视频，请用有权限的工作台账号打开相应版本的资料。[修订验收](../../docs/shared-library.md#验收修订和撤权)列出了多端核对步骤。
+
+仅停用一名参与者或一个 Agent 时，从知识库配置中移除对应的 `grants` 条目，原子替换文件，复查新检索和已保存的引用。已返回的会话内容会保留。要为**整个应用**卸载完整扩展，由应用管理身份调用 `DELETE /v1/agent-api/plugins/omnimind?app_id=support`，再查询安装记录。卸载不会删除知识库资料或授权文件。
 
 ## 4. 分层验收
 
@@ -247,7 +291,9 @@ go run -mod=readonly "$BRIDGE/smoke/main.go" "$PYTHON" "$BRIDGE" --shared
 
 从业务 Agent API 提问手册里的具体问题，检查工具是否被调用、证据 ID 和版本是否对应原文，有页码或时间段时一并确认。用示例手册可以提问“潮汐声音展在哪里？”，预期回答为“二层北厅”。使用另一个未获授权的参与者重复测试，确认不能看到手册。查看安装清单只验证注册成功，远程服务是否正常仍需实际调用。
 
-| 返回状态 | 核查内容 |
+下表列出 OmniMind 返回给 LampOS Runtime 的状态。业务端发消息时可能已收到 202，随后才在运行记录中看到工具调用失败。
+
+| 工具请求状态 | 核查内容 |
 | --- | --- |
 | 401 | Runtime 公钥、请求体签名、外部地址、时钟和工具名称 |
 | 403 | 应用、Agent、用户、实际参与者、知识集合和工具的授权。若按问题复核音画，还需检查运营方是否已开启该功能。 |

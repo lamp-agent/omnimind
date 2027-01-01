@@ -7,6 +7,8 @@ import hmac
 import json
 import os
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .types import Principal
@@ -21,10 +23,22 @@ def home() -> Path:
 
 
 def existing_home() -> Path:
-    """Never initialize a missing library when a reader points to a restore target."""
+    """Check the catalog before a reader can initialize or migrate a restore target."""
     root = home()
-    if not (root / "catalog.sqlite3").is_file():
+    path = root.resolve() / "catalog.sqlite3"
+    if not path.is_file():
         raise ValueError("Library not found")
+    # An empty placeholder or an unrelated SQLite file must not become a new library.
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)) as db:
+            db.execute("BEGIN")
+            if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+                raise ValueError("Expected an existing OmniMind catalog (schema version 1)")
+            db.execute("SELECT key, value FROM settings LIMIT 0")
+            db.execute("SELECT id FROM documents LIMIT 0")
+            db.execute("SELECT id, doc, seq FROM chunks LIMIT 0")
+    except sqlite3.DatabaseError as exc:
+        raise ValueError("Cannot read the existing OmniMind catalog") from exc
     return root
 
 

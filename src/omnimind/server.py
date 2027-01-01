@@ -28,7 +28,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import __version__
 from .activity import Trace, Usage, observed
 from .answer import reader_mode
-from .config import Access
+from .config import Access, existing_home
 from .config import home as data_home
 from .evidence_review import LookupRequest, ReviewRequest, lookup, review_evidence
 from .moment_quotes import MomentQuoteRequest, locate_quotes
@@ -481,7 +481,9 @@ def _errors(app: FastAPI) -> None:
         return _error(503, "Processing unavailable. Check index and model configuration")
 
 
-def create_app(kb: KnowledgeBase | None = None, *, tour: bool = False) -> FastAPI:
+def create_app(
+    kb: KnowledgeBase | None = None, *, tour: bool = False, require_existing: bool = False
+) -> FastAPI:
     """Construct the app once per worker. The data directory is never served statically."""
     access = Access()
     if tour and (kb is None or not access.local):
@@ -494,7 +496,7 @@ def create_app(kb: KnowledgeBase | None = None, *, tour: bool = False) -> FastAP
     if owned:
         from .core import KnowledgeBase
 
-        kb = KnowledgeBase(data_home())
+        kb = KnowledgeBase(existing_home() if require_existing else data_home())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

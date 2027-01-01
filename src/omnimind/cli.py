@@ -19,6 +19,9 @@ from .config import Access, default_principal, existing_home, home
 app = typer.Typer(no_args_is_help=True, help="OmniMind · multimodal evidence search")
 Library = Annotated[str | None, typer.Option("--collection", "-c")]
 Count = Annotated[int, typer.Option("--limit", "-n", min=1, max=100)]
+RequireExisting = Annotated[
+    bool, typer.Option("--require-existing", help="Check for an existing catalog before startup.")
+]
 
 
 @app.callback(invoke_without_command=True)
@@ -50,12 +53,12 @@ def output(value):
 
 
 @app.command()
-def status():
+def status(require_existing: RequireExisting = False):
     """Inspect authorized collections and the active encoder."""
     from .answer import reader_mode
 
     who = _who()
-    kb = _kb(create=True)
+    kb = _kb(create=not require_existing)
     output(
         dict(
             version=__version__,
@@ -95,11 +98,19 @@ def audio_index(collection: Library = None, history: bool = False):
 
 
 @app.command()
-def verify(collection: Library = None, quick: bool = False):
+def verify(
+    collection: Library = None,
+    quick: bool = False,
+    require_nonempty: Annotated[
+        bool, typer.Option("--require-nonempty", help="Fail if no revisions are visible.")
+    ] = False,
+):
     """Verify visible revisions, originals and indexes. Quick mode skips hashes and norms."""
     from .verify import verify as inspect_library
 
-    report = inspect_library(home(), _who(), collection, quick=quick)
+    report = inspect_library(
+        home(), _who(), collection, quick=quick, require_nonempty=require_nonempty
+    )
     output(report)
     if not report["ok"]:
         raise typer.Exit(2)
@@ -261,6 +272,13 @@ def lookup_code(
     collection: Library = None,
     tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=10)] = 5,
+    require_hit: Annotated[
+        bool, typer.Option("--require-hit", help="Exit with status 2 if no result is returned.")
+    ] = False,
+    expect_evidence: Annotated[
+        str | None,
+        typer.Option("--expect-evidence", help="Require this evidence ID in the returned hits."),
+    ] = None,
 ):
     """Find a complete product code in current indexed text. Repeat --tag to require all tags."""
     from .evidence_review import LookupRequest, lookup
@@ -268,7 +286,15 @@ def lookup_code(
 
     request = LookupRequest(code=code, collection=collection, required_tags=tag, limit=limit)
     who = _who()
-    output(lookup(Catalog(existing_home()), who, request))
+    report = lookup(Catalog(existing_home()), who, request)
+    output(report)
+    hits = report["hits"]
+    if expect_evidence is not None and not any(h["evidence_id"] == expect_evidence for h in hits):
+        typer.echo("Expected evidence ID was not in the returned hits.", err=True)
+        raise typer.Exit(2)
+    if require_hit and not hits:
+        typer.echo("Expected at least one matching code.", err=True)
+        raise typer.Exit(2)
 
 
 @app.command("review")
@@ -521,8 +547,10 @@ def search_attachments(
 @app.command()
 def attachments(evidence_id: str, limit: Count = 5):
     """Follow media references across a current document."""
+    from .storage import Catalog
+
     who = _who()
-    output(_kb().attachments(who, evidence_id, limit=limit))
+    output(Catalog(existing_home()).attachments(who, evidence_id, limit=limit))
 
 
 @app.command()
@@ -619,8 +647,10 @@ def perceive(
 @app.command()
 def evidence(identifier: str, related: bool = False):
     """Resolve an evidence ID or show adjacent and linked evidence."""
+    from .storage import Catalog
+
     who = _who()
-    kb = _kb()
+    kb = Catalog(existing_home())
     output(kb.related(who, identifier) if related else kb.evidence(who, identifier))
 
 
@@ -655,12 +685,14 @@ def unbind_media(text_id: str, media_id: str):
 @app.command()
 def versions(identifier: str):
     """List revisions of a source, newest first."""
+    from .storage import Catalog
+
     who = _who()
-    output(_kb().versions(who, identifier))
+    output(Catalog(existing_home()).versions(who, identifier))
 
 
 @app.command()
-def serve(host: str = "127.0.0.1", port: int = 8765):
+def serve(host: str = "127.0.0.1", port: int = 8765, require_existing: RequireExisting = False):
     """Start the API and web workspace. Non-loopback binds require access control."""
     import uvicorn
 
@@ -668,7 +700,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765):
 
     if host != "localhost" and not ip_address(host).is_loopback and Access().local:
         raise ValueError("Set OMNIMIND_ACCESS_FILE before binding a network interface")
-    uvicorn.run(create_app(), host=host, port=port, proxy_headers=False, access_log=False)
+    uvicorn.run(
+        create_app(require_existing=require_existing),
+        host=host,
+        port=port,
+        proxy_headers=False,
+        access_log=False,
+    )
 
 
 @app.command()

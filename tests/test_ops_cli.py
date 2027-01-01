@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sqlite3
 import sys
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -68,17 +70,92 @@ def _grant(workspace, monkeypatch, *, write):
         ("ask", "Where is the exhibit?"),
         ("evidence", "missing"),
         ("versions", "missing"),
+        ("attachments", "missing"),
+        ("serve", "--require-existing"),
+        ("status", "--require-existing"),
         ("page-index",),
         ("audio-index",),
     ],
 )
-def test_failed_read_keeps_the_restore_destination_available(workspace, args):
+def test_failed_read_keeps_the_restore_destination_available(workspace, args, monkeypatch):
+    monkeypatch.setattr("uvicorn.run", lambda *a, **kw: pytest.fail("started with no library"))
     target = cli.home()
     assert not target.exists()
     failed = _result(*args)
     assert isinstance(failed.exception, ValueError), failed.output
     assert "Library not found" in str(failed.exception)
     assert not target.exists()
+
+
+@pytest.mark.parametrize("placeholder", ["empty", "other", "invalid"])
+def test_existing_catalog_rejects_placeholders_before_initialization(
+    workspace, monkeypatch, placeholder
+):
+    monkeypatch.setattr("uvicorn.run", lambda *a, **kw: pytest.fail("launched with no catalog"))
+    root = cli.home()
+    root.mkdir()
+    path = root / "catalog.sqlite3"
+    if placeholder == "other":
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE unrelated(a TEXT)")
+            db.execute("PRAGMA user_version=1")
+    else:
+        path.write_bytes(b"" if placeholder == "empty" else b"not a database")
+    original = path.read_bytes()
+    for args in (
+        ("serve", "--require-existing"),
+        ("status", "--require-existing"),
+        ("lookup", "E17"),
+    ):
+        result = _result(*args)
+        assert isinstance(result.exception, ValueError), result.output
+        assert "catalog" in str(result.exception)
+        assert path.read_bytes() == original and not (root / "objects").exists()
+
+
+def test_guarded_start_uses_the_existing_library(workspace, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    _report(*SYNC)
+    assert _report("status", "--require-existing")["tenant"] == "helpdesk"
+    called = []
+
+    async def probe(app):
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client,
+        ):
+            response = await client.post(
+                "/api/lookup", json={"code": "E17", "collection": "support"}
+            )
+            assert response.status_code == 200
+            called.append(response.json()["hits"][0]["evidence_id"])
+
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: asyncio.run(probe(app)))
+    result = _result("serve", "--require-existing")
+    assert result.exit_code == 0, result.exception
+    assert called == [_report("lookup", "E17")["hits"][0]["evidence_id"]]
+
+
+def test_restore_expectations_distinguish_missing_scope_and_missing_hit(workspace, monkeypatch):
+    _report(*SYNC)
+    assert _report("verify", "-c", "support", "--require-nonempty")["ok"]
+    assert _report("verify", "-c", "missing")["revisions"] == 0
+    for collection, tenant in (("missing", "helpdesk"), ("support", "another")):
+        monkeypatch.setenv("OMNIMIND_TENANT", tenant)
+        bad = _report("verify", "-c", collection, "--require-nonempty", status=2)
+        assert not bad["ok"] and bad["issues"] == {"empty_scope": 1}
+        assert bad["examples"] == [] and bad["revisions"] == 0
+        miss = _report("lookup", "E17", "-c", collection, "--require-hit", status=2)
+        assert miss == {"hits": [], "truncated": False}
+
+    monkeypatch.setenv("OMNIMIND_TENANT", "helpdesk")
+    assert _report("lookup", "E170")["hits"] == []
+    assert _report("lookup", "E170", "--require-hit", status=2)["hits"] == []
+    assert _report("lookup", "E17", "--tag", "v3", "--require-hit", status=2)["hits"] == []
 
 
 def test_preview_warns_about_an_independent_directory_import(workspace):
@@ -144,13 +221,23 @@ def test_backup_restore_verify_and_resume_sync(workspace, monkeypatch):
 
     monkeypatch.setenv("OMNIMIND_HOME", str(workspace.parent / target))
     assert _report("verify")["ok"]
-    assert _report(*query)["hits"] == [original]
+    eid = original["evidence_id"]
+    assert _report(*query, "--expect-evidence", eid)["hits"] == [original]
+    assert _report("evidence", eid)["is_current"]
+    assert _report("evidence", eid, "--related") == []
+    assert _report("attachments", eid) == []
+    assert _report("versions", original["document_id"])[0]["version"] == 1
     monkeypatch.setenv("OMNIMIND_ENCODER", "local")
     assert _report(*sync, "--resume", "--dry-run")["counts"]["unchanged"] == 1
     assert _report(*sync, "--resume")["counts"]["unchanged"] == 1
     (workspace / "指引.txt").write_text("故障码: E17\n处理办法: 重试", encoding="utf8")
     assert _report(*sync)["counts"]["updated"] == 1
-    assert _report(*query)["hits"][0]["version"] == 2
+    updated = _report(*query, "--require-hit")
+    assert updated["hits"][0]["version"] == 2
+    assert _report(*query, "--expect-evidence", eid, status=2) == updated
+    monkeypatch.setenv("OMNIMIND_ENCODER", "unavailable")
+    assert not _report("evidence", eid)["is_current"]
+    assert [v["version"] for v in _report("versions", original["document_id"])] == [2, 1]
     monkeypatch.setenv("OMNIMIND_HOME", str(workspace.parent / "live"))
     assert _report(*query)["hits"] == [original]
 

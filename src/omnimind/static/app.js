@@ -194,6 +194,7 @@ async function api(path, options = {}, raw = false) {
   const res = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
   if (!res.ok) {
     if (!options.signal?.aborted && (res.status === 401 || res.status === 403)) {
+      if (options.signal && options.signal === detailsJob?.signal) accessChanged(res.status);
       if (chat.turns.length || chat.task || chat.sources.length || $('chatQuery').value) {
         clearChat();
         notify(
@@ -246,6 +247,19 @@ window.matchMedia('(min-width: 821px)').addEventListener('change', () => navOpen
 document.addEventListener('keydown', (e) => {
   if ($('modal').open || $('drawer').open) return;
   if (e.key === 'Escape') navOpen(false);
+  if (
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    !e.isComposing &&
+    !e.repeat &&
+    e.key.toLowerCase() === 'o'
+  ) {
+    e.preventDefault();
+    openCitation();
+    return;
+  }
   if (
     ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') ||
     (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))
@@ -455,6 +469,44 @@ $('modal').addEventListener('close', () => {
 $('modal').addEventListener('cancel', (e) => {
   if (state.uploading || $('modal').ariaBusy === 'true') e.preventDefault();
 });
+function clearWorkspace() {
+  refreshJob?.abort();
+  detailsJob?.abort();
+  $('drawer').close();
+  $('modal').close();
+  state.scope = $('query').value = $('lookupTags').value = '';
+  $('ticketCode').value = $('ticketField').value = $('ticketExpected').value = '';
+  $('ticketOptions').open = false;
+  for (const input of $('policyFields').querySelectorAll('input')) input.value = '';
+  $('policyExample').open = false;
+  $('quoteChannel').value = 'any';
+  $('quoteWords').checked = false;
+  clearFileFilters();
+  $('firstEvent').value = $('thenEvent').value = '';
+  $('eventGap').value = '60';
+  $('momentScore').value = '';
+  $('momentScore').removeAttribute('aria-invalid');
+  $('groupByDocument').checked = false;
+  state.status = null;
+  state.collections = [];
+  state.files = [];
+  clearReview();
+  clearChat();
+  $('stats').replaceChildren();
+  $('documents').replaceChildren();
+  $('types').replaceChildren();
+  setMedia(null);
+  resetSearch();
+  navigation();
+}
+function accessChanged(status) {
+  clearWorkspace();
+  notify(t('授权已变化，请重新打开引用。', 'Access changed. Open the citation again.'));
+  if (status === 401) {
+    state.token = '';
+    connect();
+  } else refresh();
+}
 function connect() {
   const s = state.status;
   const photo = s?.photo_input;
@@ -475,30 +527,7 @@ function connect() {
     onsubmit: (e) => {
       e.preventDefault();
       state.token = token.value.trim();
-      $('modal').close();
-      state.scope = $('query').value = $('lookupTags').value = '';
-      $('ticketCode').value = $('ticketField').value = $('ticketExpected').value = '';
-      $('ticketOptions').open = false;
-      for (const input of $('policyFields').querySelectorAll('input')) input.value = '';
-      $('policyExample').open = false;
-      $('quoteChannel').value = 'any';
-      $('quoteWords').checked = false;
-      clearFileFilters();
-      $('firstEvent').value = $('thenEvent').value = '';
-      $('eventGap').value = '60';
-      $('momentScore').value = '';
-      $('momentScore').removeAttribute('aria-invalid');
-      $('groupByDocument').checked = false;
-      state.status = null;
-      state.collections = [];
-      state.files = [];
-      clearChat();
-      $('stats').replaceChildren();
-      $('documents').replaceChildren();
-      $('types').replaceChildren();
-      setMedia(null);
-      resetSearch();
-      navigation();
+      clearWorkspace();
       refresh();
     },
   });
@@ -573,6 +602,75 @@ function connect() {
   showModal(t('连接设置', 'Connection settings'), form);
 }
 $('identity').onclick = connect;
+
+function openCitation() {
+  if ($('sidebar').classList.contains('open')) {
+    navOpen(false);
+    $('menu').focus();
+  }
+  if (restricted()) return connect();
+  const error = el('p', { id: 'citationError', class: 'danger', role: 'alert' });
+  const input = el('textarea', {
+    id: 'citationInput',
+    rows: 2,
+    maxLength: 2048,
+    autocomplete: 'off',
+    spellcheck: false,
+    autocapitalize: 'off',
+    enterKeyHint: 'go',
+    'aria-describedby': 'citationHint citationError',
+    placeholder: t('粘贴完整引用、证据 ID 或文件 ID', 'Paste a citation, evidence ID or file ID'),
+    oninput() {
+      input.removeAttribute('aria-invalid');
+      error.textContent = '';
+    },
+    onkeydown(e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    },
+  });
+  const hint = small(
+    t(
+      '按编号打开原版本，范围包括你有权查看的所有知识库。',
+      'Open the cited revision in any collection you can read.',
+    ),
+  );
+  hint.id = 'citationHint';
+  const form = el(
+    'form',
+    {
+      class: 'modal-body',
+      onsubmit(e) {
+        e.preventDefault();
+        const id = sourceTools.citationId(input.value);
+        if (!id) {
+          input.setAttribute('aria-invalid', 'true');
+          error.textContent = t(
+            '请粘贴一条「复制引用」生成的文字，或输入 32 位十六进制编号。',
+            'Paste one line from Copy citation or enter a 32-character hexadecimal ID.',
+          );
+          input.focus();
+          return;
+        }
+        $('modal').close();
+        details({ id }, 'auto');
+      },
+    },
+    label(t('引用或编号', 'Citation or ID'), input),
+    error,
+    hint,
+    div(
+      'actions',
+      btn(t('取消', 'Cancel'), t('取消', 'Cancel'), null, () => $('modal').close()),
+      el('button', { type: 'submit', class: 'button primary' }, t('打开', 'Open')),
+    ),
+  );
+  showModal(t('打开引用', 'Open citation'), form);
+  input.focus();
+}
+$('openCitation').onclick = openCitation;
 
 function emptyLibrary() {
   if (!canWrite())
@@ -3607,10 +3705,9 @@ async function details(record, evidence = true, ranges = [], play = false) {
   const drawer = $('drawer');
   detailsJob?.abort();
   const task = (detailsJob = job());
-  const title = dialogHeader(
-    drawer,
-    evidence ? t('原始证据', 'Source details') : t('文件详情', 'File details'),
-  );
+  const citation = evidence === 'auto';
+  const heading = () => (evidence ? t('原始证据', 'Source details') : t('文件详情', 'File details'));
+  const title = dialogHeader(drawer, citation ? t('打开引用', 'Open citation') : heading());
   const body = div('drawer-body');
   drawer.replaceChildren(title, body);
   if (!drawer.open) drawer.showModal();
@@ -3620,12 +3717,45 @@ async function details(record, evidence = true, ranges = [], play = false) {
   let doc;
   body.append(div('spin', icon('spin')));
   try {
-    const base = evidence ? '/api/evidence/' : '/api/documents/';
-    doc = await api(base + enc(record.id), { signal: task.signal });
+    if (citation) {
+      // A token may still work after losing a collection. Clear older views before proceeding.
+      const current = await api('/api/status', { signal: task.signal });
+      if (task.signal.aborted) return;
+      if (!state.status || accessContext(current) !== accessContext(state.status))
+        return accessChanged();
+      doc = await sourceTools.resolveCitation(record.id, task.signal);
+      if (task.signal.aborted) return;
+      evidence = !!doc.document_id;
+      $('drawerTitle').textContent = heading();
+    } else {
+      const base = evidence ? '/api/evidence/' : '/api/documents/';
+      doc = await api(base + enc(record.id), { signal: task.signal });
+    }
     if (task.signal.aborted) return;
     if (record.evidence_id && scopedResults() && !doc.is_current) return staleLookup();
   } catch (err) {
     if (task.signal.aborted) return;
+    if (citation) {
+      const retry = t('重新输入', 'Enter again');
+      body.replaceChildren(
+        small(
+          err.status === 404
+            ? t(
+                '无法打开这条引用。请核对编号，确认原版本仍保留且你有权查看。',
+                'Citation unavailable. Check the ID, retained revisions and your access.',
+              )
+            : errorText(err),
+        ),
+        div(
+          'actions',
+          btn(retry, retry, 'retry', () => {
+            drawer.close();
+            openCitation();
+          }),
+        ),
+      );
+      return;
+    }
     if (record.evidence_id && scopedResults() && err.status === 404) return staleLookup();
     if (evidence && state.view === 'chat' && err.status === 404) {
       const locked = chat.sources.some((hit) => hit.document_id === record.document_id);
@@ -3771,7 +3901,8 @@ async function details(record, evidence = true, ranges = [], play = false) {
     t('复制引用', 'Copy citation'),
     'copy',
     async () => {
-      const ref = [doc.title, location, doc.collection, 'v' + doc.version, doc.id]
+      const name = doc.title.replace(/[\r\n\u2028\u2029]+/g, ' ');
+      const ref = [name, location, doc.collection, 'v' + doc.version, doc.id]
         .filter(Boolean)
         .join(' · ');
       try {
@@ -3798,7 +3929,11 @@ async function details(record, evidence = true, ranges = [], play = false) {
     'button outline',
   );
   const followUp =
-    state.view !== 'chat' && evidence && canReview() && reviewable(doc)
+    state.view !== 'chat' &&
+    evidence &&
+    (!state.scope || state.scope === doc.collection) &&
+    canReview() &&
+    reviewable(doc)
       ? btn(
           t('追问此片段', 'Ask about this segment'),
           t('追问此片段', 'Ask about this segment'),
@@ -3823,7 +3958,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
       evidence ? reviewPicker(doc, true) : null,
       downloadButton,
       copy,
-      evidence ? similar : null,
+      evidence && doc.is_current ? similar : null,
     ),
   );
   const historyPanel = div('revision-area');

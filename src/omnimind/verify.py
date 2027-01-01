@@ -82,7 +82,14 @@ def _verify_pages(db, where, params, quick, issue):
     return count
 
 
-def verify(root: Path, who: Principal, collection: str | None = None, *, quick=False) -> dict:
+def verify(
+    root: Path,
+    who: Principal,
+    collection: str | None = None,
+    *,
+    quick=False,
+    require_nonempty=False,
+) -> dict:
     """Inspect a consistent SQLite snapshot without loading encoders or editing a library."""
     where, params = scope(who, collection, current=False)
     root = root.resolve()
@@ -218,6 +225,8 @@ def verify(root: Path, who: Principal, collection: str | None = None, *, quick=F
                     issue("segment_count", doc)
     except sqlite3.DatabaseError as exc:
         raise RuntimeError("Could not verify the catalog") from exc
+    if require_nonempty and not revisions:
+        failures["empty_scope"] += 1
     return {
         "ok": not failures,
         "quick": quick,

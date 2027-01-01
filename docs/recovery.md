@@ -24,18 +24,22 @@ If the backup failed, stop here. Choose a fresh snapshot name and retry. An exis
 
 Restore to a **new** directory. Both commands refuse an existing destination, even an empty directory. Publishing uses an exclusive directory rename on [Windows](https://docs.python.org/3/library/os.html#os.rename), [Linux](https://man7.org/linux/man-pages/man2/rename.2.html) or [macOS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/stdio.h). Use a local filesystem and runtime that support the operation. Use local files with no symbolic links, junctions or hard links. The commands first build a private staging copy. Verification includes the catalog digest on restore, original file digests, SQLite integrity and foreign keys, and [full evidence checks](deployment.md#verify-a-restored-library) for each tenant. A complete directory appears under the requested name only after the checks pass.
 
+Use a collection with a known current item. Replace `helpdesk`, `manuals` and `E17` with your own tenant, collection and code. For a library without product codes, check a known citation with `omnimind evidence ID` and compare the returned version and text.
+
 ~~~sh
 (
     set -e
     omnimind restore /srv/omnimind/snapshot-01 /srv/omnimind/recovered-01
     export OMNIMIND_HOME=/srv/omnimind/recovered-01
     export OMNIMIND_TENANT=helpdesk
-    omnimind verify
-    omnimind lookup E17 -c manuals
+    omnimind verify -c manuals --require-nonempty
+    omnimind lookup E17 -c manuals --require-hit
 )
 ~~~
 
-Check the installed version with `omnimind --version` before opening the library. If the target is missing, CLI searches, lookups and the embedded MCP server stop without creating a library. Commands that can initialize a new catalog, including `status` and `serve`, should wait until restore succeeds. Choose a tenant, collection and known query actually present in your library. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
+Check the installed version with `omnimind --version` before opening the library. If the target is missing, CLI searches, lookups and the embedded MCP server stop without creating a library. Commands that can initialize a new catalog, including `status` and `serve`, accept `--require-existing` to check for a catalog before starting. Compare the two JSON summaries. `catalog_sha256` and `catalog_bytes` describe the saved catalog. The restored library gets a new internal catalog identity so it builds independent search caches. `revisions` includes historical documents and `objects` counts distinct retained originals. The reported totals should agree across backup and restore.
+
+A valid empty collection passes a regular integrity check. `verify --require-nonempty` also requires a visible revision, including retained history. `lookup --require-hit` requires a current match. To test a specific reference, use `lookup E17 -c manuals --expect-evidence ID` with an evidence ID saved before backup. It must appear within the returned hits (five by default, up to ten with `-n 10`). A failed expectation returns exit status 2. Check `truncated` and the tags before concluding that an item is missing. For an older version use `omnimind evidence ID` directly. A retired version has `is_current: false`. These checks, `versions` and `attachments` can run without the original model weights.
 
 Before switching traffic, select the original encoder, check representative answers and old evidence IDs, open the corresponding media, and test the client grants separately. Keep the previous library intact. Switching a service requires an explicit restart against the recovered directory. Folder synchronization stays idle until you start it. A restore preserves earlier folder ownership, including the original directory identity.
 
@@ -66,8 +70,8 @@ Continue in the same terminal only after a successful preview with the expected 
 
 ~~~sh
 omnimind sync-folder /srv/manuals -c manuals &&
-    omnimind verify --collection manuals &&
-    omnimind lookup E17 -c manuals
+    omnimind verify --collection manuals --require-nonempty &&
+    omnimind lookup E17 -c manuals --require-hit
 ~~~
 
 Compare counts, samples, originals and grants. A rebuild issues new document and evidence IDs. Keep the restored copy available separately for historical citations. For a shared library, account for every tenant, other sources and manual uploads before switching. Until then, keep serving the restored copy. Switch clients to only one library at a time, then start one watcher. Leave `--retire-missing` off until you have checked a new preview.
@@ -76,7 +80,7 @@ Compare counts, samples, originals and grants. A rebuild issues new document and
 
 在能访问数据卷的本机运维终端执行。备份包含**所有租户**的原件、历史版本、向量、预览、媒体关联和同步归属。请仅让有权管理所有租户的人访问备份。服务端继续使用原授权配置，另开独立的本机终端执行以下操作。设置了 `OMNIMIND_ACCESS_FILE`、`OMNIMIND_TOKEN` 或 `OMNIMIND_MCP_TOKEN` 的终端不能运行这两个命令。
 
-以下示例假设 `D:\OmniMind` 已存在，`live` 为现有资料库。请替换为实际路径。备份与恢复的目标目录都必须尚未创建，放在同步范围和原库以外。目录和文件请使用本机普通路径，避开链接和目录联接。发布前后都不会替换已有目录。请使用支持原子无覆盖重命名的本地文件系统及运行环境。
+以下示例假设 `D:\OmniMind` 已存在，`live` 为现有资料库。请替换为实际路径，把 `helpdesk`、`manuals` 和 `E17` 换成库中已有的租户、集合和当前有效的编号。没有编号时，将查询步骤换成 `omnimind evidence 证据ID` 并核对返回的版本和原文。备份与恢复的目标目录都必须尚未创建，放在同步范围和原库以外。目录和文件请使用本机普通路径，避开链接和目录联接。发布前后都不会替换已有目录。请使用支持原子无覆盖重命名的本地文件系统及运行环境。
 
 ~~~powershell
 & {
@@ -91,9 +95,9 @@ Compare counts, samples, originals and grants. A rebuild issues new document and
         if ($LASTEXITCODE -ne 0) { throw '恢复失败，已停止校验' }
         $env:OMNIMIND_HOME = 'D:\OmniMind\recovered-01'
         $env:OMNIMIND_TENANT = 'helpdesk'
-        omnimind verify
+        omnimind verify -c manuals --require-nonempty
         if ($LASTEXITCODE -ne 0) { throw '校验失败，已停止查询' }
-        omnimind lookup E17 -c manuals
+        omnimind lookup E17 -c manuals --require-hit
         if ($LASTEXITCODE -ne 0) { throw '查询失败' }
     } finally {
         $env:OMNIMIND_HOME = $previousHome
@@ -102,10 +106,12 @@ Compare counts, samples, originals and grants. A rebuild issues new document and
 }
 ~~~
 
-- 用 `omnimind --version` 可直接查看安装版本。若目标库不存在，命令行检索、编号查询和内嵌 MCP 服务会停止，不会创建空库。`status` 和 `serve` 可以初始化新库，请等恢复成功后再运行。
+- 用 `omnimind --version` 可直接查看安装版本。若目标库不存在，命令行检索、编号查询和内嵌 MCP 服务会停止，不会创建空库。`status` 和 `serve` 默认可新建库，升级时使用 `--require-existing`，启动前会检查目录中的数据库。
 - 备份期间仍可检索。复制数据库和所需原件时，发布、撤回与删除操作会等待写锁，等待超过 120 秒可能超时。建议在业务低峰操作。压缩和完整校验在备份副本中进行，不占用原库的写锁。
 - 备份读取 SQLite 已提交的变更，保留可回查的历史资料。相同摘要和扩展名的原件只复制一份。授权文件、外部配置、权重、临时目录与检索缓存需分别管理。备份本身含原始资料和用户填写的来源信息，应放在受保护的存储中，另存一份到独立设备。摘要用于发现损坏，只恢复来源可信的备份。
-- 两次输出的摘要、租户数、版本数、片段数和原件数应一致。恢复后会生成新的内部资料库标识，原证据编号保持不变。示例中的租户、集合与故障码需要换成自己的已知样例。
+- 两次输出的摘要、租户数、版本数、片段数和原件数应一致。恢复后会生成新的内部资料库标识，原证据编号保持不变。
+- 空集合也能通过普通的完整性校验。`verify --require-nonempty` 要求能看到至少一个资料版本，包含保留的历史版本。`lookup --require-hit` 要求当前版本中能查到编号。两项检查未达到要求时，命令以状态码 2 退出。
+- 备份前记下 `evidence_id`，恢复后可用 `omnimind lookup E17 -c manuals --expect-evidence 证据ID` 要求返回相同的引用。默认查前 5 条，最多用 `-n 10` 查前 10 条。未通过时先看 `truncated` 和筛选条件。查历史引用请用 `omnimind evidence 证据ID`，`is_current` 为 `false` 表示已不是当前版本。以上检查和 `versions`、`attachments` 都不需要加载原模型。
 - 完整校验后，按原配置选用编码器，逐一确认授权、检索、历史引文和原件。恢复不会修改原库，也不会切换流量。确认可用后再单独重启服务并指定恢复目录。
 
 ### 源盘更换后如何恢复同步
@@ -146,9 +152,9 @@ omnimind sync-folder D:\Manuals -c manuals --dry-run
     $ErrorActionPreference = 'Stop'
     omnimind sync-folder D:\Manuals -c manuals
     if ($LASTEXITCODE -ne 0) { throw '同步失败' }
-    omnimind verify --collection manuals
+    omnimind verify --collection manuals --require-nonempty
     if ($LASTEXITCODE -ne 0) { throw '校验失败' }
-    omnimind lookup E17 -c manuals
+    omnimind lookup E17 -c manuals --require-hit
     if ($LASTEXITCODE -ne 0) { throw '查询失败' }
 }
 ~~~
@@ -167,14 +173,26 @@ omnimind --version
 ~~~
 
 3. Pause ingestion, watchers and writes. Stop the old servers and local MCP processes. Take a [pre-upgrade snapshot](#take-a-snapshot) of the original directory **before** opening it with the new server. Use the new owner CLI for older releases without `backup`.
-4. Set the original library path, tenant and encoder. Run `omnimind verify` and check known citations and collections. Point the service, CLI and MCP clients to the new installation and the same library. On Windows use the [explicit launcher](#windows) below. Resume one watcher per source after checking the preview. Keep the original environment and snapshot until rollback is no longer needed.
+4. Set the original library path, tenant and encoder. Run `omnimind verify` and check known citations and collections. Point the service, CLI and MCP clients to the new installation and the same library. For a shared service follow [service startup](#service-startup) below. For the Windows desktop shortcut use the [explicit launcher](#windows). Resume one watcher per source after checking the preview. Keep the original environment and snapshot until rollback is no longer needed.
 
 ### 升级现有安装
 
 1. 记下各服务的资料库绝对路径、租户、授权和模型配置。保留旧源码和旧 Python 环境，方便回滚。
 2. 在目标版本的**独立源码目录**中按[安装说明](../README.zh-CN.md#在本机运行)新建虚拟环境。装好程序和原有的可选依赖就停下，暂不启动服务。安装 wheel 时把 `.` 换成文件路径。在新环境中运行上面三条命令，核对依赖、程序路径和版本。
 3. 暂停导入、文件夹轮询和写入，停掉旧服务和本地 MCP 进程。新版服务打开原库前，按[备份步骤](#中文说明)取得升级前快照。旧版没有 `backup` 命令时，可用新环境中的管理命令备份。
-4. 指定原库绝对路径、租户和编码器，运行 `omnimind verify`。确认旧引用可以打开、资料集合正确，再让命令行、服务和 MCP 客户端连接新版并沿用原库。先对已有同步记录执行 `--resume --dry-run`，核对通过后，每个来源只恢复一份轮询。保留旧环境和升级前快照，便于回滚。
+4. 指定原库绝对路径、租户和编码器，运行 `omnimind verify`。确认旧引用可以打开、资料集合正确，再让命令行、服务和 MCP 客户端连接新版并沿用原库。共享部署请按下方[服务启动说明](#service-startup)操作。先对已有同步记录执行 `--resume --dry-run`，核对通过后，每个来源只恢复一份轮询。保留旧环境和升级前快照，便于回滚。
+
+### Service startup
+
+For LampOS, custom rerankers or model services, run the following command in the service environment on Windows or Linux. Set the absolute `OMNIMIND_HOME`, original model and tenant settings, and the service's access and integration settings first. Keep any existing host and port options. The desktop launcher clears inherited service settings, including LampOS and reranking. Check a known citation through each actual client after startup.
+
+LampOS、自定义重排和外接模型服务请在原服务环境中启动，Windows 和 Linux 都适用。先在新版环境中恢复原库的绝对路径 `OMNIMIND_HOME`、租户、模型、授权和集成配置，按需沿用原地址和端口。桌面启动器会清除包括 LampOS 和重排在内的部分服务配置。启动后请从每个客户端分别核对一条已知引用。
+
+~~~sh
+omnimind serve --require-existing
+~~~
+
+The startup check rejects a missing, empty or unrecognized catalog. Verify the contents before cutover. 启动前会检查数据库是否存在、是否为零字节、结构能否辨认。切换前仍需核对具体资料和授权。
 
 ### Windows
 

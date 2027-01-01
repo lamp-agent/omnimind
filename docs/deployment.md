@@ -76,10 +76,10 @@ After restoring into a separate directory, point `OMNIMIND_HOME` at that copy. S
 
 ```sh
 omnimind verify --quick
-omnimind verify --collection exhibit
+omnimind verify --collection exhibit --require-nonempty
 ```
 
-The command opens the existing database read-only without loading a model. It checks visible revisions including retired ones, original file presence and size, segment positions and counts, vector dimensions and the presence of full-text index rows. A full run also computes original SHA-256 digests and checks vector norms. The JSON report includes up to 20 example document IDs. Exit status 2 indicates failed checks. Confirm that the reported counts match the expected library, since a valid empty grant can see zero items. To check other tenants, repeat with their grants. A clean report does not check model semantics, the content of sparse postings or the accuracy of previews.
+The command opens the existing database read-only without loading a model. It checks visible revisions including retired ones, original file presence and size, segment positions and counts, vector dimensions and the presence of full-text index rows. A full run also computes original SHA-256 digests and checks vector norms. The JSON report includes up to 20 example document IDs. Exit status 2 indicates failed checks. With `--require-nonempty`, zero visible revisions also fail the check. Confirm the reported counts and check a current citation before [restarting a shared service](recovery.md#service-startup) with `omnimind serve --require-existing`. To check other tenants, repeat with their grants. A clean report does not check model semantics, the content of sparse postings or the accuracy of previews.
 
 ## Operational limits
 

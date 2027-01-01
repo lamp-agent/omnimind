@@ -23,6 +23,56 @@ def run_node(script: str) -> None:
     )
 
 
+def test_copy_citation_accepts_one_complete_line_or_a_bare_id():
+    run_node(
+        r"""
+        const {citationId} = createSourceTools({});
+        const id = 'f7ab90cd'.repeat(4);
+        assert.equal(citationId('  ' + id.toUpperCase() + '\n'), id);
+        const line = '手册 · 指南 · 第 2 页 · 客服 · v17 · ' + id;
+        assert.equal(citationId(line), id);
+        assert.equal(citationId('Poster.png · Gallery · v1 · ' + id), id);
+        assert.equal(citationId('Clip · 0:01 – 0:04 · Media · v2 · ' + id), id);
+        for (const bad of ['', ' ', id.slice(1), id + '0', 'z'.repeat(32), '/api/evidence/' + id,
+                           'Title · ' + id, line + '?query', line + '\n' + line, id + '\n' + id])
+          assert.equal(citationId(bad), null);
+        """
+    )
+
+
+def test_saved_citation_checks_exact_ids_and_only_tries_files_on_not_found():
+    run_node(
+        r"""
+        const id = 'a'.repeat(32), file = 'b'.repeat(32);
+        const saved = {id, document_id:file, is_current:false, version:1};
+        const paths = [];
+        const job = new AbortController();
+        const answers = [saved, 404, {id:file, version:2}, 401, 403, 429, 500, {id:file}, 404];
+        const api = async (path, {signal}) => {
+          assert.equal(signal, job.signal);
+          paths.push(path);
+          const item = answers.shift();
+          if (typeof item === 'number') throw Object.assign(new Error(), {status:item});
+          return item;
+        };
+        const {resolveCitation} = createSourceTools({api, t:(_,en)=>en, enc:encodeURIComponent});
+        (async () => {
+          assert.equal(await resolveCitation(id, job.signal), saved);
+          assert.deepEqual(await resolveCitation(file, job.signal), {id:file, version:2});
+          assert.deepEqual(paths, ['/api/evidence/'+id, '/api/evidence/'+file, '/api/documents/'+file]);
+          for (const status of [401,403,429,500])
+            await assert.rejects(resolveCitation(id, job.signal), {status});
+          await assert.rejects(resolveCitation(id, job.signal), /does not match/);
+          const late = resolveCitation(file, job.signal);
+          job.abort();
+          await assert.rejects(late, {status:404});
+          assert.equal(paths.length, 9);
+          assert.equal(paths.filter(path => path.includes('/documents/')).length, 1);
+        })().catch(err => {console.error(err); process.exitCode=1;});
+        """
+    )
+
+
 def test_exact_unicode_offsets_and_region_identity():
     run_node(
         r"""

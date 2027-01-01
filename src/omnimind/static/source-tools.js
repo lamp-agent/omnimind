@@ -15,6 +15,26 @@ function createSourceTools({
   count,
   details,
 }) {
+  function citationId(value) {
+    // Accept a single ID or the text made by Copy citation. Only the ID identifies the source.
+    const match = value.trim().match(/^(?:.+ · v[1-9]\d* · )?([0-9a-f]{32})$/i);
+    return match ? match[1].toLowerCase() : null;
+  }
+
+  async function resolveCitation(id, signal) {
+    // A file and a passage have the same ID format. Never retry a denial or a network error.
+    let doc;
+    try {
+      doc = await api('/api/evidence/' + enc(id), { signal });
+    } catch (error) {
+      if (signal.aborted || error.status !== 404) throw error;
+      doc = await api('/api/documents/' + enc(id), { signal });
+    }
+    if (doc?.id !== id)
+      throw new Error(t('返回的编号与引用不符。', 'The returned ID does not match the citation.'));
+    return doc;
+  }
+
   function sourceRanges(record, doc, ranges) {
     if (!ranges.length || doc.id !== record.id || typeof doc.text !== 'string') return [];
     if (
@@ -567,6 +587,8 @@ function createSourceTools({
   }
 
   return {
+    citationId,
+    resolveCitation,
     sourceRanges,
     addScopeRanges,
     tableHeader,

@@ -1,3 +1,39 @@
+/* Open a saved citation from any view. */
+#openCitation kbd {
+  width: auto;
+  padding: 0 4px;
+}
+#citationInput {
+  resize: vertical;
+  min-height: 4.6em;
+  font-weight: 400;
+}
+#citationInput[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+@media (max-width: 1080px) {
+  #openCitation kbd {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  #citationInput {
+    font-size: 16px;
+  }
+}
+@media (max-height: 520px) {
+  #sidebar {
+    overflow-y: auto;
+  }
+  #nav {
+    margin: 4px 0 8px;
+  }
+  #shelves {
+    overflow: visible;
+    flex: none;
+  }
+}
+
 /* Source panels use the exact preview dimensions for normalized evidence coordinates. */
 .source-preview {
   margin: 12px 0 16px;

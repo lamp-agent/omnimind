@@ -4,6 +4,12 @@
 
 在本机运行 `omnimind serve` 后，打开[工作台](http://127.0.0.1:8765/)。使用其他端口时按启动窗口显示的地址打开。选择左侧的知识库，再在检索框下选择快捷方式，或用检索策略菜单切换模式。
 
+## 打开保存的引用
+
+在片段或文件详情里点「复制引用」。下次在侧栏点「打开引用」或按 **Alt+O**，粘贴整条引用，按 **Enter** 打开。手机上先展开左上角菜单。也可以直接粘贴 Agent 返回的 32 位证据 ID 或文件 ID。按 **Esc** 关闭。
+
+工作台按编号读取你有权查看的原版本，不受左侧当前知识库筛选的限制。证据 ID 打开原片段，文件 ID 打开整份文件的详情。资料更新或撤下后，保留的原版本会标出「历史版本」。粘贴文字里的标题、页码和时间只供参考。音视频回到片段起点，逐字位置可用[逐字定位](moment-quotes.md)核对。没有访问权限或原版本已删除时，无法打开引用。
+
 ## 怎样查证一条工单
 
 1. 给手册添加型号和固件标签，例如 `Model-X` 和 `v2`。在同一条目里用独立行记录 `故障码: E17` 和 `处理办法: 打开帮助页`。
@@ -48,6 +54,12 @@
 ## Workspace
 
 Start `omnimind serve` and open the [local workspace](http://127.0.0.1:8765/), or use the address printed at startup. Choose a collection, then select a shortcut below the search box or use the search method menu.
+
+### Open a saved citation
+
+Select **Copy citation** on a passage or file. Choose **Open citation** in the sidebar or press **Alt+O**, paste the whole line and press **Enter**. On mobile, open the menu at the top left first. A 32-character evidence ID opens the passage. A file ID opens the file details. Press **Esc** to close.
+
+The workspace uses the ID to fetch the cited revision from any collection you can read, regardless of the sidebar filter. The title, page and times in the pasted text are for reference. For audio or video, the player opens the segment. Use [Find quote](moment-quotes.md) for a more precise time. Superseded or withdrawn material appears as a **Historical revision** while retained. Deleted revisions and material outside your current access are unavailable.
 
 ### Check a ticket
 

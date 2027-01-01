@@ -188,6 +188,28 @@ The adapter verifies the raw HTTP body signature and the signed runtime passport
 
 ## 3. Approve and install the tools
 
+### Create a manual assistant
+
+This example uses the [LampOS Agent API at this revision](https://github.com/lamp-agent/lampos/tree/366ac20b255fabe5bb7c7596908f32ecfbc36987). First add `manual-expert` to the `support` application's `allowed_agent_ids`. For a static configuration, edit its entry in `tenant_apps`. The list with the same name on each Runtime endpoint governs tool calls. Configuring only those endpoints can still leave Agent creation blocked with HTTP 403.
+
+If you already have an Agent, use its ID and instructions and proceed to installation. For a first run, create an assistant visible to users of a separate test application. From the trusted backend, send this JSON to `POST /v1/agent-api/agents` with `Content-Type: application/json`. Use the application's management credentials. Send `X-Lamp-App-Key` and identify the publisher in `X-Lamp-User-ID` and `X-Lamp-Actor-ID`. Keep the key on the backend.
+
+```json
+{
+  "agent_id": "manual-expert",
+  "visibility": "PUBLIC",
+  "archetype": "TASK_SPECIALIST",
+  "version": {
+    "system_prompt": "Find the manual with omnimind_search. Open the matching evidence_id with omnimind_evidence. Quote the passage and give its version and complete evidence ID. If evidence is missing, say what is missing.",
+    "harness_defaults": {"max_recent_turns": 1, "max_steps": 5, "max_run_tool_calls": 4}
+  }
+}
+```
+
+Expect HTTP 201. For code lookups across a shared manual and separate private notes, see the [two-Agent example](agents/README.md#two-agents-in-one-application) before choosing a manifest.
+
+### Install the full extension
+
 Copy [runtime.example.yaml](runtime.example.yaml) and [lamp-extension.yaml](lamp-extension.yaml) to the deployment directory. In both copies, replace the sample URLs with the configured origin plus their respective paths. Update the approved app and Agent IDs. Merge the destinations into Runtime's `remote_tools.endpoints` and deploy that configuration. The extension alone cannot add a new trusted destination.
 
 For the business app, use LampOS's authenticated management flow. From the trusted business backend, send the **unwrapped YAML file** to the following endpoint using the application's normal server-side identity headers.
@@ -205,7 +227,29 @@ From 1.10.x, update the manifest to use `require_channels` and check each media 
 
 From 1.8.x, also register `/integrations/lampos/lookup` and `/integrations/lampos/review`. Earlier versions should check all destinations against the Runtime example, including `sequence` and `moments`.
 
-The business client can continue posting to `/v1/agent-api/agents/manual-expert/messages`. To remove this binding, use `DELETE /v1/agent-api/plugins/omnimind?app_id=support`.
+### Ask a question and verify the response
+
+From the backend, send this JSON to `POST /v1/agent-api/agents/manual-expert/messages`. Keep the application key and change the user and actor headers to the actual account and participant, both `customer-42` in this example. Use fresh IDs for each new test conversation and save the request before submitting it.
+
+```json
+{
+  "external_session_key": "guide-demo-01",
+  "external_message_id": "guide-question-01",
+  "upsert_session": true,
+  "topology": "GROUP",
+  "text": "Where is the Tide sound exhibit? Check the manual, quote it and include its version and evidence ID."
+}
+```
+
+1. **HTTP 202 confirms acceptance.** Save the receipt's `run_id` and `session_id`. When `duplicate` is true, check the original request. If submission times out, reconcile it before retrying.
+2. As the same account and participant, poll `GET /v1/agent-api/runs/{run_id}` with a deadline. Handle failures, pending approvals or a timeout before proceeding. On `COMPLETED`, read `GET /v1/agent-api/sessions/{session_id}/events?limit=100`. Match tool calls to results and the final reply for this run. Page through longer histories.
+3. The field guide places the exhibit in the North Hall on level two. Compare the search hit and reopened passage by `evidence_id`, version and quote. Leave the answer unverified if the corresponding tool records are missing. See the dedicated receipt readers for [tickets](../../docs/lampos-tickets.md) and [policies](../../docs/lampos-policies.md).
+
+### Update a manual or withdraw access
+
+Publish a revision with the same knowledge tenant, collection and source identifier. Ask the Agent to search again and open the saved ID with `omnimind_evidence`. New searches should find the new revision. The old citation should show `is_current=false` while retained and accessible. The tool returns a passage and its location. Use an authorized desk session to inspect the original PDF or play the media. See the [shared revision check](../../docs/shared-library.md#check-a-revision-and-revoke-access).
+
+To withdraw access for one participant or Agent, remove its matching `grants` entries and replace the OmniMind configuration atomically. Recheck both search and saved references. Earlier replies remain in the conversation. To uninstall the full extension **for the whole app**, use its management identity to call `DELETE /v1/agent-api/plugins/omnimind?app_id=support` and check the inventory again. Uninstalling leaves the OmniMind library and grant file in place.
 
 ## 4. Verify each layer
 
@@ -247,7 +291,9 @@ An editor uses the HTTP API to change the opening time for `ALD-77` from 10:00 t
 
 Send a question about the test manual through the business Agent API. Verify a search call, a matching evidence ID, the cited version, and a page or timestamp when available. For the included field guide, ask “Where is the Tide sound exhibit?” and check for the North Hall on level two. Repeat with a separate, ungranted participant. A listing in the plugin inventory alone does not exercise remote delivery.
 
-| Status | Check |
+These statuses travel from OmniMind to LampOS Runtime. The business client may already have received HTTP 202 when a tool failure appears in the run history.
+
+| Tool request status | Check |
 | --- | --- |
 | 401 | Pinned runtime public keys, signed body, exact public URL, clock and tool name |
 | 403 | App, Agent, account, participant, collection and explicit tool grant. For a media question, also check the operator opt-in. |
