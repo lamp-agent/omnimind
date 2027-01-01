@@ -284,6 +284,29 @@ def tour(
         output(report)
 
 
+@app.command("mcp-check")
+def check_mcp(
+    code: Annotated[
+        str | None, typer.Option("--code", help="Look up this code and reopen a current citation.")
+    ] = None,
+    collection: Library = None,
+    expect_evidence: Annotated[
+        str | None,
+        typer.Option(
+            "--expect-evidence",
+            help="Require this evidence ID among the first ten results for --code.",
+        ),
+    ] = None,
+):
+    """Test the read-only MCP bridge to an existing shared service without an AI client."""
+    from .mcp_check import check_bridge
+
+    result = check_bridge(code, collection, expect_evidence)
+    output(result)
+    if not result["ok"]:
+        raise typer.Exit(2)
+
+
 @app.command("lookup")
 def lookup_code(
     code: str,

@@ -55,6 +55,30 @@ A network error never switches the client to an embedded index. Media query
 bytes travel to the configured server. The client receives short previews,
 selected evidence and citations.
 
+### Check a shared connection
+
+Set the four bridge variables in a private terminal on the client machine. Run these commands from the environment you plan to use for `omnimind-mcp`. Substitute a readable collection, an exact code and a current evidence ID.
+
+```sh
+omnimind mcp-check
+omnimind mcp-check -c manuals
+omnimind mcp-check --code E17 -c manuals --expect-evidence ID
+```
+
+The first check launches a fresh stdio bridge, verifies the local tool list and calls `kb_collections` on the configured service. An empty library can pass. The second also requires current material in the named collection. With `--code`, the bridge asks `kb_lookup` for up to ten matches. It selects the specified ID or the first hit if you omit `--expect-evidence`. It then calls `kb_evidence` to verify that the reference still points to the same current document, revision and collection. A revision published between these calls can make this check fail even when the historical ID still opens.
+
+A successful check returns exit status 0. A failed check returns 2. The JSON report omits the token, query and returned text. These are ordinary service requests subject to quotas and auditing. This command requires a remote bridge configuration, even on the same machine. It never switches to an embedded database.
+
+| Failure stage | What to check |
+| --- | --- |
+| `configuration` or `startup` | Check the four environment variables, code syntax and local Python installation. |
+| `tools` | Check that the local CLI and stdio bridge come from the same release. |
+| `collections` | Check the service address, grant, tenant, exact set of collections and service limits. |
+| `collection` or `lookup` | Confirm a current document is visible, the code is complete and any required ID is in the first ten hits. |
+| `evidence` or `shutdown` | Recheck the current revision and grant, or check that the client process exits normally. |
+
+Also verify tool discovery in each host. Check [Codex MCP status](https://developers.openai.com/codex/mcp/), run [`claude mcp get omnimind`](https://code.claude.com/docs/en/mcp) in Claude Code, or run [`openclaw mcp probe omnimind`](https://docs.openclaw.ai/cli/mcp/registry) with the test Gateway stopped. Ask each host to look up the same code and reopen its citation. A successful connection alone does not exercise the grant.
+
 ## Embedded mode
 
 1. Install the project and index some material using the [quickstart](../README.md).
@@ -480,6 +504,10 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 并安全注入 `OMNIMIND_MCP_TOKEN`。远程使用 HTTPS，同机可用回环 HTTP。
 每次调用由服务器核对只读授权，租户和集合必须完全相同，令牌范围过大或过小都会拒绝。
 客户端无需准备同一份资料或模型。图片、音频和视频查询会发送到指定服务器。
+
+**接入前先核验。** 在客户端终端设置上述四个变量。先运行 `omnimind mcp-check`，检查同一环境里的 stdio 进程、工具清单和真实服务授权。空库也能通过这一步。要核对资料，运行 `omnimind mcp-check --code E17 -c manuals`，把编号和集合换成自己能读的内容。可另加 `--expect-evidence 证据ID` 指定已知的当前引用。命令会查前十条，再打开原文，检查文件、集合和版本。如果两次读取之间手册被替换，旧证据仍能打开，核验会失败。成功返回 0，失败返回 2。报告只给出阶段和统计信息，服务端仍按正常请求计量和审计。
+
+通过后再在宿主中核对工具。Codex 连接状态、Claude Code 的 `claude mcp get omnimind` 和 OpenClaw 的 `openclaw mcp probe omnimind` 用于检查各自配置。OpenClaw 的主动探测请在网关未启动的测试配置中进行。最后用同一个编号和引用在各自对话中再查一次。
 
 **本机直读索引。** 将以上本机示例中的可执行文件和数据目录换为客户端机器上的绝对路径。
 先确认 `OMNIMIND_HOME` 下有预期的 `catalog.sqlite3`。文件缺失时内嵌 MCP 会停止。新库请先导入资料。
