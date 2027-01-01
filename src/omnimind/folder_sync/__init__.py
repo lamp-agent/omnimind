@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..media import modality_for
 from ..originals import Changed, InvalidOriginal, Originals
 from ..storage import ClockNotAdvanced, scope
 from ..types import Principal
@@ -68,7 +67,8 @@ def _publish(catalog, tree, key, row, tags, check_grant, dry_run, originals):
         row
         and row["retired_at"] is None
         and row["title"] == title
-        and row["extractor"] == catalog.kb._extractor_for(modality_for(path))
+        and row["suffix"] == suffix
+        and row["same_extraction"]
         and row["size"] == fingerprint[2]
         and json.loads(row["tags"]) == tags
     ):

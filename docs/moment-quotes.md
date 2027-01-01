@@ -55,7 +55,7 @@ A hit can include a `voice` from the source's [WebVTT voice span](https://www.w3
 
 - Use a complete, case-sensitive label of 1–80 printable characters without surrounding spaces. Runs of ordinary spaces count as one. Use `any` or `subtitle` for `channel`. The label filter excludes unlabeled cues and speech transcripts.
 - Import a `.vtt` file or media with a selected WebVTT track. Use a single outer `<v Name>` span or separate, explicitly closed spans. Ambiguous attributions are omitted. Plain text names and SRT prefixes do not supply labels.
-- Existing revisions retain their original evidence. To try the filter with older material, import the original into a separate test library using the new version. An unchanged file can reuse its previous revision.
+- For existing libraries, upload the same file with the same source and collection, or preview and publish the original [folder sync](folder-sync.md). On the first import under this parser version, WebVTT files and recordings with indexed subtitles get a new revision, even if the bytes are identical. This includes recordings with other subtitle formats. The new parser reads the labels provided by WebVTT. It cannot add missing names. Older citations still open the earlier text. Further imports reuse the revision if nothing else changes.
 
 ### Search across Chinese scripts
 
@@ -184,7 +184,7 @@ omnimind quotes "周四能交海报" --voice "顾言" -c meetings
 
 只有新导入的 WebVTT 文件或读到的 WebVTT 内嵌字幕轨能提供署名。整段由同一人说时，可写 `<v 顾言>周四交初稿。`。多人共用一条字幕时，请分别用 `<v 姓名>…</v>` 包住每个人的话。时间仍以原字幕为准。署名取自文件，无法验证说话人的真实身份。未署名、归属不清或只有转写时，按姓名筛选会跳过这些内容。
 
-旧版已入库的资料保留原来的证据。重复导入未修改的文件可能沿用原版本。要用旧资料试验署名检索，可将原件导入独立的测试库。
+旧库可以原地更新。手动导入的文件用原知识库和原来源再上传一次。[目录同步](folder-sync.md#同步本地文件夹)的文件请保留原目录和标签，先预演再同步。新版解析器首次处理旧库的 WebVTT 文件或已索引内嵌字幕的音视频时，即使字节相同也会发布新版本。其他格式的内嵌字幕也会重新解析，只有 WebVTT 原件中明确的署名才能用于筛选。旧引用仍能打开当时的文字。之后没有变化的文件会复用新版本。
 
 ## Finding a recording within a longer track
 

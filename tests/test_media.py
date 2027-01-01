@@ -360,6 +360,36 @@ def test_same_webvtt_voices_follow_a_cue_across_a_video_cut(tmp_path, monkeypatc
         assert not locate_quotes(kb, who, wrong)["hits"]
 
 
+def test_caption_upgrade_reprocesses_embedded_cues_but_skips_plain_video(tmp_path, monkeypatch):
+    from omnimind._media import text
+
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    who = Principal("local", frozenset({"*"}), True)
+    payload = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.200\n<v Alex>The north entrance.</v>\n\n"
+    path = _captioned_movie(tmp_path, "webvtt", payload)
+    plain = tmp_path / "original.mkv"
+    with closing(KnowledgeBase(tmp_path / "library")) as kb:
+        with monkeypatch.context() as old:
+            old.setattr(text, "voice_turns", lambda raw, limit: [(raw, None)])
+            old.setattr(kb, "_extractor_for", lambda *args: kb._extractor)
+            uncaptioned = kb.ingest(who, plain, "meeting")
+            first = kb.ingest(who, path, "meeting", tags=["guide"], title="Briefing")
+        query = MomentQuoteRequest(phrase="north entrance", voice="Alex")
+        assert not locate_quotes(kb, who, query)["hits"]
+        old_id = kb.segments(who, first["id"])[0]["id"]
+        assert kb.ingest(who, plain, "meeting") == uncaptioned
+        current = kb.ingest(who, path, "meeting", keep_title=True, keep_tags=True)
+        assert current["version"] == 2
+        assert current["title"] == first["title"] and current["tags"] == first["tags"]
+        assert current["sha256"] == first["sha256"]
+        assert kb.ingest(who, path, "meeting", keep_title=True, keep_tags=True) == current
+        assert not kb.evidence(who, old_id)["is_current"]
+        hits = locate_quotes(kb, who, query)["hits"]
+        assert len(hits) == 2 and all(hit["document_id"] == current["id"] for hit in hits)
+        assert all(hit["voice"] == "Alex" and hit["version"] == 2 for hit in hits)
+
+
 @pytest.mark.parametrize("pause", [False, True])
 def test_adaptive_sound_boundaries(tmp_path, pause):
     path = tmp_path / "ambience.wav"

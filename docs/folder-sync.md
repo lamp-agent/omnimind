@@ -31,6 +31,8 @@ When continuing an existing sync, add `--resume` to any of these commands. This 
 - The CLI follows the configured ingestion pipeline. Processing a file can involve an external encoder if you configured one. Sync never writes into the source tree.
 - A file being replaced during import can be retried on the next pass. Successful files stay published when another file fails.
 
+When upgrading a library, preview with the original folder, collection and tags. The first scan with the [caption parser](moment-quotes.md) can report an update for an unchanged WebVTT file or a recording with indexed subtitles. Publishing refreshes its evidence in a new revision. A recording without indexed subtitles will keep its IDs if only this parser changed. Allow time to index captioned recordings again.
+
 ## Missing, renamed and restored files
 
 By default, a missing file stays searchable and appears under `missing`. To withdraw missing documents from current results, preview and apply the following commands.
@@ -91,6 +93,8 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 单次运行输出一份 JSON 报告，有条目失败时退出码为 1。轮询模式每轮输出一行完整的 JSON，便于收集运行记录。[备份和恢复](recovery.md)可以同时保留历史版本与同步归属。
 
 **接续原有同步时可以加 `--resume`。** 预演、实际同步和每轮轮询都会检查这个目录在指定租户和集合下是否发布过文档，已撤下的版本也算。若库不存在，命令会停止。若目录没有对应的记录，本轮会报告 `sync_history_not_found`，不会把文件当成首次导入。空目录的首次扫描和一次性上传都不会建立这段历史。请先核对路径、租户和集合，再按[恢复步骤](recovery.md#源盘更换后如何恢复同步)处理。
+
+升级后，建议按原来的目录、知识库和标签先运行一次预演。新版[字幕解析器](moment-quotes.md#音视频原话定位)首次处理旧库的 WebVTT 文件或已提取内嵌字幕的音视频时，即使原件相同，也会报告更新。发布后可以用新版证据核实署名。请为重新索引较长的音视频预留时间。未提取到字幕的录音和视频会保留原编号，除非另有变化。
 
 **默认保留缺失文件。** 删除本地文件后，报告会标记 `missing`，当前知识库仍能查到它。改名按新路径入库，旧路径沿用缺失处理规则。需要从当前检索结果撤下旧文件时，先用 `--retire-missing --dry-run` 查看待撤下的清单，再去掉 `--dry-run`。原件、历史版本和旧引用仍可回查。原路径重新出现时，以新版本继续发布。
 

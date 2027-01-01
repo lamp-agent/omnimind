@@ -51,6 +51,47 @@ def _tick(n):
     return f"2025-06-01T00:00:00.{n:06d}+00:00"
 
 
+def test_caption_upgrade_is_incremental_and_retains_previous_citations(kb, folder, monkeypatch):
+    from omnimind._media import text
+    from omnimind.moment_quotes import MomentQuoteRequest, locate_quotes
+
+    put(
+        folder,
+        "session.VTT",
+        "WEBVTT\n\n00:02.000 --> 00:04.000\n<v Ren>Is the desk open?</v>\n"
+        "<v Lin>The desk opens at nine.</v>\n",
+    )
+    put(folder, "plain.srt", "1\n00:00:02,000 --> 00:00:04,000\nThe desk opens at nine.\n")
+    put(folder, "memo.txt", "unchanged memo")
+    # Older parsers removed voice tags and kept the two lines in a single cue.
+    with monkeypatch.context() as old:
+        old.setattr(text, "voice_turns", lambda raw, limit: [(raw, None)])
+        old.setattr(kb, "_extractor_for", lambda *args: kb._extractor)
+        assert run(kb, folder)["counts"]["added"] == 3
+    docs = {doc["title"]: doc for doc in kb.documents(READER)}
+    previous = docs["session.VTT"]
+    [cue] = kb.segments(READER, previous["id"])
+    request = MomentQuoteRequest(phrase="opens at nine", voice="Lin")
+    assert locate_quotes(kb, READER, request)["hits"] == []
+    before = epoch(kb)
+    preview = run(kb, folder, dry_run=True, resume=True)
+    assert preview["ok"] and preview["counts"]["updated"] == 1
+    assert preview["counts"]["unchanged"] == 2 and epoch(kb) == before
+    change = run(kb, folder, resume=True)
+    assert change["ok"] and change["counts"]["updated"] == 1
+    assert change["counts"]["unchanged"] == 2
+    [hit] = locate_quotes(kb, READER, request)["hits"]
+    assert hit["version"] == 2 and hit["voice"] == "Lin"
+    assert hit["start"] == 2 and hit["end"] == 4
+    old_cue = kb.evidence(READER, cue["id"])
+    assert not old_cue["is_current"] and old_cue["text"] == cue["text"]
+    assert kb.document(READER, hit["document_id"])["sha256"] == previous["sha256"]
+    new_epoch = epoch(kb)
+    assert run(kb, folder, resume=True)["counts"]["unchanged"] == 3
+    assert epoch(kb) == new_epoch
+    assert kb.evidence(READER, hit["evidence_id"])["is_current"]
+
+
 def test_repeated_and_reversed_ticks_never_overlap_revision_intervals(kb, folder, monkeypatch):
     ticks = iter(map(_tick, (2, 2, 1, 3, 2, 4, 4, 5)))
     waits = []

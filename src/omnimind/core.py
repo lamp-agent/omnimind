@@ -170,12 +170,29 @@ class KnowledgeBase(Catalog):
             raise ValueError("No indexable segments")
         return count
 
-    def _extractor_for(self, kind: str) -> str:
+    def _extractor_for(self, kind: str, suffix: str = "", *, legacy_captions=False) -> str:
         if self._rgb_images and kind == "image":
             return self._extractor + _RGB_SUFFIX
+        version = self._extractor
+        if not legacy_captions and (suffix == ".vtt" or kind in {"audio", "video"}):
+            version += "/caption-turns-v2"
         if kind in {"audio", "video"} and getattr(self.enricher, "asr", None):
-            return self._extractor + "/asr-alignment-v2"
-        return self._extractor
+            version += "/asr-alignment-v2"
+        return version
+
+    def _same_extraction(self, db: sqlite3.Connection, row: sqlite3.Row) -> bool:
+        """Keep uncaptioned recordings when only the subtitle parser has changed."""
+        kind, suffix = row["modality"], row["suffix"]
+        if row["extractor"] == self._extractor_for(kind, suffix):
+            return True
+        if kind not in {"audio", "video"} or row["extractor"] != self._extractor_for(
+            kind, suffix, legacy_captions=True
+        ):
+            return False
+        return not db.execute(
+            "SELECT 1 FROM chunks WHERE doc=? AND json_array_length(meta, '$.subtitles') > 0 LIMIT 1",
+            (row["id"],),
+        ).fetchone()
 
     def ingest(
         self,
@@ -198,7 +215,6 @@ class KnowledgeBase(Catalog):
         scope(who, collection)
         path = Path(path)
         kind = media.modality_for(path)
-        extractor = self._extractor_for(kind)
         title = (title or path.name).strip()
         source = (source or path.name).strip()
         if any(not v or len(v) > 512 or "\x00" in v for v in (title, source)):
@@ -209,6 +225,7 @@ class KnowledgeBase(Catalog):
             raise ValueError("Invalid tags")
         tags = list(dict.fromkeys(t.strip() for t in (tags or [])))
         suffix = path.suffix.lower()
+        extractor = self._extractor_for(kind, suffix)
         if path.is_symlink() or not path.is_file():
             raise ValueError("Expected a regular file")
         originals = _originals or Originals(self.objects, full=True)
@@ -248,8 +265,9 @@ class KnowledgeBase(Catalog):
                     old["suffix"],
                     old["title"],
                     old["tags"],
-                    old["extractor"],
-                ) != (signature, suffix, title, encoded, extractor):
+                ) != (signature, suffix, title, encoded):
+                    return False
+                if not self._same_extraction(db, old):
                     return False
                 if old["size"] != size:
                     raise InvalidOriginal
