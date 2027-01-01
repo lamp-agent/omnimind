@@ -31,6 +31,21 @@ For fault codes, grant the LampOS Agent `omnimind_lookup` and `omnimind_review`.
 
 Before opening the chat client, [test its read grant](mcp.md#check-a-shared-connection) with `omnimind mcp-check --code E17 -c published-manuals`. Replace `E17` with an actual code in the manual.
 
+## Link a business answer to the desk
+
+Use the browser-facing address configured by the operator and a verified ID from the tool response. A [desk link](workspace.md) opens the retained file or passage. The recipient's own access determines whether it opens. Copy the link from the details panel or build it from the same ID after checking the tool response.
+
+~~~js
+function deskCitation(desk, id) {
+  const url = new URL(desk)
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Expected a desk origin')
+  if (typeof id !== 'string' || !/^[0-9a-f]{32}$/i.test(id)) throw new Error('Invalid ID')
+  return url.origin + '/#cite=' + id.toLowerCase()
+}
+~~~
+
+Use the `id` from a `kb_search` result or `evidence_id` from `omnimind_search`. Keep the desk address in application configuration. Leave credentials out of links. For an internal host running on loopback, share the ID with a user who already has a route to that service.
+
 ## Check a revision and revoke access
 
 Upload a one-page PDF with “Maple gallery opens at 10:00.” Ask “When does Maple gallery open?” in each client. Compare the desk answer citation and `kb_search` hit (`id`) with the `omnimind_search` hit (`evidence_id`). Expect the same ID, page 1 and version 1.
@@ -61,6 +76,12 @@ Atomically remove the MCP token record, then the LampOS grant, from their respec
 打开聊天客户端前，在配置了 MCP 桥接变量的终端运行 `omnimind mcp-check --code E17 -c published-manuals`，[核对授权与引用](mcp.md#中文接入要点)。将 `E17` 换成手册里的实际编号。
 
 处理故障码时，LampOS 可授权 `omnimind_lookup` 和 `omnimind_review`。MCP 对应 `kb_lookup` 和 `kb_review`。两次请求都传入相同的型号和固件标签，遇到冲突就把不同原文交给业务方核对。[查看示例](evidence-review.md)。工作台和 MCP 还可以[直接核对一张工单](tickets.md)。在 LampOS 调用人的 `tools` 名单中明确加入 `omnimind_ticket` 后，传入原始问题即可使用同样的核对流程。按部门和业务日期查[制度](policies.md)需明确加入 `omnimind_policy`。为不同客户端分配独立身份后，可按授权范围查看[调用量、延迟和引用记录](usage.md)。
+
+### 从业务页面打开引用
+
+在工作台的原文详情里点「复制链接」，或使用上面的 `deskCitation`。第一个参数填业务方配置的工作台访问地址，第二个参数填 `kb_search` 命中项的 `id`，或 LampOS 的 `omnimind_search` 返回的 `evidence_id`。业务后端应当从工具结果或已经核对的回执取编号，网址由应用配置提供。
+
+链接形如 `https://knowledge.example.org/#cite=<32 位编号>`，收件人需要自己有权查看原版本。如果后端通过本机端口连接，给同事分享时请换成他们能访问的工作台地址。若只需交换编号，也可以在侧栏「打开引用」中粘贴。
 
 ### 验收修订和撤权
 

@@ -398,6 +398,7 @@ async function refresh() {
     if (state.view === 'explore') home();
     else if (state.view === 'chat') renderChat();
     else renderFiles();
+    openPendingCitation();
   } catch (err) {
     if (job.signal.aborted) return;
     Object.assign(state, { status: null, collections: [], files: [], scope: '' });
@@ -640,6 +641,28 @@ function connect() {
 }
 $('identity').onclick = connect;
 
+let pendingCitation = null;
+function receiveCitationLink() {
+  if (!window.location.hash.startsWith('#cite=')) return;
+  const url = window.location.href;
+  pendingCitation = sourceTools.citationFromLink(url, url);
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  if (!pendingCitation) {
+    notify(t('引用链接格式不正确。', 'Invalid citation link.'));
+    return;
+  }
+  openPendingCitation();
+}
+
+function openPendingCitation() {
+  if (!pendingCitation || restricted() || $('modal').open) return;
+  const id = pendingCitation;
+  pendingCitation = null;
+  details({ id }, 'auto');
+}
+window.addEventListener('hashchange', receiveCitationLink);
+$('modal').addEventListener('close', openPendingCitation);
+
 function openCitation() {
   if ($('sidebar').classList.contains('open')) {
     navOpen(false);
@@ -656,7 +679,7 @@ function openCitation() {
     autocapitalize: 'off',
     enterKeyHint: 'go',
     'aria-describedby': 'citationHint citationError',
-    placeholder: t('粘贴完整引用、证据 ID 或文件 ID', 'Paste a citation, evidence ID or file ID'),
+    placeholder: t('粘贴引用、链接或编号', 'Paste a citation, link or ID'),
     oninput() {
       input.removeAttribute('aria-invalid');
       error.textContent = '';
@@ -681,12 +704,14 @@ function openCitation() {
       class: 'modal-body',
       onsubmit(e) {
         e.preventDefault();
-        const id = sourceTools.citationId(input.value);
+        const id =
+          sourceTools.citationId(input.value) ||
+          sourceTools.citationFromLink(input.value, window.location.href);
         if (!id) {
           input.setAttribute('aria-invalid', 'true');
           error.textContent = t(
-            '请粘贴一条「复制引用」生成的文字，或输入 32 位十六进制编号。',
-            'Paste one line from Copy citation or enter a 32-character hexadecimal ID.',
+            '请粘贴一条完整引用、当前服务的引用链接或 32 位十六进制编号。',
+            'Paste one citation, a link to this service or a 32-character hexadecimal ID.',
           );
           input.focus();
           return;
@@ -4098,6 +4123,35 @@ async function details(record, evidence = true, ranges = [], play = false) {
     },
     'button outline',
   );
+  const url = sourceTools.citationLink(window.location.href, doc.id);
+  const link = url
+    ? btn(
+        t('复制链接', 'Copy link'),
+        t('复制原版本链接，接收人需要访问权限', 'Copy revision link. Recipients need access.'),
+        'link',
+        async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            if (!task.signal.aborted) link.textContent = t('已复制链接', 'Link copied');
+          } catch {
+            if (task.signal.aborted) return;
+            let box = body.querySelector('.citation-link');
+            if (!box) {
+              box = el('textarea', {
+                readOnly: true,
+                value: url,
+                class: 'citation-link',
+                'aria-label': t('原版本链接', 'Revision link'),
+              });
+              link.parentElement.after(box);
+            }
+            box.focus();
+            box.select();
+          }
+        },
+        'button outline',
+      )
+    : null;
   const similar = btn(
     t('找相似', 'Find similar'),
     t('查找相似片段', 'Find similar segments'),
@@ -4142,6 +4196,7 @@ async function details(record, evidence = true, ranges = [], play = false) {
       evidence ? reviewPicker(doc, true) : null,
       downloadButton,
       copy,
+      link,
       evidence && doc.is_current ? similar : null,
     ),
   );
@@ -4184,4 +4239,5 @@ $('language').onclick = () => {
 localizeControls();
 setMedia(null);
 navigation();
+receiveCitationLink();
 refresh();

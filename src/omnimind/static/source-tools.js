@@ -21,6 +21,29 @@ function createSourceTools({
     return match ? match[1].toLowerCase() : null;
   }
 
+  function citationLink(serviceUrl, id) {
+    // Use the desk's origin only. Neither account nor current page state belongs in a link.
+    if (typeof id !== 'string' || !/^[0-9a-f]{32}$/i.test(id)) return null;
+    try {
+      const url = new URL(serviceUrl);
+      if (!['http:', 'https:'].includes(url.protocol)) return null;
+      return url.origin + '/#cite=' + id.toLowerCase();
+    } catch {
+      return null;
+    }
+  }
+
+  function citationFromLink(value, serviceUrl) {
+    // A pasted link is only a local ID. Do not request or navigate to the supplied URL.
+    if (typeof value !== 'string') return null;
+    const link = value.trim();
+    const match = link.match(/#cite=([0-9a-fA-F]{32})$/);
+    if (!match) return null;
+    const canonical = citationLink(serviceUrl, match[1]);
+    const id = match[1].toLowerCase();
+    return canonical && link.slice(0, -32) + id === canonical ? id : null;
+  }
+
   async function resolveCitation(id, signal) {
     // A file and a passage have the same ID format. Never retry a denial or a network error.
     let doc;
@@ -588,6 +611,8 @@ function createSourceTools({
 
   return {
     citationId,
+    citationLink,
+    citationFromLink,
     resolveCitation,
     sourceRanges,
     addScopeRanges,

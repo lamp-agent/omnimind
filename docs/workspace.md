@@ -16,6 +16,8 @@
 
 在片段或文件详情里点「复制引用」。下次在侧栏点「打开引用」或按 **Alt+O**，粘贴整条引用，按 **Enter** 打开。手机上先展开左上角菜单。也可以直接粘贴 Agent 返回的 32 位证据 ID 或文件 ID。按 **Esc** 关闭。
 
+如果对方也能访问同一服务，在详情里点「复制链接」。对方打开链接后用自己的账号连接，就能查看原版本。链接只包含服务地址和编号，不附带令牌、原文、聊天记录或高亮。对方也能在「打开引用」中粘贴同一服务的链接。地址是 `127.0.0.1` 或 `localhost` 时，链接指向使用者自己的电脑。跨设备请先配置双方都能访问的[共享服务](shared-library.md)。
+
 工作台按编号读取你有权查看的原版本，不受左侧当前知识库筛选的限制。证据 ID 打开原片段，文件 ID 打开整份文件的详情。资料更新或撤下后，保留的原版本会标出「历史版本」。粘贴文字里的标题、页码和时间只供参考。音视频回到片段起点，逐字位置可用[逐字定位](moment-quotes.md)核对。没有访问权限或原版本已删除时，无法打开引用。
 
 ## 怎样查证一条工单
@@ -82,6 +84,8 @@ Uploading the same filename to the same collection updates that source. The desk
 ### Open a saved citation
 
 Select **Copy citation** on a passage or file. Choose **Open citation** in the sidebar or press **Alt+O**, paste the whole line and press **Enter**. On mobile, open the menu at the top left first. A 32-character evidence ID opens the passage. A file ID opens the file details. Press **Esc** to close.
+
+Choose **Copy link** in the details panel to send someone a direct link. It contains the service address and ID. It carries no token, excerpt, highlighting or conversation. The recipient needs their own access to the same service. They can open the link in a browser or paste it into **Open citation** on that service. A loopback URL points to the recipient's computer. To share across devices use a [shared address](shared-library.md) both readers can reach.
 
 The workspace uses the ID to fetch the cited revision from any collection you can read, regardless of the sidebar filter. The title, page and times in the pasted text are for reference. For audio or video, the player opens the segment. Use [Find quote](moment-quotes.md) for a more precise time. Superseded or withdrawn material appears as a **Historical revision** while retained. Deleted revisions and material outside your current access are unavailable.
 
