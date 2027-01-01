@@ -1,5 +1,7 @@
 # Windows local launcher · Windows 本地启动
 
+For a computer without network access, use the [Windows offline kit](windows-offline.md). 无网络环境可用 [Windows 离线安装包](windows-offline.md#在离线电脑上安装)。
+
 Use [scripts/start-local.ps1](../scripts/start-local.ps1) from a checkout in
 Windows PowerShell 5.1 or PowerShell 7. The launcher runs one foreground server
 at [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Press **Ctrl+C** in that

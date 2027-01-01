@@ -86,6 +86,23 @@ The [two-Agent walkthrough](../integrations/lampos/agents/README.md) uses an act
 
 [双 Agent 操作示例](../integrations/lampos/agents/README.md)会启动真实的 LampOS Gateway，创建两个 Agent，验证各自能读取的集合，并通过六个独立的 Agent API 会话核对修订前后的手册。工具选择由脚本给出。
 
+## Windows client checks · Windows 客户端实测
+
+In a Windows test with OmniMind 0.43.0, an editor published two revisions of the same notice through the desk API. The opening time for `ALD-77` moved from 10:00 to 11:00. An internal notice with the same code said 08:00. Each of the three desktop clients had a separate read grant. We compared the actual evidence IDs on the service and in the tool responses.
+
+| Client | Observed on this library |
+| --- | --- |
+| [Codex CLI](https://developers.openai.com/codex/app-server/) 0.180.0-alpha.5.1 | The app server listed 14 tools. A direct lookup found the current passage. Both published revisions reopened and the private ID was denied. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) 2.1.308 | With a local test provider, the CLI listed 14 tools and used `kb_lookup` and `kb_evidence` to open the same current passage. |
+| [OpenClaw](https://docs.openclaw.ai/cli/mcp/registry) 2026.12.26 | The probe found 14 tools. The test Agent had two enabled. It found them using [Tool Search](https://docs.openclaw.ai/tools/tool-search), then called each through `dispatch_action`. |
+| [LampOS Runtime](../integrations/lampos/README.md) | Signed lookup returned the same current ID. Both the 10:00 and the 11:00 passages reopened with their original versions. |
+
+The Codex calls used the app server protocol. Claude Code and OpenClaw used scripted choices from a local provider. This checks the connection, permissions and revision handling independently of the model's ability to select the right tool. The shared-service example above works with three stdio clients without requiring native app installations.
+
+在同一个测试库里，编辑者将 `ALD-77` 的开放时间从 10 点改成 11 点。内部集合里还有一份同编号的 8 点通知。三款客户端分别拿到独立的只读授权，和 LampOS 都查到了 11 点的同一条证据。Codex 和 LampOS 还回查了旧版。Codex 直接打开内部证据时被拒绝。
+
+检查 OpenClaw 时请区分工具发现和实际调用。启用工具搜索后，模型可能只看到搜索、描述和调用入口。先搜索 `omnimind`，再按返回的工具 ID 调用。验收时还要核对服务端的用量记录和引用。这里的 Claude Code 和 OpenClaw 使用本地脚本指定工具选择，实际业务请另测模型判断。
+
 ## Local check / 本机验证
 
 With development dependencies installed, run the [integration test](../tests/test_shared_library.py) from the checkout. It uses a temporary catalog, loopback HTTP and locally signed LampOS requests. It exercises the service interfaces without starting desktop clients or a LampOS runtime.
