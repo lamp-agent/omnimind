@@ -425,8 +425,7 @@ for (const button of $('tour').querySelectorAll('[data-tour]')) {
     $('query').value = query;
     if (example === 'quotes') {
       $('lookupTags').value = '';
-      $('quoteChannel').value = 'subtitle';
-      $('quoteWords').checked = false;
+      scopedSearch.resetQuotes('subtitle');
     }
     setMedia(null);
     submit('', example);
@@ -440,7 +439,6 @@ $('tourBack').onclick = () => {
     state.action = 'find';
     $('mode').value = 'hybrid';
     $('query').value = '';
-    if (example === 'quotes') $('quoteChannel').value = 'any';
     setMedia(null);
   }
   home();
@@ -479,8 +477,7 @@ function clearWorkspace() {
   $('ticketOptions').open = false;
   for (const input of $('policyFields').querySelectorAll('input')) input.value = '';
   $('policyExample').open = false;
-  $('quoteChannel').value = 'any';
-  $('quoteWords').checked = false;
+  scopedSearch.resetQuotes();
   clearFileFilters();
   $('firstEvent').value = $('thenEvent').value = '';
   $('eventGap').value = '60';
@@ -1287,7 +1284,7 @@ function setMedia(file, related = null) {
   $('groupControl').hidden = textOnly || state.action !== 'find';
   $('lookupControl').hidden = $('lookupTags').disabled = !taggedMode();
   $('policyFields').hidden = $('policyFields').disabled = !policy;
-  $('quoteOptions').hidden = $('quoteChannel').disabled = $('quoteWords').disabled = !isQuotes();
+  scopedSearch.quoteControls(isQuotes());
   $('ticketControls').hidden = $('ticketFields').disabled = !isTicket();
   updateTicketSummary();
   $('modeShortcuts').hidden = attached || state.action !== 'find';
@@ -1308,10 +1305,6 @@ function setMedia(file, related = null) {
     $('query').placeholder = t('输入故障码或 SKU，例如 E17…', 'Enter an error code or SKU, e.g. E17…');
   } else if (isQuotes()) {
     $('query').setAttribute('aria-describedby', 'quoteHint');
-    $('query').placeholder = t(
-      '输入记得的原话，例如「下周三开始试运行」…',
-      'Enter the exact words, e.g. “trial starts Wednesday”…',
-    );
   } else if (isTicket()) {
     $('query').setAttribute('aria-describedby', 'ticketHint');
     $('query').placeholder = t(
@@ -1445,7 +1438,7 @@ for (const input of [
   $('query'),
   $('lookupTags'),
   $('quoteChannel'),
-  $('quoteWords'),
+  $('quoteMatch'),
   $('ticketCode'),
   $('ticketField'),
   $('ticketExpected'),
@@ -1453,6 +1446,7 @@ for (const input of [
 ]) {
   input.addEventListener('input', () => {
     if (isTicket()) updateTicketSummary();
+    if (isQuotes() && input === $('quoteMatch')) scopedSearch.quoteControls(true);
     if (scopedMode() && $('searchView').classList.contains('active')) home();
   });
 }
@@ -1668,7 +1662,14 @@ async function submit(filter = '', example = '') {
       output.replaceChildren(
         div(
           'placeholder',
-          small(errorText(err)),
+          small(
+            quotes?.match === 'han' && err.status === 422
+              ? t(
+                  '服务未接受简繁查询。请改用「原文匹配」，或确认服务支持简繁通查。',
+                  'The service rejected this query. Use Literal or check support for Chinese variants.',
+                )
+              : errorText(err),
+          ),
           btn(t('重试', 'Try again'), t('重试', 'Try again'), 'retry', run),
         ),
       );

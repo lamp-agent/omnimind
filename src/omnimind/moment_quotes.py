@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from . import lexical
 from ._media.common import Limits
@@ -19,12 +19,13 @@ if TYPE_CHECKING:
 
 _CANDIDATES = 1024
 _MAX_TIME = Limits().seconds + 0.25
+_HAN_RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
 
 
 class MomentQuoteRequest(_Selection):
     phrase: str = Field(min_length=2, max_length=160)
     channel: Literal["any", "speech", "subtitle"] = "any"
-    match: Literal["literal", "words"] = "literal"
+    match: Literal["literal", "words", "han"] = "literal"
     evidence_ids: list[_Identifier] | None = Field(None, min_length=1, max_length=6)
     limit: int = Field(5, ge=1, le=20)
 
@@ -42,6 +43,12 @@ class MomentQuoteRequest(_Selection):
             raise ValueError("Choose different evidence IDs")
         return values
 
+    @model_validator(mode="after")
+    def check_han(self):
+        if self.match == "han" and (len(self.phrase) < 4 or not _HAN_RUN.fullmatch(self.phrase)):
+            raise ValueError("Use 4–160 consecutive Han characters for this match mode")
+        return self
+
 
 # A comma in a number, code, contraction, acronym or negative expression can
 # change the meaning. Only relax pauses in simple lowercase English word runs.
@@ -54,6 +61,8 @@ _WORD = re.compile(r"[a-z]{2,}|a")
 
 
 def _phrase(value: str, mode: str = "literal") -> re.Pattern:
+    if mode == "han":
+        return re.compile(re.escape(lexical.norm(value)))
     # Do not match the E17 part of X-E17, E170 or E17.2. Chinese labels
     # can touch an ASCII code. Consecutive spaces and line breaks are equivalent.
     alnum = "[a-zA-Z0-9]"
@@ -166,13 +175,66 @@ def _timed(hit, channel):
                     yield source, row
 
 
-def _aligned_pause(match, span):
+def _aligned_pause(text, left, right, span):
     """Require one timestamp per word, in source order, even with attached punctuation."""
-    tokens = list(_WORD.finditer(match.string, match.start(), match.end()))
+    tokens = list(_WORD.finditer(text, left, right))
     return len(span) == len(tokens) and all(
         a <= token.start() < token.end() <= b
         for (a, b, _, _), token in zip(span, tokens, strict=True)
     )
+
+
+def _han_spans(text, phrase, pattern):
+    """Compare contiguous Han text, always indexing the original timed row."""
+    width = len(phrase)
+    for run in _HAN_RUN.finditer(text):
+        original = run[0]
+        if len(original) < width:
+            continue
+        # Convert whole runs for context (e.g. 乾隆). Non-Han text outside a
+        # run may expand under Unicode normalization and must not move a word.
+        simplified = lexical.norm(original)
+        left = 0
+        while left + width <= len(original):
+            right = left + width
+            changed = not original.startswith(phrase, left)
+            if changed and (
+                len(original) != len(simplified)
+                or not pattern.fullmatch(simplified, left, right)
+                or not pattern.fullmatch(lexical.norm(original[left:right]))
+            ):
+                left += 1
+                continue
+            yield run.start() + left, run.start() + right, changed
+            left = right
+
+
+def _spans(db, hit, row, pattern, request, words):
+    text = row["text"]
+    if request.match == "han":
+        yield from _han_spans(text, request.phrase, pattern)
+        return
+    # Very long external subtitle cues are split into overlapping chunks.
+    # Check the true neighbours so an edge never turns E170 into E17.
+    if row is hit:
+        prefix = _edge(db, hit, before=True)
+        suffix = _edge(db, hit, before=False)
+        offset = len(prefix)
+        content = prefix + text + suffix
+    else:
+        offset = 0
+        content = text
+    for match in pattern.finditer(content, offset):
+        if match.end() > offset + len(text):
+            break
+        if len(match[0]) > 320:
+            continue
+        normalized = match.lastgroup == "normalized"
+        if request.match == "words" and not words and pattern.search(content, match.start() + 1):
+            break  # Repeated occurrences in this cue share a single timestamp.
+        if normalized and _NEGATIVE.search(content):
+            continue
+        yield match.start() - offset, match.end() - offset, normalized
 
 
 def _matches(db, hit, pattern, request):
@@ -184,35 +246,15 @@ def _matches(db, hit, pattern, request):
         if not isinstance(text, str) or not _valid(start, end):
             continue
         words = _words(row) if source == "speech" else []
-        # Very long external subtitle cues are split into overlapping chunks.
-        # Check the true neighbours so an edge never turns E170 into E17.
-        if row is hit:
-            prefix = _edge(db, hit, before=True)
-            suffix = _edge(db, hit, before=False)
-            offset = len(prefix)
-            content = prefix + text + suffix
-        else:
-            offset = 0
-            content = text
-        for match in pattern.finditer(content, offset):
-            if match.end() > offset + len(text):
-                break
-            if len(match[0]) > 320:
-                continue
-            normalized = match.lastgroup == "normalized"
-            if (
-                request.match == "words"
-                and not words
-                and pattern.search(content, match.start() + 1)
-            ):
-                break  # Repeated occurrences in this cue share a single timestamp.
-            if normalized and (_NEGATIVE.search(content) or source == "speech" and not words):
+        for a, b, normalized in _spans(db, hit, row, pattern, request, words):
+            pause = normalized and request.match == "words"
+            if pause and source == "speech" and not words:
                 continue
             precision = "cue" if source == "subtitle" else "utterance"
             left, right = start, end
             if words:
-                span = [w for w in words if w[0] < match.end() and w[1] > match.start()]
-                if normalized and not _aligned_pause(match, span):
+                span = [w for w in words if w[0] < b and w[1] > a]
+                if pause and not _aligned_pause(text, a, b, span):
                     continue
                 if span:
                     left, right = span[0][2], span[-1][3]
@@ -231,8 +273,8 @@ def _matches(db, hit, pattern, request):
                     "start": begin,
                     "end": finish,
                     "clipped": left != begin or right != finish,
-                    "quote": match[0],
-                    **({"normalized": normalized} if request.match == "words" else {}),
+                    "quote": text[a:b],
+                    **({"normalized": normalized} if request.match != "literal" else {}),
                 }
             if not words:
                 break  # More matches in this cue have no independent timestamps.

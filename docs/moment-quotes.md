@@ -36,6 +36,18 @@ If a subtitle spans a cut, each returned part stays within its own evidence wind
 
 The default `match` value, `literal`, ignores ASCII case and collapses whitespace. It preserves punctuation and accepts `E17` in `故障E17` while rejecting `X-E17`, `E170` and `E17.2`. A match must fit inside one timed entry. The lookup never treats a title, OCR text or image description as spoken words.
 
+### Search across Chinese scripts
+
+For a continuous phrase of 4 to 160 Han characters, select **Simplified & traditional** in the workspace or set `match` to `han` in the HTTP or MCP request.
+
+~~~sh
+omnimind quotes "核对绿色标签" --match han -c training
+~~~
+
+A match can have `"quote":"核對綠色標籤"` and `"normalized":true`. Verbatim hits have `normalized` set to false. The times come from the original row or its aligned words. The comparison uses OpenCC traditional-to-simplified conversion on contiguous Han text. A conversion must preserve the length and match both in context and on the original substring. It keeps separators, digits, extra characters and line breaks as boundaries. Use `literal` for mixed text.
+
+Different characters sometimes share a simplified form. A matched phrase can occur inside a longer instruction, including a warning against the action. Read the whole entry and replay the source before using it as evidence. See the [Mandarin recording experiment](mandarin.md).
+
 ### Allow a comma between English words
 
 A speaker pauses after “check” and the transcript reads “check, the inlet”. The following request can find the line even when the search phrase omits the comma.
@@ -121,6 +133,10 @@ Use the [Tiny revision](enrich.md) or [Small revision](https://huggingface.co/Sy
 ## 音视频原话定位
 
 只记得培训视频里说过“检查进水口”，可以用 `omnimind quotes "检查进水口" -c training` 查字幕和带时间的转写。设为 `--channel speech` 只查语音转写，需在入库时启用语音识别。用 `--channel subtitle` 只查字幕。若只记得事件顺序，例如先打开阀门，再亮绿灯，可以用 [moments](moment.md) 找候选片段。
+
+输入 `omnimind quotes "核对绿色标签" --match han` 可跨简繁查找。在工作台「逐字定位」下选择「简繁通查」，或在 HTTP 和 MCP 请求中加 `"match":"han"`。查询需包含 4 至 160 个连续汉字。遇到标点、数字或空格，请用原文匹配。结果里的 `quote` 始终保留原文，例如“核對綠色標籤”。字形有变化时 `normalized` 为真。时间来自原始转写或字幕，不会跨句拼接。
+
+多个繁体字可能简化成同一个字。一段原话也可能出现在否定句中，例如“请勿启动设备”包含“启动设备”。请回听完整语句，再判断内容。参见[普通话录音评测](mandarin.md)。
 
 英文转写里多了一个停顿逗号时，可在请求中加 `"match": "words"`。例如搜索 `check the inlet`，命中 `check, the inlet` 时，`quote` 保留原文，`normalized` 为真。逐字命中时该标志为假。默认的 `literal` 保留既有返回格式。
 

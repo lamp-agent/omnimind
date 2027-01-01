@@ -430,13 +430,13 @@ def timed_quotes(
     collection: Library = None,
     channel: str = "any",
     match: Annotated[
-        str, typer.Option(help="literal or words (allow a pause between words)")
+        str, typer.Option(help="literal, words (English pauses) or han (Chinese script variants)")
     ] = "literal",
     tag: Annotated[list[str] | None, typer.Option("--tag")] = None,
     evidence_id: Annotated[list[str] | None, typer.Option("--evidence-id")] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", min=1, max=20)] = 5,
 ):
-    """Locate a literal phrase in timed speech or subtitles."""
+    """Locate a phrase in timed speech or subtitles and return the original text."""
     from .moment_quotes import MomentQuoteRequest, locate_quotes
     from .storage import Catalog
 

@@ -43,7 +43,9 @@
 - **PDF 和图片**　打开带引文的片段，可用上方箭头切换高亮。工作台会在预览中标出当前引文。点击「放大」看清表格或小字。OCR 位置按整行标记。遇到位置不明确的引文，直接对照上方原文和原件。[位置标记说明](regions.md)
 - **音视频和字幕**　选择「逐字定位」，输入记得的 2 至 160 字原话。可以只搜转写，或只搜字幕。点击音视频结果从命中起点播放。独立字幕文件可直接查看原文。结果会注明词、整句或字幕条目的时间范围。跨片段记录只显示当前片段覆盖的部分。[时间精度与覆盖范围](moment-quotes.md)
 
-默认查找保留标点。搜索小写英文短语时，可以勾选「允许词间逗号停顿」。例如输入 `check the inlet` 也能找到 `check, the inlet`。结果会保留原话并标注逗号停顿。此选项只查单行，语音中的额外匹配需要逐词时间。查多行字幕时请关闭此选项。
+默认按原文匹配，保留标点。字形不确定时，选择「简繁通查」，输入 4 至 160 个连续汉字。查“核对绿色标签”可以定位到“核對綠色標籤”。结果保留原文，字形有变化时标出「简繁匹配」。核对整句和上下文后再引用。含数字、空格或标点的短语请选择「原文匹配」。
+
+搜索小写英文短语时，可以选择「英文逗号」。例如输入 `check the inlet` 也能找到 `check, the inlet`。结果会保留原话并标注逗号停顿。此选项只查单行，语音中的额外匹配需要逐词时间。查多行字幕时请选择「原文匹配」。
 
 ## 按版本核实
 
@@ -85,7 +87,9 @@ For a PDF or image, open a cited passage. The arrows beside the quote move betwe
 
 For timed text, select **Find quote** and enter a phrase of 2–160 characters. Choose transcripts, subtitles or both. Open a result to play from the matched time or read a standalone subtitle. Timings may cover a word span, a full utterance or a subtitle cue. A clipped match covers only the selected segment. [Timing details](moment-quotes.md)
 
-The default search preserves punctuation. For lowercase English phrases, select **Allow commas between words** to find `check, the inlet` when searching for `check the inlet`. Results keep the original words and flag the comma. This option stays on one line and needs word timings for extra speech matches. Leave it off for multiline subtitles.
+**Literal** preserves punctuation. For 4–160 consecutive Chinese characters, **Simplified & traditional** can find the other script. A match for `核对绿色标签` may show `核對綠色標籤`. Read the original text and the full sentence before quoting. Use **Literal** when the phrase includes punctuation, spaces or digits.
+
+For lowercase English phrases, select **English commas** to find `check, the inlet` when searching for `check the inlet`. Results keep the original words and flag the comma. This option stays on one line and needs word timings for extra speech matches. Choose **Literal** for multiline subtitles.
 
 ### Compare revisions
 

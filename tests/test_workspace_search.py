@@ -64,6 +64,11 @@ def test_workspace_assets_are_local_and_loaded_before_startup():
         "quoteWords",
         "lookupTags",
     } <= assets.ids
+    for match in ("literal", "han", "words"):
+        option = assets.attrs["quote" + match.title()]
+        assert option["type"] == "radio" and option["name"] == "quoteMatch"
+        assert option["value"] == match and "disabled" in option
+        assert ("checked" in option) == (match == "literal")
 
 
 def run_ui(js, *, include_submit=False, **payload):
@@ -146,6 +151,140 @@ def test_scoped_modes_send_only_their_own_explicit_parameters():
     )
 
 
+def test_quote_rules_switch_reset_and_validate_only_han_queries():
+    run_ui(
+        r"""
+        const props = {};
+        let warning, focused, english = false;
+        const $ = id => props[id] ??= {focus(){focused=id}};
+        const t = (zh,en) => english ? en : zh;
+        const {resetQuotes,quoteControls,quoteRequest} =
+          createScopedSearch({$,t,notify:msg=>warning=msg});
+        const scope = {collection:'展览',required_tags:['海报']};
+        const phrase = '打开设置';
+        resetQuotes('subtitle');
+        quoteControls(true);
+        assert($('quoteLiteral').checked && !$('quoteHan').disabled);
+        assert.deepEqual(quoteRequest(phrase,scope),{...scope,phrase,channel:'subtitle',limit:10});
+        $('quoteLiteral').checked=false;
+        $('quoteHan').checked=true;
+        quoteControls(true);
+        assert.match($('quoteHint').textContent,/连续汉字/);
+        for (const text of [phrase,'打開設置','\u3400\u4dbf\u4e00\u9fff','水'.repeat(160)])
+          assert.deepEqual(quoteRequest(text,scope),
+            {...scope,phrase:text,channel:'subtitle',limit:10,match:'han'});
+        for (const text of ['', '一二三','水'.repeat(161),'打开 设置','打开，设置','打開E17',
+                            '打开设置\n','打开设置⭐','打开设置\u4dc0','打开设置\u{20000}']) {
+          assert.equal(quoteRequest(text,scope),null);
+          assert.equal(focused,'query');
+          assert.match(warning,/原文匹配/);
+        }
+        english = true;
+        quoteControls(true);
+        assert.match($('quoteHint').textContent,/4–160/);
+        assert.equal(quoteRequest('check the inlet',scope),null);
+        assert.match(warning,/Literal/);
+        quoteControls(false);
+        assert($('quoteOptions').hidden && $('quoteHan').disabled && !$('quoteHan').checked);
+        quoteControls(true);
+        assert.equal($('quoteChannel').value,'any');
+        assert($('quoteLiteral').checked);
+        assert.equal(quoteRequest('打开，设置',scope).match,undefined);
+        $('quoteWords').checked=true;
+        quoteControls(true);
+        assert.match($('quoteHint').textContent,/commas/);
+        assert.equal(quoteRequest('check the inlet',scope).match,'words');
+        resetQuotes('subtitle');
+        assert.equal(quoteRequest(phrase,scope).match,undefined);
+        """
+    )
+
+
+def test_han_submission_never_retries_as_a_different_search():
+    run_ui(
+        """
+        const props={}, calls=[], messages=[];
+        let searchJob, lastResults;
+        const $=id=>props[id]??={value:'',focus(){},replaceChildren(){},classList:{add(){}}};
+        const state={action:'find',scope:'讲座'};
+        const t=zh=>zh, notify=text=>messages.push(text), home=()=>{}, resetSearch=()=>{};
+        const scopedSearch=createScopedSearch({$,t,notify});
+        const job=()=>new AbortController(), restricted=()=>false;
+        const collArg=()=>({collection:state.scope});
+        const scopedFilters=()=>({...collArg(),required_tags:['周三']});
+        const window={scrollTo(){}},div=()=>{},small=notify,icon=()=>{},btn=()=>{},renderResults=()=>{};
+        const api=async(path,request)=>{
+          calls.push([path,request.method,request.json]);
+          if (request.json.match) throw Object.assign(new Error(),{status:422});
+          return {hits:[]};
+        };
+        $('mode').value='quotes';
+        $('quoteChannel').value='speech';
+        $('quoteHan').checked=true;
+        (async()=>{
+          $('query').value='打开 E17';
+          await submit();
+          assert.equal(calls.length,0);
+          assert.match(messages.at(-1),/原文匹配/);
+          $('query').value='打開設置';
+          await submit();
+          const body={...scopedFilters(),channel:'speech',phrase:'打開設置',limit:10};
+          assert.deepEqual(calls,[['/api/search/quotes','POST',{...body,match:'han'}]]);
+          assert.match(messages.at(-1),/原文匹配/);
+          scopedSearch.resetQuotes('speech');
+          await submit();
+          assert.deepEqual(calls[1],['/api/search/quotes','POST',body]);
+          assert.deepEqual(lastResults.quotes,body);
+        })().catch(e=>{console.error(e);process.exitCode=1});
+        """,
+        include_submit=True,
+    )
+
+
+def test_han_results_keep_original_spelling_and_rule_when_opened():
+    run_ui(
+        """
+        let opened, english = false;
+        const t=(zh,en)=>english?en:zh;
+        const links=[], labels=[], excerpts=[];
+        const output={
+          replaceChildren(){links.length=0},
+          append(node){if(node?.run)links.push(node)}
+        };
+        const {quoteResults,quoteLabel,subtitleRanges}=createScopedSearch({
+          $:()=>output,t,count:String,div:()=>{},small:text=>labels.push(text),
+          el:(name,opts,text)=>{if(name==='p')excerpts.push(text)},
+          btn:(content,title,icon,run)=>({title,run}), details:record=>opened=record
+        });
+        const request={channel:'subtitle',phrase:'打开设置',match:'han'};
+        const hit={collection:'docs',document_id:'guide',title:'字幕',version:1,evidence_id:'cue',
+          modality:'text',quote:'打開設置',precision:'cue',channel:'subtitle',start:4,end:6,
+          normalized:true};
+        const exact={...hit,quote:'打开设置',normalized:false};
+        quoteResults(request,{hits:[hit,exact,{...hit,normalized:undefined},{...hit,normalized:1}]});
+        assert.equal(links.length,2);
+        assert.deepEqual(excerpts,['打開設置','打开设置']);
+        assert.equal(labels.filter(text=>text.includes('简繁匹配')).length,1);
+        assert(!labels.some(text=>text.includes('逗号')));
+        assert.match(links[0].title,/简繁匹配.*打開設置/);
+        assert(!links[1].title.includes('简繁'));
+        links[1].run();
+        assert(!quoteLabel(opened).includes('简繁'));
+        links[0].run();
+        assert.equal(opened.quote,'打開設置');
+        assert.match(quoteLabel(opened),/简繁匹配/);
+        const doc={...hit,id:'cue',meta:{kind:'subtitle'},is_current:true,text:'请打開設置。'};
+        assert.deepEqual(subtitleRanges(opened,doc),[{start:1,end:5,quote:'打開設置'}]);
+        english=true;
+        assert.match(quoteLabel(opened),/Simplified/);
+        assert(!quoteLabel(opened).includes('Comma'));
+        assert.equal(hit.quoteMatch,undefined);
+        quoteResults(request,{hits:[]});
+        assert(labels.some(text=>text.includes('Literal')));
+        """
+    )
+
+
 def test_timed_results_open_only_requested_sources_and_play_media_only():
     run_ui(
         """
@@ -177,10 +316,12 @@ def test_timed_results_open_only_requested_sources_and_play_media_only():
         const exact={...source,normalized:false};
         quoteResults({collection:'manuals',channel:'any',match:'words'},{hits:[source,pause,exact]});
         assert.equal(links.length,2);
-        assert(quoteLabel(pause).includes('Comma in source'));
-        assert(!quoteLabel(exact).includes('Comma'));
+        links[1].run();
+        assert(!quoteLabel(calls.pop()[0]).includes('Comma'));
         links[0].run();
-        assert.equal(calls.pop()[0].quote,'try, again');
+        const record=calls.pop()[0];
+        assert.equal(record.quote,'try, again');
+        assert(quoteLabel(record).includes('Comma in source'));
         quoteResults({collection:'manuals',channel:'any'},{hits:[pause,source]});
         assert.equal(links.length,1);
         """

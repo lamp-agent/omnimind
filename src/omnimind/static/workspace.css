@@ -323,19 +323,24 @@
   font-size: 13px;
 }
 #quoteOptions,
+#quoteMatch,
 #quoteOptions label {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
   align-items: center;
 }
-#quoteOptions label {
-  max-width: 100%;
-}
+#quoteOptions label,
 #quoteChannel {
   max-width: 100%;
 }
-#quoteWords {
+#quoteMatch label {
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-height: 32px;
+  cursor: pointer;
+}
+#quoteMatch input {
   margin: 0;
   padding: 0;
   width: 16px;
@@ -343,7 +348,7 @@
   cursor: pointer;
   accent-color: var(--teal);
 }
-#quoteWords:focus-visible {
+#quoteMatch input:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 3px;
 }

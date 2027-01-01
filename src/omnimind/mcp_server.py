@@ -240,8 +240,9 @@ _TOOLS = {
     ),
     "kb_quotes": (
         MomentQuoteRequest,
-        "Locate a literal phrase in timed speech or subtitle records. "
-        "Use returned timestamps for playback. Check truncated for additional matches.",
+        "Locate timed speech or subtitles. Literal by default. Match han to compare 4–160 "
+        "consecutive Chinese characters across simplified and traditional scripts. "
+        "Read the original quote and play the interval. Check truncated for more matches.",
     ),
     "kb_regions": (
         _Regions,

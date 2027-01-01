@@ -25,8 +25,63 @@ function createScopedSearch({
     return code.length >= 2 && code.length <= 64 && /^[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/.test(code);
   }
 
+  function resetQuotes(channel = 'any') {
+    $('quoteChannel').value = channel;
+    $('quoteWords').checked = $('quoteHan').checked = false;
+    $('quoteLiteral').checked = true;
+  }
+
+  function quoteMatch() {
+    if ($('quoteHan').checked) return 'han';
+    return $('quoteWords').checked ? 'words' : 'literal';
+  }
+
+  function quoteControls(enabled) {
+    $('quoteOptions').hidden = !enabled;
+    for (const id of ['quoteChannel', 'quoteLiteral', 'quoteHan', 'quoteWords'])
+      $(id).disabled = !enabled;
+    if (!enabled) {
+      resetQuotes();
+      return;
+    }
+    const hint = $('quoteHint');
+    const query = $('query');
+    const match = quoteMatch();
+    if (match === 'han') {
+      query.placeholder = t('例如「打开设置」或「打開設置」…', 'Try “打开设置” or “打開設置”…');
+      hint.textContent = t(
+        '输入 4 至 160 个连续汉字。简繁转换可能有歧义，请核对原文。',
+        'Use 4–160 consecutive Chinese characters. Check the original spelling for ambiguity.',
+      );
+    } else if (match === 'words') {
+      query.placeholder = t('例如「check the inlet」…', 'Try “check the inlet”…');
+      hint.textContent = t(
+        '允许小写英文单词间有逗号，如“check, the inlet”。实际说法请回听原件。',
+        'Allow commas between lowercase English words, e.g. “check, the inlet”. Listen to verify.',
+      );
+    } else {
+      query.placeholder = t(
+        '输入记得的原话，例如「下周三开始试运行」…',
+        'Enter the exact words, e.g. “trial starts Wednesday”…',
+      );
+      hint.textContent = t(
+        '输入 2 至 160 字的原话，保留标点。',
+        'Enter 2–160 characters, including the original punctuation.',
+      );
+    }
+  }
+
   function quoteRequest(phrase, scope) {
     if (!scope) return null;
+    const match = quoteMatch();
+    if (match === 'han' && !/^[\u3400-\u4dbf\u4e00-\u9fff]{4,160}$/u.test(phrase))
+      return invalid(
+        'query',
+        t(
+          '请输入 4 至 160 个连续汉字。含空格、数字或标点时，请选「原文匹配」。',
+          'Use 4–160 consecutive Chinese characters. For spaces, digits or punctuation, use Literal.',
+        ),
+      );
     const length = Array.from(phrase).length;
     if (
       length < 2 ||
@@ -42,7 +97,7 @@ function createScopedSearch({
       ...scope,
       phrase,
       channel: $('quoteChannel').value,
-      ...($('quoteWords').checked ? { match: 'words' } : {}),
+      ...(match === 'literal' ? {} : { match }),
       limit: 10,
     };
   }
@@ -172,15 +227,16 @@ function createScopedSearch({
       cue: t('字幕 · 整条时间', 'Subtitle · Cue timing'),
       utterance: t('语音转写 · 整句时间', 'Transcript · Utterance timing'),
     };
-    const pause =
-      hit.normalized === true
-        ? /[,，]/.test(hit.quote)
-          ? t(' · 原文有逗号停顿', ' · Comma in source')
-          : t(' · 按词间逗号停顿匹配', ' · Comma rule applied')
-        : '';
+    let rule = '';
+    if (hit.normalized === true && hit.quoteMatch === 'han')
+      rule = t(' · 简繁匹配', ' · Simplified/traditional match');
+    if (hit.normalized === true && hit.quoteMatch === 'words')
+      rule = /[,，]/.test(hit.quote)
+        ? t(' · 原文有逗号停顿', ' · Comma in source')
+        : t(' · 按词间逗号停顿匹配', ' · Comma rule applied');
     return (
       labels[hit.precision] +
-      pause +
+      rule +
       (hit.clipped ? t(' · 仅片段内部分', ' · Clipped to segment') : '')
     );
   }
@@ -190,7 +246,7 @@ function createScopedSearch({
     const valid = hits.filter(
       (hit) =>
         validTiming(hit) &&
-        (request.match === 'words'
+        (request.match === 'words' || request.match === 'han'
           ? typeof hit.normalized === 'boolean'
           : hit.normalized === undefined) &&
         (!request.collection || hit.collection === request.collection) &&
@@ -226,25 +282,33 @@ function createScopedSearch({
         div(
           'placeholder',
           small(
-            t(
-              '在已有转写或字幕里没有找到这句话，请检查措辞和查找范围。',
-              'No matching timed text. Check the wording and source filter.',
-            ),
+            request.match === 'han'
+              ? t(
+                  '没有找到这句话。请换一组连续汉字，或选「原文匹配」查含标点的原话。',
+                  'No match. Try another Chinese phrase or use Literal to include punctuation.',
+                )
+              : t(
+                  '在已有转写或字幕里没有找到这句话，请检查措辞和查找范围。',
+                  'No matching timed text. Check the wording and source filter.',
+                ),
           ),
         ),
       );
       return;
     }
-    for (const hit of valid) {
+    for (const result of valid) {
+      // Keep the submitted rule with this result when opening the original in the drawer.
+      const hit = request.match ? { ...result, quoteMatch: request.match } : result;
       const play = hit.modality !== 'text';
       const label = play ? t('从此处播放', 'Play from match') : t('查看字幕', 'View subtitle');
       const when = timeRange(hit);
-      const title = label + ' · ' + when + ' · ' + hit.title;
+      const source = hit.collection + ' · ' + quoteLabel(hit);
+      const title = [label, when, hit.title, source, hit.quote].join(' · ');
       const link = btn(
         div(
           'lookup-copy',
           el('b', {}, hit.title),
-          small(hit.collection + ' · ' + quoteLabel(hit)),
+          small(source),
           el('p', {}, hit.quote),
           el('strong', {}, when + ' · ' + label),
         ),
@@ -493,6 +557,8 @@ function createScopedSearch({
   }
 
   return {
+    resetQuotes,
+    quoteControls,
     quoteRequest,
     ticketRequest,
     policyRequest,

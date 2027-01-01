@@ -140,7 +140,7 @@ Paths in this table are relative to `/api`. Use JSON unless multipart is specifi
 | `GET /usage` | [Per-grant counts and latency](usage.md) for this worker |
 | `POST /policy` | [Policy check](policies.md) by `code`, `department`, `on` (YYYY-MM-DD) and `field`. Optionally narrow by `collection` and `required_tags`. Only `consistent` contains an answer. |
 | `POST /ticket` | [Support decision](tickets.md) from a `question` with optional `collection`, `required_tags`, `code`, `field` and `expected` |
-| `POST /search/quotes` | [Timed quote](moment-quotes.md) in a transcript or subtitle. Send `phrase` and optional `channel`, `match`, `collection`, `required_tags`, `evidence_ids` and `limit` |
+| `POST /search/quotes` | [Timed quote](moment-quotes.md) in a transcript or subtitle. Send `phrase` and optional `channel`, `match` (`literal`, `words` or `han`), `collection`, `required_tags`, `evidence_ids` and `limit` |
 | `POST /evidence/{evidence_id}/regions` | [Locate text on a preview](regions.md) using `quote` and optional `quote_start` and `quote_end` |
 | `POST /lookup` | [Complete identifier](evidence-review.md) in current indexed text. Send `code`, optional `required_tags`, `collection` and `limit` (1–10). Returns `hits` and `truncated` |
 | `POST /review` | [Review](evidence-review.md) 1–6 current `evidence_ids` with the same optional tag and collection filters. Send `field`, the optional record `code` and optionally `expected` for literal checks, or `question` with optional `require_channels` to use a configured media reviewer |

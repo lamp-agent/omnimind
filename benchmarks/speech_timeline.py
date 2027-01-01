@@ -115,11 +115,11 @@ def _prepare(corpus: Path, folder: Path):
     return cases, tracks, truth, digest
 
 
-def _verify(kb, docs, row, mode):
+def _verify(kb, docs, row, mode, *, reader=READER):
     """Reopen every result under the querying identity, including negative probes."""
     lexical = mode == "lexical"
     eid = row["id" if lexical else "evidence_id"]
-    source = kb.evidence(READER, eid)
+    source = kb.evidence(reader, eid)
     if row["document_id"] not in docs:
         raise ValueError("Invalid source track")
     track, version, samples = docs[row["document_id"]]

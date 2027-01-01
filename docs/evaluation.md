@@ -12,6 +12,7 @@ These are system tests and local measurements. A high score on a generated fixtu
 - [Table fields](pdf-tables.md) measure row and column attribution on known pages. They complement the separate page retrieval experiments.
 - [Community support retrieval](public-support.md) pairs lexical and hybrid ranking on 2,906 questions against all 68,184 TeX posts. It includes reference results for the same dataset revision and query set.
 - [Spoken phrases in longer tracks](moment-quotes.md#finding-a-recording-within-a-longer-track) separates the recording, playback interval and missing phrases across 73 public recordings.
+- [Mandarin quotation](mandarin.md#mandarin-quote-retrieval) compares literal search and Han script conversion in timed speech. On 343 test phrases, first hits inside the target recording rose from 134 to 184. Both modes returned empty lists for all 343 edited phrases and 343 withheld sources.
 - [Text descriptions of sounds](audio-evaluation.md) compare a general encoder, a dedicated sound encoder, local translation and fusion on 1,600 ESC-50 recordings.
 - [FSD50K uploader descriptions](audio-captions.md) measure retrieval of individual recordings and include the effect of a silent-window correction.
 - [Sound order](audio-sequence.md) checks both returned windows against known event intervals in recordings assembled from pairs of real sounds.

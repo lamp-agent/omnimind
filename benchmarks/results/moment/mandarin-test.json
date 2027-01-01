@@ -1,0 +1,109 @@
+{
+  "encoder": "local-v2",
+  "enrichment": "enrich-v1:whisper-176c468352c2cef5-zh",
+  "han_minus_literal_midpoint_at_1": {
+    "difference": 0.14577259,
+    "losses": 0,
+    "ties": 293,
+    "track_bootstrap_95": [
+      0.10434783,
+      0.19061584
+    ],
+    "tracks_with_queries": 44,
+    "wins": 50
+  },
+  "inputs": {
+    "audio_sha256": "200722c8f306f9655283f4534e1b53eb53483384a2e174774bff2aea22dd4d06",
+    "excluded": 6,
+    "file_sha256": "87c0aebbe183f3a36ac87b5c3421b6ab57036824744ff695029a3f858e7622fd",
+    "protocol": "omnimind-mandarin-timeline-v1",
+    "queries_per_condition": 343,
+    "queries_sha256": "52f4dbe83a7f969cf55306d7dd3e46f12c218ffe519a131ce0e9011043032ab1",
+    "recordings": 349,
+    "revision": "be675a8bc08e10d67498831e25d9f87e7e498336",
+    "samples": 68604640,
+    "selected_rows_sha256": "314679db94c541326693b94310e48866fae30c301f9e7abac4fc49e9988edb82",
+    "split": "test",
+    "tracks": 44
+  },
+  "model_sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+  "omnimind": "0.46.0",
+  "results": {
+    "han": {
+      "edited_empty": 343,
+      "edited_truncated": 0,
+      "present": {
+        "contained_at_1": 184,
+        "contained_at_5": 184,
+        "correct_document_at_1": 184,
+        "correct_document_at_5": 184,
+        "median_first_correct_seconds": 1.5,
+        "midpoint_at_1": 184,
+        "midpoint_at_5": 184,
+        "positive_empty": 159,
+        "positive_sets_with_other_source": 0,
+        "positive_sets_with_wrong_time": 0,
+        "positives": 343,
+        "truncated": 0,
+        "wrong_document_at_1": 0,
+        "wrong_time_at_1": 0
+      },
+      "source_withheld_empty": 343,
+      "source_withheld_truncated": 0,
+      "variant_at_1": 50
+    },
+    "lexical": {
+      "edited_empty": 0,
+      "edited_truncated": 229,
+      "present": {
+        "contained_at_1": 127,
+        "contained_at_5": 141,
+        "correct_document_at_1": 327,
+        "correct_document_at_5": 329,
+        "median_first_correct_seconds": 7.395,
+        "midpoint_at_1": 326,
+        "midpoint_at_5": 327,
+        "positive_empty": 0,
+        "positive_sets_with_other_source": 325,
+        "positive_sets_with_wrong_time": 18,
+        "positives": 343,
+        "truncated": 236,
+        "wrong_document_at_1": 16,
+        "wrong_time_at_1": 1
+      },
+      "source_withheld_empty": 18,
+      "source_withheld_truncated": 211,
+      "variant_at_1": 0
+    },
+    "literal": {
+      "edited_empty": 343,
+      "edited_truncated": 0,
+      "present": {
+        "contained_at_1": 134,
+        "contained_at_5": 134,
+        "correct_document_at_1": 134,
+        "correct_document_at_5": 134,
+        "median_first_correct_seconds": 1.5,
+        "midpoint_at_1": 134,
+        "midpoint_at_5": 134,
+        "positive_empty": 209,
+        "positive_sets_with_other_source": 0,
+        "positive_sets_with_wrong_time": 0,
+        "positives": 343,
+        "truncated": 0,
+        "wrong_document_at_1": 0,
+        "wrong_time_at_1": 0
+      },
+      "source_withheld_empty": 343,
+      "source_withheld_truncated": 0,
+      "variant_at_1": 0
+    }
+  },
+  "versions": {
+    "av": "19.1.0",
+    "ctranslate2": "4.9.2",
+    "faster-whisper": "1.2.1",
+    "opencc": "1.4.2",
+    "pyarrow": "26.0.1"
+  }
+}

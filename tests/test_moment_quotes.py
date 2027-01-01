@@ -170,8 +170,8 @@ def test_pause_lookup_retains_single_line_cue_boundaries(kb):
     assert not _find(kb, "check the gate", match="words")["hits"]
 
 
-def _timed_matches(text, phrase, speech=None):
-    request = MomentQuoteRequest(phrase=phrase, match="words")
+def _timed_matches(text, phrase, speech=None, *, match="words"):
+    request = MomentQuoteRequest(phrase=phrase, match=match)
     row = {"text": text, "start": 1, "end": 3}
     if speech is not None:
         row["words"] = speech
@@ -186,7 +186,7 @@ def _timed_matches(text, phrase, speech=None):
         "end": 8,
         "meta": {"subtitles" if speech is None else "utterances": [row]},
     }
-    return list(moment_quotes._matches(None, hit, moment_quotes._phrase(phrase, "words"), request))
+    return list(moment_quotes._matches(None, hit, moment_quotes._phrase(phrase, match), request))
 
 
 @pytest.mark.parametrize(
@@ -341,3 +341,112 @@ def test_external_cue_split_inside_identifier(kb):
     _subtitle(kb, "文" * 878 + "X-E17继续" + "文" * 200, source="p.srt")
     assert not _find(kb, "E17")["hits"]
     assert _find(kb, "E170")["hits"]
+
+
+def test_han_cites_the_original_cue_and_respects_scope_and_revision(kb):
+    original, query = "請開啟風扇", "请开启风扇"
+    current = _subtitle(kb, f"提示：{original}，{original}。", tags=["v2"])
+    hidden = _subtitle(kb, original, collection="private")
+    foreign = _subtitle(kb, original, who=FOREIGN)
+    assert not _find(kb, query)["hits"]
+    assert not _find(kb, query, match="words")["hits"]
+    [literal] = _find(kb, original)["hits"]
+    [exact] = _find(kb, original, match="han")["hits"]
+    assert exact == {**literal, "normalized": False}
+    # Both occurrences share one display time and therefore one citation.
+    [hit] = _find(kb, query, match="han", channel="subtitle", required_tags=["v2"])["hits"]
+    assert hit == {**literal, "normalized": True}
+    assert hit["evidence_id"] == current and hit["quote"] == original
+    assert (hit["start"], hit["end"], hit["precision"]) == (1.5, 3.25, "cue")
+    assert not _find(kb, query, match="han", channel="speech")["hits"]
+    assert not _find(kb, query, match="han", required_tags=["v3"])["hits"]
+    for other in (hidden, foreign):
+        with pytest.raises(KeyError, match="unavailable"):
+            _find(kb, query, match="han", evidence_ids=[current, other], limit=1)
+
+    new = _subtitle(kb, "请勿开启风扇")
+    assert not _find(kb, query, match="han")["hits"]
+    [updated] = _find(kb, "請勿開啟風扇", match="han")["hits"]
+    assert updated["quote"] == "请勿开启风扇" and updated["normalized"] is True
+    assert updated["version"] == 2 and updated["evidence_id"] == new
+    with pytest.raises(KeyError, match="unavailable"):
+        _find(kb, query, match="han", evidence_ids=[current])
+
+
+def test_han_uses_original_asr_offsets_and_preserves_repeated_words(kb):
+    _speech(kb)
+    [actual] = _find(kb, "現在開始", match="han", channel="speech")["hits"]
+    assert (actual["quote"], actual["start"], actual["end"]) == ("现在开始", 0.2, 0.7)
+    assert actual["precision"] == "word" and actual["normalized"] is True
+    # ㍿ expands to four characters under NFKC. ASR offsets use the original text.
+    text = "㍿檢查系統检查系统"
+    words = _words([(1, 1.1, "㍿"), (1.1, 1.5, "檢查"), (1.6, 2, "系統"), (2.2, 2.9, "检查系统")])
+    found = _timed_matches(text, "检查系统", words, match="han")
+    assert [(h["quote"], h["start"], h["end"], h["normalized"]) for h in found] == [
+        ("檢查系統", 1.1, 2, True),
+        ("检查系统", 2.2, 2.9, False),
+    ]
+    [fallback] = _timed_matches("檢查系統", "检查系统", [], match="han")
+    assert (fallback["precision"], fallback["start"], fallback["end"]) == ("utterance", 1, 3)
+
+
+def test_han_never_splices_separate_utterances():
+    request = MomentQuoteRequest(phrase="请开启风扇", match="han")
+    rows = _words([(1, 2, "請開啟"), (2, 3, "風扇")])
+    hit = {"modality": "audio", "start": 0, "end": 4, "meta": {"utterances": rows}}
+    pattern = moment_quotes._phrase(request.phrase, request.match)
+    assert not list(moment_quotes._matches(None, hit, pattern, request))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "請勿開啟風扇",
+        "請開啟1風扇",
+        "請開啟一風扇",
+        "請開啟，風扇",
+        "請開啟。風扇",
+        "請開啟 風扇",
+        "請開啟\n風扇",
+        "請開風扇",
+        "請開啟新風扇",
+    ],
+)
+def test_han_requires_a_contiguous_equal_length_quotation(text):
+    assert not _timed_matches(text, "请开启风扇", match="han")
+
+
+def test_han_uses_phrase_context_and_only_original_han_characters():
+    assert not _timed_matches("乾隆皇帝", "干隆皇帝", match="han")
+    assert not _timed_matches("㍿", "株式会社", match="han")
+    assert _timed_matches("乾隆皇帝", "乾隆皇帝", match="han")
+
+
+def test_han_long_subtitle_keeps_one_complete_source(kb):
+    first = _subtitle(kb, "文" * 997 + "請開啟風扇" + "文" * 200)
+    query = "请开启风扇"
+    assert not _find(kb, query, match="han", evidence_ids=[first])["hits"]
+    [complete] = _find(kb, query, match="han")["hits"]
+    assert complete["evidence_id"] != first
+    assert complete["quote"] == "請開啟風扇" and complete["normalized"] is True
+    assert complete["quote"] in kb.evidence(READ, complete["evidence_id"])["text"]
+    # Inside the 120-character overlap, both segments carry the same occurrence.
+    _subtitle(kb, "文" * 900 + "請開啟風扇" + "文" * 200)
+    assert len(_find(kb, query, match="han")["hits"]) == 1
+
+
+def test_han_requires_four_to_160_basic_han_characters():
+    for phrase in ("\u3400\u4dbf\u4e00\u9fff", "字" * 160):
+        assert MomentQuoteRequest(phrase=phrase, match="han").phrase == phrase
+    for phrase in (
+        "查系统",
+        "字" * 161,
+        "中A文档",
+        "中1文档",
+        "重新 启动",
+        "重新。启动",
+        "测试かな",
+        "汉字𠀀集",
+    ):
+        with pytest.raises(ValidationError):
+            MomentQuoteRequest(phrase=phrase, match="han")

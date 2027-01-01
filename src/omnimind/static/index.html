@@ -318,22 +318,49 @@
                   <option value="subtitle" data-en="Subtitles only">仅字幕</option>
                 </select>
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  id="quoteWords"
-                  disabled
-                  autocomplete="off"
-                  aria-describedby="quoteHint"
-                />
-                <span data-en="Allow commas between words">允许词间逗号停顿</span>
-              </label>
-              <span
-                id="quoteHint"
-                class="muted"
-                data-en="The comma option applies to lowercase English words, e.g. “check, the inlet”. Play the recording to verify the words."
-                >逗号选项适用于小写英文单词，如“check, the inlet”。实际说法请回听原件。</span
+              <div
+                id="quoteMatch"
+                role="radiogroup"
+                aria-label="匹配方式"
+                data-en-label="Match type"
+                aria-describedby="quoteHint"
               >
+                <label>
+                  <input
+                    type="radio"
+                    name="quoteMatch"
+                    value="literal"
+                    id="quoteLiteral"
+                    autocomplete="off"
+                    disabled
+                    checked
+                  />
+                  <span data-en="Literal">原文匹配</span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="quoteMatch"
+                    value="han"
+                    id="quoteHan"
+                    autocomplete="off"
+                    disabled
+                  />
+                  <span data-en="Simplified &amp; traditional">简繁通查</span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="quoteMatch"
+                    value="words"
+                    id="quoteWords"
+                    autocomplete="off"
+                    disabled
+                  />
+                  <span data-en="English commas">英文逗号</span>
+                </label>
+              </div>
+              <span id="quoteHint" class="muted" aria-live="polite"></span>
             </div>
             <label id="lookupControl" hidden>
               <span data-en="Tags (optional)">标签（可选）</span>
