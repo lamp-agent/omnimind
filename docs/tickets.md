@@ -51,11 +51,11 @@ omnimind ticket "Perch v2 报 E17，怎么处理？" -c manuals
 
 提问时写明单个型号、固件和故障码。字母与数字混合的编号可以直接写。纯数字或纯字母编号前加明确的名称，例如“错误码 404”或“Error code: TIMEOUT”。问题里的编号与预填的 `code` 不同，会返回 `multiple_codes`，请确认后再查。「固件3」这类带有明确标签的写法也会参加版本核对。如果提到的型号、版本与筛选条件不符，先澄清适用范围。用户问处理方式时，默认查找中文字段「处理办法」。问处理人、保修和费用时，请明确指定手册里的实际字段名。英文手册、自定义字段和产品中文名可用 `field`、`required_tags` 和 `code` 明确指定。预先提供的标签需要逐字匹配，问题中出现的其他可见标签仍会参与筛选。没有明确标签的普通词可能是部门或产品名，建议将型号标成 `Model:Perch` 或 `型号:甲`。不同产品共用一个手册时，建议正文和标签都标明型号。系统无法从一组普通分类标签中确定未写明的适用范围。
 
-沿用筛选条件时，像“Willow v2”和“银杏 v3”这样紧挨版本号的独立型号词也会与预选产品核对。若型号有空格或描述较复杂，建议用明确的型号标签。对于“报 E17”这样的写法，其他文档的同名分类标签不会替代故障码。
+如果手册标有 `型号:银杏` 和 `v3`，可直接问“银杏v3报E17，怎么处理？”。“银杏（v3）”和“银杏固件v3”也能识别。系统只用当前可见资料中完整匹配的型号标签推断中文型号。假如上一张工单选了云雀，新问题写的是银杏，就会返回 `insufficient` 和 `ambiguous_tags`，即使预填了云雀的处理办法也会暂停作答。只写“固件v3”则沿用已选产品。对于“报 E17”这样的写法，其他文档的同名分类标签不会替代故障码。
 
 需要重查时，用原始 `question` 和结果中的 `requested` 对象重新提交。后者仅保留请求中提供的非空选项，包括集合和明确指定的字段。顶层 `field`、`required_tags` 和 `code` 可能来自推断。把推断字段当成用户主动指定的字段，会改变“原因是什么”这类问题的处理方式。重查使用当前资料，历史答案请按原证据编号核对。
 
-部门、地区等带键名的标签只能缩小范围。例如 `部门:售后` 和 `v3` 缺少型号。只有一个普通标签时可将它用作产品名。如果同时有 `Perch` 和 `Kestrel` 两个普通标签，需先明确产品。建议用 `Model:Perch`、`v3`、`部门:售后` 分开表示。问题里明确写着“型号为云雀”或“固件版本号为 3”时，即使有预选标签，系统也会检查两者是否相符。中文型号请放在 `required_tags` 中，问题中也可以写成“型号：云雀，固件 3”这样有明确分隔的形式。
+部门、地区等带键名的标签只能缩小范围。例如 `部门:售后` 和 `v3` 缺少型号。只有一个普通标签时可将它用作产品名。如果同时有 `Perch` 和 `Kestrel` 两个普通标签，需先明确产品。建议用 `Model:Perch`、`v3`、`部门:售后` 分开表示。问题里明确写着“型号为云雀”或“固件版本号为 3”时，即使有预选标签，系统也会检查两者是否相符。对于有空格或描述复杂的型号，请提供 `required_tags`，并将问题中的型号和固件分开写，例如“型号：云雀，固件 3”。
 
 引文中的 `created_at` 是文档修订的入库时间。生效日期请查原件。若有独立的型号、固件声明，可按 `scope` 中的原文和位置回查。字符位置从当前证据片段起算，按 Unicode 码点从零计数，末尾不计入。核验时请读取该 `evidence_id`，保留入库后的换行。表格支持范围见 [PDF 表格](pdf-tables.md)。
 
@@ -63,7 +63,7 @@ omnimind ticket "Perch v2 报 E17，怎么处理？" -c manuals
 
 Use the manual and CLI commands above, or call `POST /api/ticket` or the MCP tool `kb_ticket` with the example JSON. Only `question` is required. A request must resolve to a single code, product and firmware. For an English manual, specify the exact field label, e.g. `"field":"Remedy"`. The default for action questions is the literal Chinese field `处理办法`. For multi-product manuals, use `Model:Perch` and `v2` tags and repeat the model and firmware on each record. Unstructured category labels alone cannot establish which record applies.
 
-A compact name next to a version, such as `Willow v2`, is checked against a preselected model even if it has no entry in the selected library. Prefer an explicit label for complex names. A phrase such as `reports E17` still identifies the code when a separate document has an E17 tag.
+A compact name next to a version, such as `Willow v2`, is checked against a preselected model even if it has no entry in the selected library. For a Chinese name followed by a version, such as `银杏v3`, `银杏（v3）` or `银杏固件v3`, the resolver can infer the product from an exact visible tag such as `型号:银杏`. A conflicting selection yields `insufficient` even if you prefill the other product’s remedy. A firmware alone keeps the selected model. Prefer an explicit label for complex names. A phrase such as `reports E17` still identifies the code when a separate document has an E17 tag.
 
 To repeat a check, send the original `question` together with the options in `requested`. This object retains the caller's non-null inputs, including the collection and any explicit field override. Top-level `code`, `required_tags` and `field` can include inferences. Reusing an inferred field as a user override can change how a question about the cause is handled. A new check reads current documents. Open the original evidence IDs for historical results.
 

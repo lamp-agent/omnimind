@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..media import modality_for
-from ..storage import scope
+from ..storage import ClockNotAdvanced, scope
 from ..types import Principal
 from .catalog import CatalogView, Conflict
 from .files import Changed, InvalidOriginal, Originals, scan
@@ -251,6 +251,8 @@ def sync_folder(
             record(relative, "errors", reason="source_conflict")
         except InvalidOriginal:
             record(relative, "errors", reason="invalid_original")
+        except ClockNotAdvanced:
+            record(relative, "errors", reason="clock_not_advanced")
         except (OSError, sqlite3.Error, ValueError, RuntimeError):
             record(relative, "errors", reason="read_or_index_failed")
 
@@ -288,6 +290,8 @@ def sync_folder(
                     report["ok"] = False
                 else:
                     record(".", "errors", reason="retirement_cancelled")
+            except ClockNotAdvanced:
+                record(".", "errors", reason="clock_not_advanced")
             except (Changed, OSError, sqlite3.Error):
                 record(".", "errors", reason="retirement_cancelled")
     for key in sorted(missing):

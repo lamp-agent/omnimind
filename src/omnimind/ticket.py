@@ -28,11 +28,14 @@ if TYPE_CHECKING:
 _WORD = re.compile(CODE_PATTERN)
 _VERSION = re.compile(r"v\d+(?:[._-]\d+)*(?:-[a-z]+\d*)?", re.ASCII | re.I)
 _NAMED_FIRMWARE = re.compile(
-    r"(?:(?:固件(?:版本)?|版本)号?[ \t]*[为是]?|"
+    r"(?:(?:固件(?:版本)?|(?:软件)?版本)号?[ \t]*[为是]?|"
     r"(?<![a-z])(?:firmware(?:[ \t]+version)?|version|fw)(?:[ \t]+is\b)?)"
-    r"[ \t:：=]*([0-9]+(?:[._-][0-9]+)*(?:-[a-z]+[0-9]*)?)(?![a-z0-9_-]|\.[a-z0-9])",
+    r"[ \t:：=]*[(（]?[ \t]*v?([0-9]+(?:[._-][0-9]+)*(?:-[a-z]+[0-9]*)?)(?![a-z0-9_-]|\.[a-z0-9])",
     re.ASCII | re.I,
 )
+# A Han character can abut a firmware token. Don't split ASCII product
+# codes such as TV3, and don't change the original question in receipts.
+_VERSION_BOUNDARY = re.compile(r"(?:(?<=[\u3400-\u9fff])|[(（][ \t]*)(?=v[0-9])", re.ASCII | re.I)
 _NAMED_MODEL = re.compile(
     r"(?:(?:型号|机型)[ \t]*[为是]?[ \t:：=]*|产品(?:名称)?[ \t]*[为是:：=][ \t:：=]*|"
     r"(?<![a-z])(?:product(?:[ \t]+(?:name|model))?|model(?:[ \t]+name)?)"
@@ -66,7 +69,7 @@ _CJK_BEFORE_VERSION = re.compile(
 )
 _VERSION_PREFIXES = frozenset(
     "at build firmware for from fw in is of on release running to using version with "
-    "固件 固件版本 版本 版本号 软件版本 使用 在 升级到 更新到".split()
+    "固件 固件版本 版本 版本号 软件版本 使用 用的是 使用的是 运行的是 在 升级到 更新到".split()
 )
 _ACTION = re.compile(
     r"处理|措施|怎么办|如何修|怎么修|解决|应对|怎么做|排查|修复|(?:如何|怎么|怎样)操作|操作(?:步骤|方法)|应当做|"
@@ -136,9 +139,24 @@ def _parse(db, who, request):
     # Make a labeled bare number participate in exactly the same checks as v3.
     # An explicit caller filter cannot erase a conflicting version in the question.
     question = _NAMED_FIRMWARE.sub(lambda item: " v" + item[1], request.question)
+    question = _VERSION_BOUNDARY.sub(" ", question)
     raw = _WORD.findall(question)
     words = {word.lower(): word for word in raw}
-    known = _matching_tags(db, who, request.collection, words)
+    declared = {value.lower() for value in _NAMED_MODEL.findall(question)}
+    adjacent = {
+        name
+        for name in _CJK_BEFORE_VERSION.findall(question)
+        if name not in _VERSION_PREFIXES and not _NAMED_MODEL.fullmatch(name)
+    }
+    # The code tokenizer only returns ASCII words. For a Chinese name require
+    # an exact, visible product tag before inferring a filter from the text.
+    chinese = adjacent | {name for name in declared if re.fullmatch(r"[\u3400-\u9fff]+", name)}
+    known = _matching_tags(db, who, request.collection, words.keys() | chinese)
+    for name in sorted(chinese):
+        products = {t for t in known.get(name, ()) if RecordScope.tag_kind(t)[0] == "model"}
+        if products:
+            words[name] = name
+            known[name] = products
     required = request.required_tags or []
     tags = list(required)
     ambiguous = False
@@ -182,11 +200,12 @@ def _parse(db, who, request):
         t for t in tags if t not in versions and t not in typed and not re.search(r"[:：=＝]", t)
     ]
     models = typed or bare
-    declared = {value.lower() for value in _NAMED_MODEL.findall(question)}
-    if models and required:
-        for candidate in _BEFORE_VERSION.findall(question) + _CJK_BEFORE_VERSION.findall(question):
-            if _NAMED_MODEL.fullmatch(candidate):
-                continue
+    # Ordinary prose can precede a version. An unknown adjacent word alone
+    # cannot establish a product. Check it if a filter could otherwise carry
+    # over from an earlier request, or the question names two Chinese models.
+    if models and (required or chinese.intersection(words)):
+        declared.update(adjacent)
+        for candidate in _BEFORE_VERSION.findall(question):
             key = candidate.lower()
             if key not in codes and key not in _VERSION_PREFIXES and any(c.isalpha() for c in key):
                 declared.add(key)

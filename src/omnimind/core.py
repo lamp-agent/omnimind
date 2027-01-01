@@ -11,7 +11,6 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
 from itertools import islice, zip_longest
 from pathlib import Path
 from uuid import uuid4
@@ -23,7 +22,7 @@ from .answer import answer
 from .audio_index import SoundIndex
 from .embeddings import Encoder, is_e5
 from .enrich import Enricher
-from .storage import Catalog, document_view, scope
+from .storage import Catalog, document_view, publication_time, scope
 from .types import Principal, Segment
 
 _RGB_SUFFIX = "/photo-rgb-v1"
@@ -243,11 +242,8 @@ class KnowledgeBase(Catalog):
                     old = db.execute(current, key).fetchone()
                     if unchanged(old):
                         return document_view(old)
-                    now = datetime.now(UTC).isoformat(timespec="microseconds")
-                    if old and now <= old["created_at"]:
-                        raise RuntimeError("Clock has not advanced since previous version")
-                    version = 1
                     if old:
+                        now = publication_time(old["created_at"])
                         version = old["version"] + 1
                         db.execute("UPDATE documents SET retired_at=? WHERE id=?", (now, old["id"]))
                     else:
@@ -258,10 +254,8 @@ class KnowledgeBase(Catalog):
                             ORDER BY version DESC LIMIT 1""",
                             key,
                         ).fetchone()
-                        if prior:
-                            if now <= prior["retired_at"]:
-                                raise RuntimeError("Clock has not advanced since withdrawal")
-                            version = prior["version"] + 1
+                        now = publication_time(prior["retired_at"] if prior else None)
+                        version = prior["version"] + 1 if prior else 1
                     doc = uuid4().hex
                     db.execute(
                         """INSERT INTO documents

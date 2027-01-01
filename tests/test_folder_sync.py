@@ -6,7 +6,7 @@ from contextlib import closing
 
 import pytest
 
-from omnimind import cli, folder_sync
+from omnimind import cli, folder_sync, storage
 from omnimind.core import KnowledgeBase
 from omnimind.folder_sync import files, sync_folder, watch_folder
 from omnimind.types import Principal
@@ -45,6 +45,70 @@ def run(kb, root, **kwargs):
 def epoch(kb):
     with kb.connection() as db:
         return int(db.execute("SELECT value FROM settings WHERE key='epoch'").fetchone()[0])
+
+
+def _tick(n):
+    return f"2025-06-01T00:00:00.{n:06d}+00:00"
+
+
+def test_repeated_and_reversed_ticks_never_overlap_revision_intervals(kb, folder, monkeypatch):
+    ticks = iter(map(_tick, (2, 2, 1, 3, 2, 4, 4, 5)))
+    waits = []
+    monkeypatch.setattr(storage, "_utc_now", lambda: next(ticks))
+    monkeypatch.setattr(storage, "sleep", waits.append)
+    path = put(folder)
+    assert run(kb, folder)["ok"]
+    [original] = kb.search(READER, "violet", mode="lexical")
+    put(folder, value="indigo")
+    assert run(kb, folder)["ok"]
+    path.unlink()
+    assert run(kb, folder, retire_missing=True, allow_empty=True)["ok"]
+    put(folder, value="orchid")
+    assert run(kb, folder)["ok"]
+    assert len(waits) == 4
+    revisions = kb.versions(READER, original["document_id"])
+    assert [(d["created_at"], d["retired_at"]) for d in revisions] == [
+        (_tick(5), None),
+        (_tick(3), _tick(4)),
+        (_tick(2), _tick(3)),
+    ]
+    assert kb.evidence(READER, original["id"])["retired_at"] == _tick(3)
+    for moment, term in [(2, "violet"), (3, "indigo"), (4, None), (5, "orchid")]:
+        hits = kb.search(READER, "violet indigo orchid", mode="lexical", as_of=_tick(moment))
+        assert [h["text"] for h in hits] == ([] if term is None else [term])
+    assert verify(kb.root, READER)["ok"]
+
+
+def test_clock_stall_preserves_old_publications_and_entire_retirement_set(kb, folder, monkeypatch):
+    # Simulate elapsed time without relying on a particular VM clock resolution.
+    waits = []
+    monkeypatch.setattr(storage, "monotonic", lambda: sum(waits))
+    monkeypatch.setattr(storage, "sleep", waits.append)
+    ticks = iter(map(_tick, (1, 3)))
+    monkeypatch.setattr(storage, "_utc_now", lambda: next(ticks))
+    first = put(folder)
+    second = put(folder, "two.txt", "indigo")
+    assert run(kb, folder)["ok"]
+    original = kb.documents(READER)
+    before = epoch(kb)
+    monkeypatch.setattr(storage, "_utc_now", lambda: _tick(1))
+    put(folder, value="orchid")
+    report = run(kb, folder)
+    assert not report["ok"] and report["items"][0]["reason"] == "clock_not_advanced"
+    assert sum(waits) == pytest.approx(0.5)
+    assert epoch(kb) == before and kb.documents(READER) == original
+    first.unlink()
+    second.unlink()
+    waits.clear()
+    monkeypatch.setattr(storage, "_utc_now", lambda: _tick(2))
+    options = {"retire_missing": True, "allow_empty": True}
+    report = run(kb, folder, **options)
+    assert not report["ok"] and report["items"][0]["reason"] == "clock_not_advanced"
+    assert report["counts"]["retired"] == 0 and sum(waits) == pytest.approx(0.5)
+    assert epoch(kb) == before and kb.documents(READER) == original
+    monkeypatch.setattr(storage, "_utc_now", lambda: _tick(4))
+    assert run(kb, folder, **options)["counts"]["retired"] == 2
+    assert verify(kb.root, READER)["ok"]
 
 
 @pytest.mark.parametrize("existing_directory", [False, True])

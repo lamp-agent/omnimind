@@ -6,11 +6,11 @@ import hashlib
 import json
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..storage import publication_time
 from ..types import Principal
 from .files import Changed, scan
 
@@ -78,7 +78,7 @@ class CatalogView:
             join = "LEFT JOIN folder_revisions f ON f.doc=d.id" if has_owners else ""
             rows = db.execute(
                 f"""SELECT d.id,d.version,d.source,d.title,d.tags,d.digest,d.suffix,d.size,d.extractor,
-                    d.retired_at,{ownership} FROM documents d {join}
+                    d.created_at,d.retired_at,{ownership} FROM documents d {join}
                     WHERE d.tenant=? AND d.collection=? AND d.source GLOB ?
                     AND NOT EXISTS (SELECT 1 FROM documents later WHERE later.tenant=d.tenant
                     AND later.collection=d.collection AND later.source=d.source
@@ -138,7 +138,7 @@ class CatalogView:
         """All retirements use one transaction. They preserve evidence and original bytes."""
         with self.kb._writer, self.kb.connection(write=True) as db:
             self._check_present(db, present, tree.identity)
-            now = datetime.now(UTC).isoformat(timespec="microseconds")
+            now = publication_time(max(row["created_at"] for row in missing.values()))
             for key, row in missing.items():
                 tree.check_missing(key)
                 changed = db.execute(

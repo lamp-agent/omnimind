@@ -206,19 +206,29 @@ The startup check rejects a missing, empty or unrecognized catalog. Verify the c
 
 ### Windows
 
-The shortcut selects a library relative to its checkout and profile. A new checkout can open an empty library even when `OMNIMIND_HOME` points elsewhere. Run the PowerShell script from the new checkout with the original absolute path. `-RequireExisting` checks for an existing catalog at that path. A valid library may still be the wrong one, so confirm the contents in step 4.
+Find the old directory containing `catalog.sqlite3`. In 0.12.0 the CLI default was `.omnimind` under the original working directory. The lightweight desktop shortcut used `.omnimind-local` under the old checkout. Neural profiles used separate directories. The shortcut ignores `OMNIMIND_HOME` and can open an empty library from a new checkout.
 
-Windows 快捷方式按源码目录和配置选择资料库。即使设置了 `OMNIMIND_HOME`，在新版源码目录双击快捷方式也可能打开新库。升级时从新目录运行下方脚本，显式指定原库。`-RequireExisting` 会检查已有目录和数据库。仍需在第 4 步核对库中资料。示例使用本地编码器和新目录中的 `.venv`。其他配置需补回原模型、授权和服务参数。
+Run these commands in the new checkout with its `.venv` active after taking the snapshot. This example uses a personal library with the local encoder. Replace the path, tenant and collection with the ones you used. The default personal tenant was `local`. An `ingest` command without `-c` used `inbox`. For other profiles, pass the original [model settings](local.md) to both launcher commands.
+
+先找到原来存放 `catalog.sqlite3` 的目录。0.12.0 命令行默认用当时工作目录下的 `.omnimind`，桌面轻量模式默认用旧源码目录下的 `.omnimind-local`，神经模型各有独立目录。快捷方式会忽略 `OMNIMIND_HOME`，双击新版快捷方式可能打开空库。
+
+取得升级前快照后，在新源码目录启用新版 `.venv`。以下以个人轻量库为例，请换成原库的绝对路径、租户和一个有资料的集合。个人租户默认为 `local`。`ingest` 未指定 `-c` 时使用 `inbox`，若当初用了 `-c 展览` 就把 `$collection` 改为 `'展览'`。其他模式请在两次启动命令中都补齐原有的[模型参数](local.md)。
 
 ~~~powershell
-$env:OMNIMIND_TENANT = 'helpdesk'
-.\scripts\start-local.ps1 -DataDirectory 'D:\OmniMind\live' -RequireExisting -CheckOnly
+$env:OMNIMIND_HOME = 'D:\OmniMind\live'
+$env:OMNIMIND_TENANT = 'local'
+$collection = 'inbox'
+omnimind verify -c $collection --require-nonempty
+if ($LASTEXITCODE -ne 0) { throw 'Check the library path, tenant, collection and verification report.' }
+.\scripts\start-local.ps1 -DataDirectory $env:OMNIMIND_HOME -RequireExisting -CheckOnly
 ~~~
 
-After successful preflight, run the following command in the same terminal. 预检通过后，在同一个窗口启动。
+`-RequireExisting` checks the catalog. A wrong tenant or collection can still pass preflight. Check the revision count and run `omnimind evidence ID` with a known evidence ID before continuing in the same terminal.
+
+`-RequireExisting` 只检查数据库，租户或集合选错也可能通过预检。先核对版本数，再用 `omnimind evidence 证据ID` 回查一条已知引用。确认无误后在同一窗口启动。
 
 ~~~powershell
-.\scripts\start-local.ps1 -DataDirectory 'D:\OmniMind\live' -RequireExisting -OpenBrowser
+.\scripts\start-local.ps1 -DataDirectory $env:OMNIMIND_HOME -RequireExisting -OpenBrowser
 ~~~
 
 ## Rehearse an upgrade and rollback
@@ -243,6 +253,8 @@ The checks compare evidence and document IDs, historical text, original files, p
 
 For a live rollback, pause writes and synchronization. Retain a separate snapshot of the upgraded library for reconciling later changes. Use the newer release's `restore` command to restore the **pre-upgrade** snapshot into a new directory. Verify that copy before restarting the earlier service against it. The 0.12 releases do not track folder ownership. Keep them away from the upgraded directory. Before restoring access, [reconcile changes after that snapshot](#switch-to-a-restored-library), including withdrawals and deletions. Re-imported revisions may have new evidence IDs. Check saved citations again.
 
+**Returning to 0.12.0.** Verify the restored directory with the new CLI first. Switch to the old environment, set `OMNIMIND_HOME` to that exact directory and restore the original tenant and model settings. Start the old `omnimind serve` or run `.\scripts\start-local.ps1 -DataDirectory $env:OMNIMIND_HOME -OpenBrowser` from the old checkout. Version 0.12.0 lacks `--require-existing` and `-RequireExisting`. A mistyped path can create an empty library. Avoid the shortcut during rollback.
+
 ### 升级和回滚演练
 
 在新版源码根目录执行上面的命令，使用可信的两份源码和同时满足两个版本基础依赖的 Python 环境。将 `--previous-src` 指向旧版的 `src` 目录，例如 0.12.0 或 0.12.1。脚本会核对版本和导入路径，用独立进程和本地编码器在临时目录生成测试资料。无需提供现有库的路径或凭据。
@@ -250,6 +262,8 @@ For a live rollback, pause writes and synchronization. Retain a separate snapsho
 旧版写入两个租户的 5 个版本，新版先备份旧库，再打开它并同步 1 个新文件。独立恢复后应有 6 个版本，原有证据编号、历史原件、图文绑定、全文索引和向量均需保持一致。演练还会确认检索不能跨集合或租户越权。最后，旧版打开从升级前快照单独恢复出的库，核对原来的 5 个版本，再试写并检索一份新文档。检查失败时命令以非零状态退出。
 
 实际回滚前，先暂停写入和文件夹同步，另存升级后的快照，供后续核对变更。使用新版的 `restore` 命令将**升级前快照**恢复到新目录，验证后再让旧版服务指向该目录。0.12 系列无法识别文件夹同步归属，勿直接让旧版写入升级后的库。恢复访问前请按[正式切换](#正式切换)核对快照之后的变更，尤其是撤下和删除。重新导入的版本可能获得新的证据 ID，需复查已有引用。
+
+**回到 0.12.0 时**，先用新版命令行核验恢复目录。切换到旧环境，把 `OMNIMIND_HOME` 指向刚核验过的恢复目录，沿用原租户和模型配置。启动旧版 `omnimind serve`，或从旧源码目录运行 `.\scripts\start-local.ps1 -DataDirectory $env:OMNIMIND_HOME -OpenBrowser`。0.12.0 不支持 `--require-existing` 和 `-RequireExisting`，路径写错可能新建空库。回滚时请勿双击默认快捷方式。
 
 ## Libraries already using folder sync · 含同步历史的库
 

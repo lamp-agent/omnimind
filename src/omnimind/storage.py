@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic, sleep
 
 from filelock import FileLock
 
@@ -82,6 +83,32 @@ PRAGMA user_version=1;
 FIELDS = """c.seq,c.id,c.doc AS document_id,c.modality,c.text,c.start,c.end,c.page,c.meta,
     d.collection,d.title,d.source,d.version,d.tags,d.created_at,d.retired_at,c.pos,d.segments"""
 JOIN = " chunks c JOIN documents d ON d.id=c.doc "
+
+
+class ClockNotAdvanced(RuntimeError):
+    """Publication would overlap a previous revision."""
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+def publication_time(after: str | None) -> str:
+    """Use an observed UTC instant strictly after the source's last change."""
+    now = _utc_now()
+    if not after or now > after:
+        return now
+    # A coarse clock or a VM time correction can repeat a tick. Bound the
+    # wait under the writer lock and never invent a future publication date.
+    deadline = monotonic() + 0.5
+    delay = 0.001
+    while (remaining := deadline - monotonic()) > 0:
+        sleep(min(delay, remaining))
+        now = _utc_now()
+        if now > after:
+            return now
+        delay = min(delay * 2, 0.05)
+    raise ClockNotAdvanced("Clock has not advanced since the last revision. Check UTC and retry.")
 
 
 def timestamp(when: str) -> str:

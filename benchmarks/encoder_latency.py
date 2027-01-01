@@ -337,25 +337,41 @@ def run(opts):
             )
 
 
-def compare(left, right):
+def compare(left, right, *, compare_residency=False):
     if left.get("protocol") != _PROTOCOL:
         raise ValueError("Unexpected measurement protocol")
+    # A fixed budget can select different layer counts as other processes use the GPU.
+    fixed = (
+        ("cache_mb", "batch_ms") if compare_residency else ("resident_layers", "decoder_budget_mb")
+    )
     for field in (
         "protocol",
         "panel_sha256",
+        "version",
         "mode",
         "encoder",
         "device",
         "gpu",
+        "gpu_device_bytes",
         "torch",
         "torch_threads",
         "platform",
         "cuda",
         "numpy",
         "python",
+        *fixed,
     ):
         if left.get(field) != right.get(field):
             raise ValueError(f"Unpaired {field}")
+    e5 = left.get("encoder", "").startswith(("e5-omni:", "e5+gemma:"))
+    if compare_residency and (not e5 or left.get("device") != "cuda"):
+        raise ValueError("Decoder residency comparisons require E5 CUDA reports")
+    if e5:
+        for report in (left, right):
+            for field, limit in (("resident_layers", 28), ("decoder_budget_mb", 65536)):
+                value = report.get(field)
+                if type(value) is not int or not 0 <= value <= limit:
+                    raise ValueError(f"Missing or invalid {field}")
     if left["trials"].keys() != right["trials"].keys():
         raise ValueError("Unpaired runs")
     pairs = {}
@@ -370,7 +386,31 @@ def compare(left, right):
             identical_scores=a["scores_sha256"] == b["scores_sha256"],
             changed_rankings=sum(x != y for x, y in zip(a["rankings"], b["rankings"], strict=True)),
         )
+        if compare_residency:
+            for field in ("resident_layers", "decoder_budget_mb"):
+                pairs[name][field] = [left[field], right[field]]
     return pairs
+
+
+def _write_report(path, report):
+    """Make a complete report visible in one step, without replacing a concurrent writer."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    target = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf8", newline="\n", dir=path.parent, suffix=".tmp", delete=False
+    )
+    tmp = Path(target.name)
+    try:
+        with target:
+            json.dump(report, target, indent=2, sort_keys=True, allow_nan=False)
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+        if os.name == "nt":
+            tmp.rename(path)  # Windows rename refuses an existing destination.
+        else:
+            path.hardlink_to(tmp)  # POSIX rename would silently overwrite another run.
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def main(argv=None):
@@ -392,17 +432,21 @@ def main(argv=None):
     parser.add_argument("--repeats", type=int, default=32)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--compare", nargs=2, type=Path)
+    parser.add_argument(
+        "--compare-residency",
+        action="store_true",
+        help="With --compare, vary E5 decoder residency while holding cache and batching fixed",
+    )
     opts = parser.parse_args(argv)
     if opts.compare:
-        print(json.dumps(compare(*(json.loads(p.read_bytes()) for p in opts.compare)), indent=2))
+        left, right = (json.loads(p.read_bytes()) for p in opts.compare)
+        print(json.dumps(compare(left, right, compare_residency=opts.compare_residency), indent=2))
         return
+    if opts.compare_residency:
+        parser.error("--compare-residency requires --compare")
     if not 1 <= opts.repeats <= 256 or not opts.output or opts.output.exists():
         parser.error("Choose 1..256 repeats and a new --output file")
-    report = run(opts)
-    opts.output.parent.mkdir(parents=True, exist_ok=True)
-    with opts.output.open("x", encoding="utf8", newline="\n") as target:
-        json.dump(report, target, indent=2, sort_keys=True, allow_nan=False)
-        target.write("\n")
+    _write_report(opts.output, run(opts))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,9 @@ Keep manuals, photos and recordings in a source folder. Run the CLI on the machi
 
 Use `sync-folder` from the first import if you want updates. A previous `omnimind ingest ./manuals` uses names like `manuals/start.txt`. Sync tracks a separate revision history. The preview adds `other_source_document_id` when a file matches that exact source label in the same tenant and collection. Check that document before continuing. A matching name alone cannot establish that two files are the same. Renames, case changes and custom labels may escape this check.
 
-To switch methods, back up the library, preview sync in a separate collection and check its results. Redirect readers to that collection when ready. Keep the previous collection available for historical lookups. Sync never adopts or retires one-off uploads.
+When switching from `ingest`, including imports made in 0.12.0, [back up the library](recovery.md) first. Preview and publish to a new collection such as `support` using the first two commands below. Leave `--resume` off until this folder has published a file there. Sync never adopts or retires one-off uploads.
+
+The old collection still has current documents. **All collections** and unfiltered CLI searches can return both copies. Select `support` in the sidebar and pass `-c support` on the CLI. For example, compare `omnimind lookup E17` with `omnimind lookup E17 -c support`. If readers need to keep searching all collections without seeing the old copies, use a separate library for sync and retain the previous library for old citations.
 
 ## Preview and publish
 
@@ -42,6 +44,8 @@ A rename creates a new source at the new relative path. The old one follows the 
 
 Each pass checks that this folder's current archived originals are present, regular files without links and match their expected sizes. When a pass can retire missing documents, including in a preview, it also checks SHA-256 once per distinct original before acquiring the retirement lock. This covers both retained files and retirement candidates. Allow extra read time for large archives.
 
+When `clock_not_advanced` appears, the machine's UTC clock has not passed the source's last publication or withdrawal. The writer rechecks the time for up to half a second. If it still cannot record a later time, it leaves that revision unchanged. A failed retirement keeps the entire missing set searchable. Check the host clock, then repeat the scan. Other file updates that already succeeded are retained.
+
 An `invalid_original` error blocks retirement. Run `omnimind verify --collection support` with the affected collection name and check the [recovery instructions](recovery.md) before retrying. Sync does not repair damaged originals. Use a full verification to check historical revisions or detect same-size damage between retirements.
 
 Sync limits retirement to revisions it published in this folder, tenant and collection. In one catalog transaction it checks that all present files still point to their expected revisions, checks missing paths and scans the directory entries and file metadata again before committing. This final scan does not reread the contents of every file. An incomplete scan, failed import, detected file change or conflicting publication cancels all retirements in the batch.
@@ -69,7 +73,9 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 
 需要持续更新的目录，从第一次导入就使用 `sync-folder`。一次性导入 `omnimind ingest ./manuals` 会记录 `manuals/start.txt` 这样的来源名。同步会另建版本历史。在同一租户同一集合里，如果预演找到与上述来源名完全相同的当前文档，会在对应条目给出 `other_source_document_id`，便于核对。名称相同不一定是同一份资料。重命名、大小写变化和自定义来源名都可能使这项提示失效。
 
-切换导入方式前，先备份原库。建议在新集合预演并同步，验证检索后再让使用方切换集合。旧集合可供历史回查。同步不会接管或撤下一次性导入的文档。
+如果以前用 `ingest` 导入过资料，切换到同步前请先[备份原库](recovery.md#中文说明)。0.12.0 的导入也适用。选一个新集合，例如 `support`，按[预演与发布](#preview-and-publish)的前两条命令操作。第一次不要加 `--resume`，等这个目录在新集合发布过文件后再用。同步不会接管或撤下一次性导入的文档。
+
+旧集合里的资料仍是当前版本。工作台默认的「全部知识库」和未指定集合的命令行检索都可能同时命中新旧两份。请在侧栏选择 `support`，命令行加 `-c support`。例如，同一故障码可用 `omnimind lookup E17` 和 `omnimind lookup E17 -c support` 对照。若希望默认搜索全部集合也只看到新资料，可另建独立库进行同步，保留原库供旧引用回查。
 
 网页删除会移除该来源的全部历史。请先暂停轮询，原文件仍在时下次同步会当作新文件重新导入。要保留历史和旧引用，请把原文件移出同步目录，再预演并执行 `--retire-missing`。
 
@@ -87,6 +93,8 @@ Each pass includes a UTC start time, collection, opaque folder ID, counts and re
 **默认保留缺失文件。** 删除本地文件后，报告会标记 `missing`，当前知识库仍能查到它。改名按新路径入库，旧路径沿用缺失处理规则。需要从当前检索结果撤下旧文件时，先用 `--retire-missing --dry-run` 查看待撤下的清单，再去掉 `--dry-run`。原件、历史版本和旧引用仍可回查。原路径重新出现时，以新版本继续发布。
 
 每轮同步会检查本资料夹当前版本的归档原件是否存在、是否为无链接的普通文件、大小是否正确。如有待撤下的资料且允许撤下，预演和实际执行都会在撤下事务开始前额外核验归档原件的 SHA-256。保留和待撤下的资料都会检查，同一份原件每轮只读取一次。大资料库需要预留相应的读取时间。
+
+出现 `clock_not_advanced` 时，系统时间还没有超过上次发布或撤下的时间。写入程序会在半秒内重试。时间仍未恢复时，保留当前版本。若批量撤下遇到这个问题，本次缺失的文件都会留在检索结果中。请检查主机时钟后重试。先前已成功的其他文件更新会保留。
 
 如报告出现 `invalid_original`，本轮暂停撤下。请将 `omnimind verify --collection support` 中的集合名替换成实际名称，核查原件并按[恢复说明](recovery.md)处理后再试。同步不会自动修复原件。需要检查历史版本或排查普通同步无法发现的等长损坏时，请执行完整校验。
 

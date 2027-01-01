@@ -14,6 +14,21 @@ python -m benchmarks.encoder_latency --encoder e5+gemma --device cuda --gemma mo
 
 Choose `--resident N` for an explicit count from 0 to 28, or a positive `--decoder-mb` for a device-aware limit. E5 always uses the streamed decoder here. Record the actual `resident_layers`. For short concurrent questions repeat a neural run with `--batch-ms 6`. To isolate vector-only ranking set `--mode dense` in both runs.
 
+Each report is written to a temporary file in the output directory. The final name appears only after writing succeeds. An existing file wins even if another process creates it during the run. On POSIX use a filesystem that supports hard links. A forced stop can leave a `.tmp` file. Only compare the completed JSON files.
+
+## Compare cache settings or decoder residency
+
+For a cache or batching comparison, use `--compare` and change one setting between runs. Both reports must agree on the OmniMind version, encoder, software environment, device and workload. The comparison also checks GPU capacity, decoder budget and actual resident layer count. The same budget can select different layer counts when available GPU memory changes. Earlier reports in this format can still be compared within each version.
+
+To compare two E5 memory configurations, keep the query cache and batching settings fixed. For example, after the dual run above, compare its automatic budget with a fixed count that fits your GPU.
+
+~~~sh
+python -m benchmarks.encoder_latency --encoder e5+gemma --device cuda --gemma models/embeddinggemma-2 --e5 models/e5-omni-7B --resident 4 --output work/dual-fixed.json
+python -m benchmarks.encoder_latency --compare work/dual.json work/dual-fixed.json --compare-residency
+~~~
+
+Each phase lists the actual `resident_layers` and requested `decoder_budget_mb` in file order. A zero budget uses the fixed layer count. Each additional resident layer saves about 445 MiB of weight reads per subsequent decoder group. See the [E5 memory guide](e5.md#choose-a-decoder-memory-budget) before choosing a fixed count.
+
 ## Reading a report
 
 An eight-cue bilingual office example enters a new SQLite library through the normal ingestion API. All queries use a separate read-only principal. Opening includes encoder construction and weight verification. Indexing includes the first forward pass. Python and the optional PyTorch import occur before the opening timer. The operating system may already have cached weight files. The timings start at synchronous search and end when the ordered hits return, excluding HTTP and client rendering.
@@ -31,6 +46,10 @@ Reports include median and nearest-rank P95, wall time, process CPU time, proces
 ## 模型时延测试
 
 先按上面的命令在干净进程里各跑一次关闭和开启缓存。神经模型只读本地目录，实际运行时用自己的模型路径。双模型可给定常驻层数 `--resident`，也可以用 `--decoder-mb` 给解码层分配预算。查询合批默认关闭，另加 `--batch-ms 6` 可以测试等待 6 毫秒收集请求的效果。
+
+比较缓存或合批时用 `--compare`，每次只改一项。程序会核对软件版本、模型、测试问题、设备、显存容量、解码层预算和实际常驻层数。即使预算相同，其他应用占用显存也可能改变常驻层数。要单独测 E5 显存配置的影响，可按上面的示例加 `--compare-residency`，两轮保持缓存容量和合批等待时间一致。结果按文件顺序列出预算和实际层数。预算为 0 表示使用固定层数。
+
+每次指定新的输出文件名。完整报告写好后才会出现在指定位置，已有结果会保留。强制结束可能留下同目录的 `.tmp` 临时文件，请只用正式的 JSON 文件比较。
 
 测试向新库导入 8 条字幕，换只读身份，依次测首查、24 个不同问题、重复提问、4 人同时发同一个新问题，以及 4 人同时发不同问题。报告记录推理次数、延迟、内存和显存峰值，也会逐条比较单独推理和并发推理的向量、首位与前五排序。双模型的一次调用包含两个模型各自的推理。时间从同步检索开始，到拿到排序结果结束。真实网络、工作台、长媒体和大规模向量检索另测。
 

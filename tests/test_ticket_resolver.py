@@ -396,6 +396,87 @@ def test_initial_chinese_product_and_version_must_match_the_existing_filter(libr
         assert ask(f"{same} 报 QZ-54 怎么办？", required_tags=chosen)["answer"] == "更换滤芯"
 
 
+@pytest.mark.parametrize("firmware", ["v3", "（v3）", "(v3)", "固件v3"])
+def test_compact_chinese_model_cannot_confirm_another_models_remedy(library, firmware):
+    publish, ask = library
+    previous = ["型号:云雀", "v3"]
+    selected = ["型号:银杏", "v3"]
+    publish("lark", "型号: 云雀\n固件版本: v3\n故障码: E17\n处理办法: 查看通知", previous)
+    source = publish(
+        "ginkgo", "型号: 银杏\n固件版本: v3\n故障码: E17\n处理办法: 打开帮助页", selected
+    )
+    question = f"银杏{firmware}报E17，怎么处理？"
+    for expected in (None, "查看通知"):
+        wrong = ask(question, required_tags=previous, expected=expected)
+        assert wrong["status"] == "insufficient" and wrong["reason"] == "ambiguous_tags"
+        assert not wrong["answer"] and not wrong["citations"]
+
+    right = ask(question, required_tags=selected, expected="打开帮助页")
+    assert right["status"] == "matched" and right["answer"] == "打开帮助页"
+    [citation] = right["citations"]
+    assert citation["evidence_id"] == source["id"]
+    inferred = ask(question, expected="打开帮助页")
+    assert inferred["status"] == "matched" and inferred["citations"] == [citation]
+    assert inferred["requested"] == {"expected": "打开帮助页"}
+
+
+def test_model_name_must_be_visible_and_exact_even_when_firmware_follows_it(library):
+    publish, ask = library
+    chosen = ["型号:云雀", "v3"]
+    publish("lark", _MANUAL, chosen)
+    publish("category", _MANUAL, ["银杏", "v3"])
+    publish("internal", _MANUAL, ["型号:银杏", "v3"], collection="internal")
+    for name in ("银杏", "云雀二代", "型号为银杏", "飞云雀"):
+        question = f"{name}固件版本号为V3报QZ-54，如何处理？"
+        for filters in (None, chosen):
+            result = ask(question, required_tags=filters)
+            assert result["status"] == "insufficient"
+            assert not result["answer"] and not result["citations"]
+            assert "型号:银杏" not in result["required_tags"]
+    for label in ("型号为云雀v3", "云雀（固件版本 V3）", "云雀软件版本号为3"):
+        answer = ask(f"{label}报QZ-54，如何处理？")
+        assert answer["answer"] == "更换滤芯"
+        assert set(answer["required_tags"]) == set(chosen)
+
+
+def test_product_code_ending_in_v_and_a_number_is_not_a_firmware(library):
+    publish, ask = library
+    publish("tv", _MANUAL, ["Model:TV3", "v2"])
+    for label in ("TV3 v2", "TV3（v2）", "TV3固件V2"):
+        assert ask(f"{label}报QZ-54，怎么处理？")["answer"] == "更换滤芯"
+    assert not ask("TV3报QZ-54，怎么处理？")["answer"]
+    wrong = ask("Fawn（v2）报QZ-54，怎么处理？", required_tags=["Model:TV3", "v2"])
+    assert wrong["reason"] == "ambiguous_tags" and not wrong["citations"]
+
+
+def test_firmware_description_cannot_infer_a_second_product_from_prose(library):
+    publish, ask = library
+    tags = ["Model:Perch", "v3"]
+    publish("guide", _MANUAL, tags)
+    for wording in ("目前装着", "已经切换到", "使用的是", "用的是"):
+        question = f"Perch {wording} v3，报 QZ-54，怎么处理？"
+        assert ask(question)["answer"] == "更换滤芯"
+    assert ask("Perch 使用的是v3，报QZ-54，怎么处理？", required_tags=tags)["answer"] == "更换滤芯"
+
+
+def test_second_chinese_name_cannot_be_ignored_when_only_one_has_a_manual(library):
+    publish, ask = library
+    publish("guide", _MANUAL, ["型号:云雀", "v3"])
+    result = ask("云雀v3，银杏v3，报QZ-54，怎么处理？")
+    assert result["reason"] == "ambiguous_tags" and not result["citations"]
+
+
+def test_firmware_without_a_model_keeps_the_selected_product(library):
+    publish, ask = library
+    chosen = ["型号:云雀", "v3"]
+    source = publish("lark", "故障码: E17\n处理办法: 查看通知", chosen)
+    for prefix in ("v3", "固件v3", "（v3）"):
+        result = ask(f"{prefix}报E17，怎么处理？", required_tags=chosen)
+        assert result["status"] == "consistent" and result["answer"] == "查看通知"
+        [citation] = result["citations"]
+        assert citation["evidence_id"] == source["id"]
+
+
 def test_explicit_filters_can_be_replayed_without_promoting_an_inferred_field(library):
     publish, ask = library
     publish("casebook")
