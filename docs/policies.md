@@ -40,6 +40,8 @@ omnimind policy TR-7 --department 研发部 --on 2026-10-08 --field 住宿上限
 
 每次请明确写出一个编号、一个部门、一个业务日期和一个字段。日期采用 `YYYY-MM-DD`，字段名、部门名沿用原文。即使限定文件追问，也要在当次输入中给出这四项。问题中猜测的金额不会替代原文。缺少业务日期时不会默认使用今天。有效期缺失、两条记录同时适用或查询范围过大时，聊天会暂停给出数值。可以在「制度核对」中查看候选来源和原因。
 
+普通说明题可以在没有制度编号的情况下查找一般资料。如果命中的原文是按部门和日期编排的制度记录，涉及金额或标准时仍需补齐核对条件。
+
 这里只核对原文字段。报销资格、例外条件和应当使用哪个业务日期需要另行确认。业务系统请直接传入下方制度接口的四个字段。对话入口只能识别部分常见问法，长段描述或自定义格式请使用制度核对。
 
 ## Check a policy by date
@@ -54,7 +56,7 @@ Effective through: 2026-10-31
 Lodging limit: CNY 500
 ~~~
 
-In [chat](chat.md), enter `Policy TR-7, Engineering, 2026-10-31, Lodging limit`. The original field and a link to the record appear together. Five highlights identify the policy ID, department, start, end and value. Include all four inputs in each turn. A recognized policy check runs locally, even when a model is configured. It needs one applicable record, including when two overlapping records give the same value. For other question formats or an application that must always perform this check, use the policy interface directly.
+In [chat](chat.md), enter `Policy TR-7, Engineering, 2026-10-31, Lodging limit`. The original field and a link to the record appear together. Five highlights identify the policy ID, department, start, end and value. Include all four inputs in each turn. A recognized policy check runs locally, even when a model is configured. An ordinary question about reimbursement can still use the configured reader. If it cites a dated policy record for an amount, ask again with all four inputs. It needs one applicable record, including when two overlapping records give the same value. For other question formats or an application that must always perform this check, use the policy interface directly.
 
 Select **Policy check** in the workspace, run `omnimind policy TR-7 --department Engineering --on 2026-10-31 --field "Lodging limit" -c travel` or send the same arguments to `POST /api/policy` and the read-only MCP tool `kb_policy`. LampOS Agents use the same arguments with the explicitly granted `omnimind_policy` tool.
 

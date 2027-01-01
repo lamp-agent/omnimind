@@ -43,7 +43,7 @@ _PROCESS = re.compile(
     r"流程|手续|发票|找谁|负责人|经办人|如何提交|怎么提交|\b(?:workflow|process|contact|receipt)\b",
     re.ASCII | re.I,
 )
-_POLICY = re.compile(r"制度|差旅|报销|住宿|\bpolicy\b", re.ASCII | re.I)
+_POLICY = re.compile(r"制度|差旅|报销|住宿|补贴|补助|津贴|\bpolicy\b", re.ASCII | re.I)
 _REQUEST = re.compile(r"按制度|核对制度|制度编号|\bpolicy[ \t]+[a-z0-9._/-]+,", re.ASCII | re.I)
 _MULTI = re.compile(r"(?:部|组|处|室|科|中心|团队)(?:和|与|及|或)|\b(?:and|or)\b", re.ASCII | re.I)
 _CONDITIONS = re.compile(
@@ -51,27 +51,50 @@ _CONDITIONS = re.compile(
     r"\b(?:except|exceptions?|eligible|eligibility|unless|if)\b",
     re.ASCII | re.I,
 )
+_WHEN = re.compile(
+    r"最新|现行|当前|现在|今天|今年|去年|本月|上月|截至|截止|[0-9]{4}年|"
+    r"\b(?:current|latest|today|now|last year|this year)\b",
+    re.ASCII | re.I,
+)
+_RECORD = re.compile(r"^[ \t]*(?:制度编号|policy id)[ \t]*[:：]", re.ASCII | re.I | re.M)
+_APPLIES = re.compile(
+    r"^[ \t]*(?:适用部门|生效日期|department|effective from)[ \t]*[:：]",
+    re.ASCII | re.I | re.M,
+)
 
 
 def asks_policy(query):
-    """Recognize specific policy checks and incomplete requests for a policy amount."""
+    """Require a policy context. An amount mentioned in general prose can be ordinary QA."""
     day = _DATE.search(query)
     if _PROCESS.search(query) and not day and not re.search(r"上限|限额|额度|多少", query):
         return False
     if _REQUEST.search(query):
         return True
     policy = _POLICY.search(query)
-    if policy and day:
-        return True
-    if _MONEY.search(query) or (policy and _CONDITIONS.search(query)):
+    if policy and (day or _CONDITIONS.search(query)):
         return True
     code = any(
         any(c.isalpha() for c in w) and any(c.isdigit() for c in w) for w in _CODE.findall(query)
     )
     department = _UNIT.search(query)
-    if _DIMENSION.search(query) and (policy or (code and department)):
+    if _MONEY.search(query) or (policy and _DIMENSION.search(query)):
+        return bool(code or department or _WHEN.search(query))
+    if _DIMENSION.search(query) and code and department:
         return True
     return bool(code and day and department and _ZH.fullmatch(query))
+
+
+def unchecked_policy(query, result):
+    """A general reader may quote ordinary prose, but cannot choose a dated policy record."""
+    if not result.get("grounded") or not (
+        _POLICY.search(query) or _MONEY.search(query) or _DIMENSION.search(query)
+    ):
+        return False
+    for hit in result["citations"]:
+        text = hit.get("text", "")
+        if _RECORD.search(text) and _APPLIES.search(text):
+            return True
+    return False
 
 
 def _request(query, collection):

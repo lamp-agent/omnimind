@@ -538,7 +538,7 @@ def answer(
     if hops not in ("1", "2"):
         raise ValueError("OMNIMIND_ANSWER_HOPS must be 1 or 2")
     reader = reader_mode()
-    from .policy_answer import answer_policy, asks_policy
+    from .policy_answer import answer_policy, asks_policy, unchecked_policy
     from .ticket_answer import answer_ticket, asks_remedy, unchecked_remedy
 
     catalog, db = record_source if record_source is not None else (kb, None)
@@ -547,7 +547,9 @@ def answer(
     if asks_remedy(query):
         return answer_ticket(catalog, db, who, query, collection, limit)
     result = _read_passages(kb, who, query, collection, limit, reader, hops)
-    return _abstain(query) if unchecked_remedy(query, result) else result
+    if unchecked_remedy(query, result) or unchecked_policy(query, result):
+        return _abstain(query)
+    return result
 
 
 def _read_passages(kb, who, query, collection, limit, reader, hops):
