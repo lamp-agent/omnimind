@@ -361,6 +361,25 @@
                 </label>
               </div>
               <span id="quoteHint" class="muted" aria-live="polite"></span>
+              <div id="quoteVoiceControl" hidden>
+                <label for="quoteVoice" data-en="Subtitle speaker (optional)">字幕说话人（可选）</label>
+                <input
+                  id="quoteVoice"
+                  type="text"
+                  dir="auto"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  aria-describedby="quoteVoiceHint"
+                  disabled
+                />
+                <span
+                  id="quoteVoiceHint"
+                  class="muted"
+                  data-en="Matches the full WebVTT label, including case. No speaker identification."
+                  >只按 WebVTT 字幕中的完整标注匹配，区分大小写，不推断身份。</span
+                >
+              </div>
             </div>
             <label id="lookupControl" hidden>
               <span data-en="Tags (optional)">标签（可选）</span>

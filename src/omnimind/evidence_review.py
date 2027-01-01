@@ -119,7 +119,7 @@ def _edge(db, hit, *, before: bool) -> str:
     if row is None:
         return ""
     other = json.loads(row["meta"])
-    grouping = ("kind", "block", "sheet", "row_start", "row_end")
+    grouping = ("kind", "block", "sheet", "row_start", "row_end", "cue_index", "voice")
     if "char_start" not in other or any(meta.get(k) != other.get(k) for k in grouping):
         return ""
     start, stop = meta["char_start"], meta["char_end"]

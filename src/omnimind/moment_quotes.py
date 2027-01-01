@@ -25,6 +25,9 @@ _HAN_RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
 class MomentQuoteRequest(_Selection):
     phrase: str = Field(min_length=2, max_length=160)
     channel: Literal["any", "speech", "subtitle"] = "any"
+    voice: str | None = Field(
+        None, min_length=1, max_length=80, description="Exact WebVTT voice label, case sensitive"
+    )
     match: Literal["literal", "words", "han"] = "literal"
     evidence_ids: list[_Identifier] | None = Field(None, min_length=1, max_length=6)
     limit: int = Field(5, ge=1, le=20)
@@ -36,6 +39,15 @@ class MomentQuoteRequest(_Selection):
             raise ValueError("Use a printable phrase containing a word or number")
         return value
 
+    @field_validator("voice")
+    @classmethod
+    def subtitle_label(cls, value):
+        if value is None:
+            return None
+        if value != value.strip() or not value.isprintable():
+            raise ValueError("Use a printable WebVTT voice label without surrounding spaces")
+        return re.sub(" +", " ", value)
+
     @field_validator("evidence_ids")
     @classmethod
     def distinct(cls, values):
@@ -44,7 +56,9 @@ class MomentQuoteRequest(_Selection):
         return values
 
     @model_validator(mode="after")
-    def check_han(self):
+    def check_options(self):
+        if self.voice is not None and self.channel == "speech":
+            raise ValueError("A WebVTT voice label requires subtitles")
         if self.match == "han" and (len(self.phrase) < 4 or not _HAN_RUN.fullmatch(self.phrase)):
             raise ValueError("Use 4–160 consecutive Han characters for this match mode")
         return self
@@ -237,6 +251,22 @@ def _spans(db, hit, row, pattern, request, words):
         yield match.start() - offset, match.end() - offset, normalized
 
 
+def _voice(hit, source, row):
+    # Only a label explicitly attached to the matched subtitle belongs to it.
+    # In particular, speech and subtitle evidence can share a video window.
+    if source == "subtitle":
+        label = (hit["meta"] if row is hit else row).get("voice")
+        if (
+            isinstance(label, str)
+            and 1 <= len(label) <= 80
+            and label.isprintable()
+            and label == label.strip()
+            and "  " not in label
+        ):
+            return label
+    return None
+
+
 def _matches(db, hit, pattern, request):
     if not _valid(hit["start"], hit["end"]):
         return
@@ -244,6 +274,9 @@ def _matches(db, hit, pattern, request):
         start, end = row.get("start"), row.get("end")
         text = row.get("text")
         if not isinstance(text, str) or not _valid(start, end):
+            continue
+        voice = _voice(hit, source, row)
+        if request.voice is not None and request.voice != voice:
             continue
         words = _words(row) if source == "speech" else []
         for a, b, normalized in _spans(db, hit, row, pattern, request, words):
@@ -274,6 +307,7 @@ def _matches(db, hit, pattern, request):
                     "end": finish,
                     "clipped": left != begin or right != finish,
                     "quote": text[a:b],
+                    **({"voice": voice} if voice is not None else {}),
                     **({"normalized": normalized} if request.match != "literal" else {}),
                 }
             if not words:
@@ -295,6 +329,8 @@ def locate_quotes(kb: Catalog, who: Principal, request: MomentQuoteRequest) -> d
             for item in sorted(matches, key=lambda h: (h["start"], h["end"], h["channel"])):
                 # Consecutive audio windows can share a half-second of speech.
                 key = tuple(item[k] for k in ("document_id", "channel", "start", "end"))
+                # Speakers can have separate turns within the same caption interval.
+                key += (item.get("voice"),)
                 if key in seen:
                     continue
                 if len(hits) == request.limit:

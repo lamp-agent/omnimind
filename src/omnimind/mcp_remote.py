@@ -130,6 +130,8 @@ class Remote:
                 arguments.pop("modalities", None)
         if name == "kb_search_moments" and arguments.get("min_query_score") is None:
             arguments.pop("min_query_score", None)
+        if name == "kb_quotes" and arguments.get("voice") is None:
+            arguments.pop("voice", None)
         payload = {
             "tenant": who.tenant,
             "collections": sorted(who.collections),

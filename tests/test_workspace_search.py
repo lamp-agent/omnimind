@@ -62,8 +62,13 @@ def test_workspace_assets_are_local_and_loaded_before_startup():
         "ticket",
         "quotes",
         "quoteWords",
+        "quoteVoiceHint",
         "lookupTags",
     } <= assets.ids
+    voice = assets.attrs["quoteVoice"]
+    assert "hidden" in assets.attrs["quoteVoiceControl"] and "disabled" in voice
+    assert voice["aria-describedby"] == "quoteVoiceHint"
+    assert voice["autocomplete"] == "off" and "maxlength" not in voice
     for match in ("literal", "han", "words"):
         option = assets.attrs["quote" + match.title()]
         assert option["type"] == "radio" and option["name"] == "quoteMatch"
@@ -200,6 +205,54 @@ def test_quote_rules_switch_reset_and_validate_only_han_queries():
     )
 
 
+def test_quote_voice_is_optional_and_cleared_when_the_filter_is_hidden():
+    run_ui(
+        r"""
+        const props = {}, scope = {collection:'研讨会',required_tags:['公开']};
+        let warning, focused;
+        const $ = id => props[id] ??= {value:'',focus(){focused=id}};
+        const {quoteControls,quoteRequest,resetQuotes} =
+          createScopedSearch({$,t:zh=>zh,notify:text=>warning=text});
+        const voice = $('quoteVoice'), channel = $('quoteChannel');
+        const request = () => quoteRequest('原话',scope);
+        resetQuotes();
+        quoteControls(true);
+        assert(!voice.disabled && !$('quoteVoiceControl').hidden);
+        voice.value = '   ';
+        assert.deepEqual(request(),{...scope,channel:'any',phrase:'原话',limit:10});
+        voice.value = '  Lin   CHEN  ';
+        assert.equal(request().voice,'Lin CHEN');
+        channel.value = 'subtitle';
+        quoteControls(true);
+        assert.deepEqual(request(),{...scope,channel:'subtitle',phrase:'原话',limit:10,voice:'Lin CHEN'});
+        for (const name of ['王','𠀀'.repeat(80),'José Pérez','主持人 2']) {
+          voice.value = name;
+          assert.equal(request().voice,name);
+        }
+        for (const name of ['𠀀'.repeat(81),'A\tB','A\u00a0B','A\u2028B','A\u200bB','A\ud800B']) {
+          voice.value = name;
+          assert.equal(request(),null);
+          assert.equal(focused,'quoteVoice');
+          assert.match(warning,/80/);
+        }
+        channel.value = 'speech';
+        assert.deepEqual(request(),{...scope,channel:'speech',phrase:'原话',limit:10});
+        quoteControls(true);
+        assert(voice.disabled && $('quoteVoiceControl').hidden && voice.value==='');
+        channel.value = 'any';
+        quoteControls(true);
+        assert(!voice.disabled && !$('quoteVoiceControl').hidden && !('voice' in request()));
+        voice.value = '讲解员';
+        quoteControls(false);
+        assert(voice.disabled && $('quoteVoiceControl').hidden && voice.value==='');
+        quoteControls(true);
+        voice.value = '旁白';
+        resetQuotes('subtitle');
+        assert(!('voice' in request()));
+        """
+    )
+
+
 def test_han_submission_never_retries_as_a_different_search():
     run_ui(
         """
@@ -235,9 +288,67 @@ def test_han_submission_never_retries_as_a_different_search():
           await submit();
           assert.deepEqual(calls[1],['/api/search/quotes','POST',body]);
           assert.deepEqual(lastResults.quotes,body);
+          scopedSearch.resetQuotes('any');
+          $('quoteHan').checked=true;
+          $('quoteVoice').value='讲解员';
+          await submit();
+          assert.equal(calls.length,3);
+          assert.deepEqual(calls[2],['/api/search/quotes','POST',
+            {...body,channel:'any',match:'han',voice:'讲解员'}]);
+          assert.match(messages.at(-1),/说话人筛选/);
+          assert.equal($('quoteVoice').value,'讲解员');
         })().catch(e=>{console.error(e);process.exitCode=1});
         """,
         include_submit=True,
+    )
+
+
+def test_quote_voice_belongs_to_the_matched_cue_and_stays_out_of_the_quote():
+    run_ui(
+        """
+        let opened, english=false;
+        const links=[], notes=[];
+        const output={replaceChildren(){links.length=0},append(node){if(node?.run)links.push(node)}};
+        const {quoteResults,matchingWindow,voiceBadge}=createScopedSearch({
+          $:()=>output,t:(zh,en)=>english?en:zh,count:String,small:text=>notes.push(text),
+          el:(tag,attrs,...children)=>({tag,attrs,children}),div:(css,...nodes)=>nodes,
+          btn:(nodes,title,icon,run)=>({nodes,title,run}),details:record=>opened=record
+        });
+        const voice='Lin Chen', request={channel:'any',voice};
+        const plain={evidence_id:'cue',document_id:'file',collection:'talks',title:'Session',
+          modality:'text',version:1,channel:'subtitle',precision:'cue',quote:'原话',start:2,end:4};
+        const first={...plain,voice}, second={...plain,voice:'lin Chen'};
+        const speech={...plain,modality:'audio',precision:'word',channel:'speech'};
+        const hits=[first,second,plain,speech,{...speech,voice},{...plain,voice:'A'.repeat(81)}];
+        quoteResults(request,{hits});
+        assert.equal(links.length,1);
+        assert(links[0].title.includes('字幕标注 Lin Chen'));
+        const badge=links[0].nodes.find(x=>x?.attrs?.class==='timed-voice');
+        assert.equal(badge.children[1].tag,'bdi');
+        assert.deepEqual(badge.children[1].children,[voice]);
+        assert.deepEqual(links[0].nodes.find(x=>x?.tag==='p').children,['原话']);
+        links[0].run();
+        assert.equal(opened.voice,voice);
+        const doc={...plain,id:'cue',is_current:true,text:'这句原话',meta:{kind:'subtitle',voice}};
+        assert(matchingWindow(opened,doc));
+        assert(!matchingWindow(opened,{...doc,meta:{kind:'subtitle',voice:second.voice}}));
+        assert.equal(voiceBadge(undefined),null);
+        english=true;
+        quoteResults({channel:'any'},{hits});
+        assert.equal(links.length,4);
+        assert(links[1].title.includes('WebVTT label lin Chen'));
+        for (const link of links.slice(2)) assert(!link.title.includes('WebVTT label'));
+        quoteResults(request,{hits:[]});
+        assert.match(notes.at(-1),/clear the speaker filter/);
+
+        const video={...first,modality:'video',clipped:true};
+        const cue={start:1,end:4,text:'这句原话',voice};
+        const media={...doc,modality:'video',end:6,meta:{subtitles:[cue]}};
+        assert(matchingWindow(video,media));
+        media.meta.subtitles=[{...cue,voice:'Narrator'},{...cue,text:'另外一句'},{...cue,start:3}];
+        assert(!matchingWindow(video,media));
+        assert(matchingWindow({...video,voice:'Narrator'},media));
+        """
     )
 
 

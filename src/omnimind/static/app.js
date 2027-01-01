@@ -33,6 +33,7 @@ function localizeControls() {
   languageName.textContent = t('EN', '中文');
   $('filter').placeholder = t('筛选文件名、标签…', 'Filter by file name or tag…');
   $('lookupTags').placeholder = t('例如 Model-X, v2', 'e.g. Model-X, v2');
+  $('quoteVoice').placeholder = t('例如「旁白」或「Lin Chen」', 'e.g. Narrator or Lin Chen');
   $('ticketField').placeholder = t('默认查处理办法', 'e.g. Remedy');
   $('policyDepartment').placeholder = t('研发部', 'Engineering');
   $('policyField').placeholder = t('住宿上限', 'Lodging limit');
@@ -1451,6 +1452,7 @@ for (const input of [
   $('lookupTags'),
   $('quoteChannel'),
   $('quoteMatch'),
+  $('quoteVoice'),
   $('ticketCode'),
   $('ticketField'),
   $('ticketExpected'),
@@ -1458,7 +1460,8 @@ for (const input of [
 ]) {
   input.addEventListener('input', () => {
     if (isTicket()) updateTicketSummary();
-    if (isQuotes() && input === $('quoteMatch')) scopedSearch.quoteControls(true);
+    if (isQuotes() && (input === $('quoteChannel') || input === $('quoteMatch')))
+      scopedSearch.quoteControls(true);
     if (scopedMode() && $('searchView').classList.contains('active')) home();
   });
 }
@@ -1670,21 +1673,25 @@ async function submit(filter = '', example = '') {
     };
     renderResults(lastResults, task);
   } catch (err) {
-    if (!task.signal.aborted)
-      output.replaceChildren(
-        div(
-          'placeholder',
-          small(
-            quotes?.match === 'han' && err.status === 422
-              ? t(
-                  '服务未接受简繁查询。请改用「原文匹配」，或确认服务支持简繁通查。',
-                  'The service rejected this query. Use Literal or check support for Chinese variants.',
-                )
-              : errorText(err),
-          ),
-          btn(t('重试', 'Try again'), t('重试', 'Try again'), 'retry', run),
-        ),
+    if (task.signal.aborted) return;
+    let message;
+    if (quotes?.voice && err.status === 422)
+      message = t(
+        '服务未接受这次查询。请核对字幕标注，或确认服务支持说话人筛选。',
+        'Query rejected. Check the WebVTT label and support for speaker filtering.',
       );
+    else if (quotes?.match === 'han' && err.status === 422)
+      message = t(
+        '服务未接受简繁查询。请改用「原文匹配」，或确认服务支持简繁通查。',
+        'The service rejected this query. Use Literal or check support for Chinese variants.',
+      );
+    output.replaceChildren(
+      div(
+        'placeholder',
+        small(message || errorText(err)),
+        btn(t('重试', 'Try again'), t('重试', 'Try again'), 'retry', run),
+      ),
+    );
   } finally {
     if (!task.signal.aborted) $('submit').disabled = false;
   }
@@ -3801,8 +3808,11 @@ async function details(record, evidence = true, ranges = [], play = false) {
   if (timed) {
     ranges = scopedSearch.subtitleRanges(record, doc);
     body.append(small(scopedSearch.quoteLabel(record)));
-    if (!ranges.length) body.append(el('p', { class: 'timed-quote' }, record.quote));
   }
+  const voice = timed ? record.voice : doc.meta?.kind === 'subtitle' && doc.meta.voice;
+  const speaker = scopedSearch.voiceBadge(voice);
+  if (speaker) body.append(speaker);
+  if (timed && !ranges.length) body.append(el('p', { class: 'timed-quote' }, record.quote));
   const verified = sourceTools.sourceRanges(record, doc, ranges);
   const highlighted = verified.length > 0;
   const visual = evidence && ['image', 'pdf'].includes(doc.modality);

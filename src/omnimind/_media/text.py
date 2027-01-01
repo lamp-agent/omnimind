@@ -9,9 +9,10 @@ from pathlib import Path
 
 from ..types import Segment
 from .common import Limits, MediaError
+from .vtt import TIMESTAMP, voice_turns
 
 _BOUNDARY = re.compile(r"\n\n+|\n|[。！？；…]|[.!?;]\s+|\s")
-_VTT_TIMESTAMP = re.compile(r"<(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}>")
+_NOTE = re.compile(r"^[ \t\n]*NOTE(?:[ \t\n]|$)")
 _CUE = re.compile(
     r"^(?P<start>(?:\d+:)?\d{2}:\d{2}[.,]\d{3})\s+-->\s+"
     r"(?P<end>(?:\d+:)?\d{2}:\d{2}[.,]\d{3})(?:[ \t].*)?$",
@@ -56,11 +57,19 @@ class VisibleHTML(HTMLParser):
 def _plain_html(raw: str, *, webvtt: bool = False) -> str:
     if webvtt:
         # Remove cue timing markup before decoding entities so escaped text stays literal.
-        raw = _VTT_TIMESTAMP.sub("", raw)
+        raw = TIMESTAMP.sub("", raw)
     parser = VisibleHTML()
     parser.feed(raw)
     parser.close()
     return re.sub(r"[ \t]+", " ", "".join(parser.parts))
+
+
+def subtitle_turns(raw: str, *, webvtt: bool, limit: int) -> Iterator[tuple[str, str | None]]:
+    turns = voice_turns(raw, limit) if webvtt else ((raw, None),)
+    for markup, voice in turns:
+        body = _plain_html(markup.replace("\x00", ""), webvtt=webvtt)
+        if body.strip():
+            yield body, voice
 
 
 def chunks(
@@ -134,16 +143,25 @@ def read_text(path: Path, limits: Limits) -> Iterator[Segment]:
     if suffix in {".html", ".htm"}:
         yield from chunks(_plain_html(raw), meta={"kind": "html"})
     elif suffix in {".vtt", ".srt"}:
-        for block in re.split(r"\n[ \t]*\n", raw.replace("\r\n", "\n")):
+        cue_index = 0
+        for block in re.split(r"\n[ \t]*\n", raw.replace("\r\n", "\n").replace("\r", "\n")):
+            if suffix == ".vtt" and _NOTE.match(block):
+                continue
             match = _CUE.search(block)
             if match is None:
                 continue
             begin, end = (_seconds(match[key]) for key in ("start", "end"))
             if not 0 <= begin < end <= limits.seconds:
                 raise MediaError("Invalid subtitle timing")
-            body = _plain_html(block[match.end() :], webvtt=suffix == ".vtt")
-            for part in chunks(body, meta={"kind": "subtitle"}):
-                part.start, part.end = begin, end
-                yield part
+            for body, voice in subtitle_turns(
+                block[match.end() :], webvtt=suffix == ".vtt", limit=limits.segments
+            ):
+                meta = {"kind": "subtitle", "cue_index": cue_index}
+                if voice:
+                    meta["voice"] = voice
+                cue_index += 1
+                for part in chunks(body, meta=meta):
+                    part.start, part.end = begin, end
+                    yield part
     else:
         yield from chunks(raw)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from fractions import Fraction
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -14,6 +15,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from omnimind.core import KnowledgeBase
 from omnimind.media import (
     SUPPORTED_EXTENSIONS,
     Limits,
@@ -22,6 +24,8 @@ from omnimind.media import (
     extract,
     modality_for,
 )
+from omnimind.moment_quotes import MomentQuoteRequest, locate_quotes
+from omnimind.types import Principal
 
 
 def test_unicode_offsets_cover_entire_source(tmp_path):
@@ -290,17 +294,7 @@ def test_budget_enforcement(tmp_path):
         list(extract(path, limits=Limits(segments=2)))
 
 
-@pytest.mark.parametrize(
-    ("fmt", "payload"),
-    [
-        ("srt", b"1\n00:00:01,000 --> 00:00:02,200\nA <i>crossing</i> cue\n\n"),
-        (
-            "webvtt",
-            b"WEBVTT\n\n00:00:01.000 --> 00:00:02.200\nA <i>cross<00:00:01.250>ing</i> cue\n\n",
-        ),
-    ],
-)
-def test_embedded_cue_survives_visual_cut(tmp_path, fmt, payload):
+def _captioned_movie(tmp_path, fmt, payload):
     original = tmp_path / "original.mkv"
     path = tmp_path / "annotated.mkv"
     _movie(original, sound=False)
@@ -316,10 +310,54 @@ def test_embedded_cue_survives_visual_cut(tmp_path, fmt, payload):
                 if packet.pts is not None:
                     packet.stream = stream
                     out.mux(packet)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("fmt", "payload"),
+    [
+        ("srt", b"1\n00:00:01,000 --> 00:00:02,200\nA <i>crossing</i> cue\n\n"),
+        (
+            "webvtt",
+            b"WEBVTT\n\n00:00:01.000 --> 00:00:02.200\nA <i>cross<00:00:01.250>ing</i> cue\n\n",
+        ),
+    ],
+)
+def test_embedded_cue_survives_visual_cut(tmp_path, fmt, payload):
+    path = _captioned_movie(tmp_path, fmt, payload)
     first, second = extract(path)
     assert first.text == second.text == "A crossing cue"
     assert second.meta["subtitles"][0]["start"] == 1
     assert first.meta["subtitles"][0]["end"] == 2.2
+
+
+def test_same_webvtt_voices_follow_a_cue_across_a_video_cut(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNIMIND_ENCODER", "local")
+    monkeypatch.setenv("OMNIMIND_AUDIO_MODE", "off")
+    who = Principal("local", frozenset({"*"}), True)
+    payload = (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.200\n"
+        "<v 林岚>周四能交海报吗？</v>\n<v 顾言>周四能交海报初稿。</v>\n\n"
+    ).encode()
+    path = _captioned_movie(tmp_path, "webvtt", payload)
+    with closing(KnowledgeBase(tmp_path / "library")) as kb:
+        doc = kb.ingest(who, path, "meeting")
+        first, second = kb.segments(who, doc["id"])
+        for segment in (first, second):
+            rows = segment["meta"]["subtitles"]
+            assert [row["voice"] for row in rows] == ["林岚", "顾言"]
+            assert [row["text"] for row in rows] == ["周四能交海报吗？", "周四能交海报初稿。"]
+            assert all((row["start"], row["end"]) == (1.0, 2.2) for row in rows)
+        req = MomentQuoteRequest(phrase="周四能交海报", voice="顾言")
+        results = locate_quotes(kb, who, req)["hits"]
+        assert [h["evidence_id"] for h in results] == [first["id"], second["id"]]
+        assert all(h["voice"] == "顾言" and h["quote"] == req.phrase for h in results)
+        assert all(h["clipped"] and h["precision"] == "cue" for h in results)
+        assert results[0]["start"] == 1.0
+        assert results[0]["end"] == results[1]["start"] == pytest.approx(2, abs=0.1)
+        assert results[1]["end"] == 2.2
+        wrong = MomentQuoteRequest(phrase="海报初稿", voice="林岚")
+        assert not locate_quotes(kb, who, wrong)["hits"]
 
 
 @pytest.mark.parametrize("pause", [False, True])

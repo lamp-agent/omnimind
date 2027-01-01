@@ -429,6 +429,9 @@ def timed_quotes(
     phrase: Annotated[str, typer.Argument()],
     collection: Library = None,
     channel: str = "any",
+    voice: Annotated[
+        str | None, typer.Option(help="Exact WebVTT voice label, case sensitive")
+    ] = None,
     match: Annotated[
         str, typer.Option(help="literal, words (English pauses) or han (Chinese script variants)")
     ] = "literal",
@@ -445,6 +448,7 @@ def timed_quotes(
         match=match,
         collection=collection,
         channel=channel,
+        voice=voice,
         required_tags=tag,
         evidence_ids=evidence_id,
         limit=limit,

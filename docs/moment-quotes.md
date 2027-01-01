@@ -36,6 +36,27 @@ If a subtitle spans a cut, each returned part stays within its own evidence wind
 
 The default `match` value, `literal`, ignores ASCII case and collapses whitespace. It preserves punctuation and accepts `E17` in `故障E17` while rejecting `X-E17`, `E170` and `E17.2`. A match must fit inside one timed entry. The lookup never treats a title, OCR text or image description as spoken words.
 
+### Find a subtitle by its voice label
+
+In this [short meeting transcript](../examples/meeting/briefing.vtt), two people discuss a deadline in the same interval. Search for a phrase and the full name given in the captions.
+
+~~~sh
+omnimind ingest examples/meeting/briefing.vtt -c meetings
+omnimind quotes "send the draft" --voice "Lin Chen" -c meetings
+~~~
+
+The hit quotes “send the draft” at 5–8 seconds. The line attributed to Alex at 9–12 seconds also contains these words. Omit `--voice` to see both. The same filter works in the workspace and in `POST /api/search/quotes` or the MCP tool `kb_quotes`.
+
+~~~json
+{"phrase":"send the draft","voice":"Lin Chen","collection":"meetings"}
+~~~
+
+A hit can include a `voice` from the source's [WebVTT voice span](https://www.w3.org/TR/webvtt1/#webvtt-cue-voice-span). Check the full cue. The label describes the caption author's attribution. It cannot establish someone's identity or their agreement with a proposal. Multiple people in one cue share its time range. A video cut may clip that range.
+
+- Use a complete, case-sensitive label of 1–80 printable characters without surrounding spaces. Runs of ordinary spaces count as one. Use `any` or `subtitle` for `channel`. The label filter excludes unlabeled cues and speech transcripts.
+- Import a `.vtt` file or media with a selected WebVTT track. Use a single outer `<v Name>` span or separate, explicitly closed spans. Ambiguous attributions are omitted. Plain text names and SRT prefixes do not supply labels.
+- Existing revisions retain their original evidence. To try the filter with older material, import the original into a separate test library using the new version. An unchanged file can reuse its previous revision.
+
 ### Search across Chinese scripts
 
 For a continuous phrase of 4 to 160 Han characters, select **Simplified & traditional** in the workspace or set `match` to `han` in the HTTP or MCP request.
@@ -149,6 +170,21 @@ Use the [Tiny revision](enrich.md) or [Small revision](https://huggingface.co/Sy
 在 4 个含内嵌字幕和镜头切换的合成视频上，三种方式均找对了 12 道正例的来源。两种原话定位都复原了全部 12 个字幕区间，对 12 个近似的无匹配短语都返回空结果。这组题没有用到逗号放宽规则。另一个实验使用 73 段有人工参考文本的英文语音，每条原句配一个替换末词的反例。语音参考仅能评估来源，没有独立的逐词时间标注。
 
 在上述英文录音上，Small 的关键词检索有 67 次首位命中，但 73 个反例只有 1 次返回空结果。逐字查找时首位命中 34 次，允许词间逗号后为 37 次，两者均对 73 个反例留空。建议先用关键词找候选，再用逐字查找和原件回放确认引用。旧音视频可在启用语音识别后重新入库，以获得新的时间对齐信息。
+
+### 按字幕署名查原话
+
+[会议字幕](../examples/meeting/briefing.vtt)中，林岚问“周四能交海报吗？”，顾言答“周四能交海报初稿，终稿要等到周五。”两人共用第 1 至 4 秒的时间段。在工作台选“逐字定位”，搜索“周四能交海报”，再填入字幕上的姓名“顾言”。点开原文核对，周四交的是初稿。
+
+~~~sh
+omnimind ingest examples/meeting/briefing.vtt -c meetings
+omnimind quotes "周四能交海报" --voice "顾言" -c meetings
+~~~
+
+在 HTTP 和 MCP 中，传入 `{"phrase":"周四能交海报","voice":"顾言","collection":"meetings"}`。姓名按字幕上的完整标注匹配，区分大小写。可用 1–80 个可打印字符，去掉首尾空格，内部连续空格视为一个。可以用默认的 `any` 或指定 `subtitle`，不能和只查转写的 `speech` 搭配。
+
+只有新导入的 WebVTT 文件或读到的 WebVTT 内嵌字幕轨能提供署名。整段由同一人说时，可写 `<v 顾言>周四交初稿。`。多人共用一条字幕时，请分别用 `<v 姓名>…</v>` 包住每个人的话。时间仍以原字幕为准。署名取自文件，无法验证说话人的真实身份。未署名、归属不清或只有转写时，按姓名筛选会跳过这些内容。
+
+旧版已入库的资料保留原来的证据。重复导入未修改的文件可能沿用原版本。要用旧资料试验署名检索，可将原件导入独立的测试库。
 
 ## Finding a recording within a longer track
 

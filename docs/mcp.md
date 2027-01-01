@@ -241,7 +241,7 @@ text and location metadata.
 
 For a single product and firmware, try `kb_ticket` with the user's question, an optional literal field label and known scope. Return the recorded value with its citation. On `conflict` share the alternative quotes. On `insufficient` use the reason to request specific information.
 
-For recordings, `kb_quotes` finds a phrase within one timed transcript entry. Try `{"phrase":"核对绿色标签","match":"han"}` for simplified and traditional Chinese. Preserve the original `quote` when `normalized` is true. Check `precision` and `clipped`, then review the indicated time range. For a PDF or image, pass a citation's exact text and offsets to `kb_regions`. Its normalized coordinates apply to the preview for the same evidence ID. Only draw a box for `located`. To verify both sound and picture in a video with an enabled reviewer, supply `require_channels: ["audio","frame"]` to `kb_review` along with a media question.
+For recordings, `kb_quotes` finds a phrase within one timed transcript entry. Pass `{"phrase":"send the draft","voice":"Lin Chen"}` to filter by the [WebVTT label](moment-quotes.md#find-a-subtitle-by-its-voice-label). Try `{"phrase":"核对绿色标签","match":"han"}` for simplified and traditional Chinese. Preserve the original `quote` when `normalized` is true. Check `precision` and `clipped`, then review the indicated time range. For a PDF or image, pass a citation's exact text and offsets to `kb_regions`. Its normalized coordinates apply to the preview for the same evidence ID. Only draw a box for `located`. To verify both sound and picture in a video with an enabled reviewer, supply `require_channels: ["audio","frame"]` to `kb_review` along with a media question.
 
 In remote mode, calls count toward the grant's [request limits](usage.md). Upgrade both ends before adding new tools to client instructions.
 
@@ -525,7 +525,7 @@ form a pair. An empty `pairs` list means no qualifying match was found.
 媒体相似度检索优先传入证据编号，工具不接受本地文件路径。客户端可能将检索结果提交给其模型服务，
 授权前请核对集合内容与服务范围。
 
-**根据问题选择工具。** 制度记录上写明了适用部门和有效期时，使用 [`kb_policy`](policies.md) 核对业务日期、编号和字段。客服知道产品和固件时，直接将原话交给 [`kb_ticket`](tickets.md)。出现冲突时列出各方原文。证据不足时根据 `reason` 提示补充信息。用 [`kb_quotes`](moment-quotes.md) 在字幕或转写里查找原话。简繁通查可传 `{"phrase":"核对绿色标签","match":"han"}`，引用时保留返回的 `quote` 原文。用 [`kb_regions`](regions.md) 在 PDF 或图片上定位引文。需要同时核对声画时，给 `kb_review` 传入问题并指定 `require_channels` 为 `["audio","frame"]`。远程模式的用量、限流和审计见[共享服务用量](usage.md)。
+**根据问题选择工具。** 制度记录上写明了适用部门和有效期时，使用 [`kb_policy`](policies.md) 核对业务日期、编号和字段。客服知道产品和固件时，直接将原话交给 [`kb_ticket`](tickets.md)。出现冲突时列出各方原文。证据不足时根据 `reason` 提示补充信息。用 [`kb_quotes`](moment-quotes.md) 在字幕或转写里查找原话。要按 [WebVTT 署名](moment-quotes.md#按字幕署名查原话)筛选，可传 `{"phrase":"周四能交海报","voice":"顾言"}`。简繁通查可传 `{"phrase":"核对绿色标签","match":"han"}`，引用时保留返回的 `quote` 原文。用 [`kb_regions`](regions.md) 在 PDF 或图片上定位引文。需要同时核对声画时，给 `kb_review` 传入问题并指定 `require_channels` 为 `["audio","frame"]`。远程模式的用量、限流和审计见[共享服务用量](usage.md)。
 
 **按编号核对处理办法。** 用户反馈 Model-X v2 报错 E17 时，先调用 `kb_lookup`。
 

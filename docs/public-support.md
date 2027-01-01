@@ -124,6 +124,25 @@ The compact run improves nDCG@10 on 326 questions, reduces it on 179 and ties on
 python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --compare-rerank models/reranker --rerank-budget compact --output work/tex-full-compact.json
 ~~~
 
+### Full reranking budget · 常规重排
+
+[0.24.0 checkout](https://github.com/lamp-agent/omnimind/tree/3357bc52f83c9c8b15f8aafb32ffa77d4964e873) · [Paired results](../benchmarks/results/tex/full-rerank.json)
+
+This run uses the same local encoder, 68,184 posts, 2,906 questions and ONNX files as the compact experiment. Each query can send up to 24 segments and 384 tokens per pair to the cross-encoder. Both arms use one CPU thread for inference and the same 1,024 MiB vector cache. The control matches the five local hybrid quality measures above. Compare times within each run. The two budgets were measured with different releases and at different times.
+
+| Search | Hit@1 | Hit@10 | Recall@10 | nDCG@10 | Median | P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Local hybrid | 578 | 1,055 | 31.43% | 0.24943 | 367 ms | 639 ms |
+| Hybrid + full | 664 | 1,120 | 33.30% | 0.27474 | 3,607 ms | 5,841 ms |
+
+Reranking improved nDCG@10 for 397 questions, reduced it for 204 and tied for 2,305. The mean paired change was **0.02531**, with a 95% bootstrap interval of **[0.01918, 0.03167]**. There were 1,786 questions without a judged duplicate in the first ten results.
+
+常规重排每题最多处理 24 个片段，每对最多 384 个词元。首位命中的题数从 578 变为 664，前十命中从 1,055 变为 1,120。相比本轮混合检索，有 397 题排名得分提高，204 题降低，2,305 题持平。两次实验的代码版本和运行时间不同。评估额外耗时应使用各自的对照组。两份报告没有逐题给出两种重排预算的直接差值。
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --compare-rerank models/reranker --output work/tex-full-rerank.json
+~~~
+
 ## Choosing an encoder on the smaller panel · 小样本模型选择
 
 | 2,048 posts, 128 questions | nDCG@10 | Recall@10 | Hit@1 | Hit@10 |

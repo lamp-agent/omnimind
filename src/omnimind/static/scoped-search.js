@@ -27,6 +27,7 @@ function createScopedSearch({
 
   function resetQuotes(channel = 'any') {
     $('quoteChannel').value = channel;
+    $('quoteVoice').value = '';
     $('quoteWords').checked = $('quoteHan').checked = false;
     $('quoteLiteral').checked = true;
   }
@@ -40,10 +41,11 @@ function createScopedSearch({
     $('quoteOptions').hidden = !enabled;
     for (const id of ['quoteChannel', 'quoteLiteral', 'quoteHan', 'quoteWords'])
       $(id).disabled = !enabled;
-    if (!enabled) {
-      resetQuotes();
-      return;
-    }
+    if (!enabled) resetQuotes();
+    const hideVoice = !enabled || $('quoteChannel').value === 'speech';
+    $('quoteVoiceControl').hidden = $('quoteVoice').disabled = hideVoice;
+    if (hideVoice) $('quoteVoice').value = '';
+    if (!enabled) return;
     const hint = $('quoteHint');
     const query = $('query');
     const match = quoteMatch();
@@ -71,6 +73,17 @@ function createScopedSearch({
     }
   }
 
+  function validVoice(voice) {
+    // Count Unicode code points. ASCII space is the only printable separator.
+    return (
+      typeof voice === 'string' &&
+      voice.length > 0 &&
+      voice.trim() === voice &&
+      Array.from(voice).length <= 80 &&
+      !/[\p{C}\p{Z}]/u.test(voice.replace(/ /g, ''))
+    );
+  }
+
   function quoteRequest(phrase, scope) {
     if (!scope) return null;
     const match = quoteMatch();
@@ -93,10 +106,21 @@ function createScopedSearch({
         'query',
         t('请输入 2 至 160 字的单行原话。', 'Enter a single phrase of 2–160 characters.'),
       );
+    const channel = $('quoteChannel').value;
+    const voice = channel === 'speech' ? '' : $('quoteVoice').value.trim();
+    if (voice && !validVoice(voice))
+      return invalid(
+        'quoteVoice',
+        t(
+          '请填写 1 至 80 个可打印字符的字幕标注，或清空说话人。',
+          'Use 1–80 printable characters for the WebVTT label, or clear the speaker filter.',
+        ),
+      );
     return {
       ...scope,
       phrase,
-      channel: $('quoteChannel').value,
+      channel,
+      ...(voice ? { voice: voice.replace(/ +/g, ' ') } : {}),
       ...(match === 'literal' ? {} : { match }),
       limit: 10,
     };
@@ -184,6 +208,7 @@ function createScopedSearch({
         : hit.channel === 'subtitle' && hit.precision === 'cue';
     return (
       precision &&
+      (hit.voice === undefined || (hit.channel === 'subtitle' && validVoice(hit.voice))) &&
       hit.evidence_id &&
       hit.document_id &&
       typeof hit.quote === 'string' &&
@@ -194,6 +219,29 @@ function createScopedSearch({
       hit.start < hit.end &&
       (['audio', 'video'].includes(hit.modality) ||
         (hit.modality === 'text' && hit.channel === 'subtitle'))
+    );
+  }
+
+  function matchingVoice(hit, doc) {
+    if (!hit.voice) return true;
+    if (doc.modality === 'text')
+      return (
+        doc.meta?.kind === 'subtitle' &&
+        doc.meta.voice === hit.voice &&
+        typeof doc.text === 'string' &&
+        doc.text.includes(hit.quote)
+      );
+    // One video segment can contain several speakers, even for the same time range.
+    return (
+      Array.isArray(doc.meta?.subtitles) &&
+      doc.meta.subtitles.some(
+        (cue) =>
+          cue?.voice === hit.voice &&
+          typeof cue.text === 'string' &&
+          cue.text.includes(hit.quote) &&
+          Math.max(doc.start, cue.start) === hit.start &&
+          Math.min(doc.end, cue.end) === hit.end,
+      )
     );
   }
 
@@ -209,7 +257,8 @@ function createScopedSearch({
       Number.isFinite(doc.start) &&
       Number.isFinite(doc.end) &&
       hit.start >= doc.start &&
-      hit.end <= doc.end
+      hit.end <= doc.end &&
+      matchingVoice(hit, doc)
     );
   }
   function subtitleRanges(hit, doc) {
@@ -241,6 +290,33 @@ function createScopedSearch({
     );
   }
 
+  function voiceBadge(voice) {
+    if (!validVoice(voice)) return null;
+    return el(
+      'span',
+      { class: 'timed-voice' },
+      t('字幕标注 · ', 'WebVTT label · '),
+      el('bdi', {}, voice),
+    );
+  }
+
+  function noQuoteMessage(request) {
+    if (request.voice)
+      return t(
+        '没有找到匹配的字幕。请核对说话人标注和大小写，或清空说话人再查。',
+        'No matching subtitles. Check the label and its case, or clear the speaker filter.',
+      );
+    if (request.match === 'han')
+      return t(
+        '没有找到这句话。请换一组连续汉字，或选「原文匹配」查含标点的原话。',
+        'No match. Try another Chinese phrase or use Literal to include punctuation.',
+      );
+    return t(
+      '在已有转写或字幕里没有找到这句话，请检查措辞和查找范围。',
+      'No matching timed text. Check the wording and source filter.',
+    );
+  }
+
   function quoteResults(request, { hits, truncated }) {
     const output = $('output');
     const valid = hits.filter(
@@ -250,6 +326,7 @@ function createScopedSearch({
           ? typeof hit.normalized === 'boolean'
           : hit.normalized === undefined) &&
         (!request.collection || hit.collection === request.collection) &&
+        (!request.voice || hit.voice === request.voice) &&
         (request.channel === 'any' || hit.channel === request.channel),
     );
     output.replaceChildren(
@@ -278,22 +355,7 @@ function createScopedSearch({
         ),
       );
     if (!hits.length && !truncated) {
-      output.append(
-        div(
-          'placeholder',
-          small(
-            request.match === 'han'
-              ? t(
-                  '没有找到这句话。请换一组连续汉字，或选「原文匹配」查含标点的原话。',
-                  'No match. Try another Chinese phrase or use Literal to include punctuation.',
-                )
-              : t(
-                  '在已有转写或字幕里没有找到这句话，请检查措辞和查找范围。',
-                  'No matching timed text. Check the wording and source filter.',
-                ),
-          ),
-        ),
-      );
+      output.append(div('placeholder', small(noQuoteMessage(request))));
       return;
     }
     for (const result of valid) {
@@ -303,12 +365,14 @@ function createScopedSearch({
       const label = play ? t('从此处播放', 'Play from match') : t('查看字幕', 'View subtitle');
       const when = timeRange(hit);
       const source = hit.collection + ' · ' + quoteLabel(hit);
-      const title = [label, when, hit.title, source, hit.quote].join(' · ');
+      const speaker = hit.voice && t('字幕标注 ', 'WebVTT label ') + hit.voice;
+      const title = [label, when, hit.title, source, speaker, hit.quote].filter(Boolean).join(' · ');
       const link = btn(
         div(
           'lookup-copy',
           el('b', {}, hit.title),
           small(source),
+          voiceBadge(hit.voice),
           el('p', {}, hit.quote),
           el('strong', {}, when + ' · ' + label),
         ),
@@ -571,6 +635,7 @@ function createScopedSearch({
     timeString,
     matchingWindow,
     subtitleRanges,
+    voiceBadge,
     quoteLabel,
     quoteResults,
     validTicket,
