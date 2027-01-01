@@ -134,6 +134,24 @@ The index was built on Windows and reopened and verified on Ubuntu 24.04 under W
 
 按前十名是否出现已标注的重复问题计算，混合检索比关键词检索多命中 53 题，首位命中从 539 题增至 578 题。还有 1,851 题在前十找不到已标注的重复问题。混合检索的 nDCG@10 超过上面的 BM25S 参考值，低于收录记录的中位数。这里衡量的是原帖检索，无法据此推断解决工单的比例。计时从已有索引开始，建库时间需单独测量。
 
+## Gemma on all 2,906 questions · Gemma 全量检索
+
+[0.47.0 report](../benchmarks/results/tex/full-gemma.json) · RTX 4090 · WSL Ubuntu 24.04 · BF16 · 1,024 MiB vector cache
+
+| Method · 方法 | Hit@1 count | Hit@10 count | Recall@10 | nDCG@10 | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lexical · 关键词 | 539 | 1,002 | 29.86% | 0.23669 | 74.93 |
+| Gemma dense · 向量 | 589 | 1,280 | 38.09% | 0.28268 | 140.94 |
+| Gemma hybrid · 混合 | 676 | 1,364 | 40.92% | 0.30996 | 198.18 |
+
+The corpus, query order, judgments and lexical scores match the local run. Against lexical search in this run, Gemma hybrid won 768 questions on nDCG@10, lost 278 and tied 1,860. The mean gain was 0.07327 with a paired 95% interval of [0.06324, 0.08332]. This score exceeds the reference median of 0.28135 and trails the highest record of 0.62953. The index resumed from 250 posts and added 67,934. Compare latency only within this run.
+
+相同的 2,906 题里，Gemma 混合检索在前十条找到标注帖的有 1,364 题，仍有 1,542 题未命中。默认本地混合检索命中 1,055 题。两次测量使用不同的编码器和设备。表内的 198 毫秒是一次检索的 P95，不含建库、生成答案和网络传输。
+
+~~~sh
+python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 --encoder gemma --gemma-path models/embeddinggemma-2 --device cuda --dtype bfloat16 --output work/public-support/full-gemma.json
+~~~
+
 ## Reranking 2,906 questions · 全量重排
 
 [Reproduction code for 0.38.0](https://github.com/lamp-agent/omnimind/tree/b55d33c586d67cc085b2f846e234dff5651b35c6) · [Model files and limits](rerank.md#choose-a-reranking-budget) · [Full compact report](../benchmarks/results/tex/full-compact.json)
@@ -251,6 +269,25 @@ python -m benchmarks.public_support --corpus full --queries all --cache-mb 1024 
 The four requests use the same read-only grant for `tex` and the same hybrid encoder. They reproduce the API defaults (10 evidence slots) and regular desk search (20 slots), each with and without document grouping. A post earns credit once, at its first position in the original top ten. Repeated snippets occupy their slots. No later result moves up to fill a gap. Compare the grouped ten-post ranking hash with the standard hybrid run on the same panel. Use the grouped run for comparison with document retrieval benchmarks.
 
 Each view gets one warm-up. A block of four questions balances request order. Timing covers the in-process ASGI request, authorization, routing, retrieval and JSON decoding. It excludes TCP, browser work and the separate read that verifies the first citation. The top ten can change with the requested limit because the candidate pool can change too. Check paired gains and losses, distinct posts per ten slots and response size alongside latency.
+
+### Choosing one match per file · 何时按文件重搜
+
+[Full run](../benchmarks/results/tex/views/views-2906.json) · [128 questions](../benchmarks/results/tex/views/views-128.json) · [Grouped control](../benchmarks/results/tex/views/control-128.json)
+
+On 68,184 posts and 2,906 questions, the 0.62.0 HTTP comparison reopened the first citation successfully for all 11,624 requests. With a limit of 20, grouping by file gained a top-ten hit on 16 questions and lost one on 7. The first ten slots changed for 2,471 questions. P95 covers the in-process request described above.
+
+| View · 检索方式 | Limit | Top 10 with repeated files · 有重复文件的题数 | Hit@10 count · 命中题数 | nDCG@10 | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Segments · 片段 | 10 | 865 | 1,046 | 0.24808 | 202.93 |
+| Segments · 片段 | 20 | 868 | 1,046 | 0.24792 | 208.29 |
+| Files · 文件 | 10 | 0 | 1,055 | 0.24943 | 233.63 |
+| Files · 文件 | 20 | 0 | 1,055 | 0.24943 | 235.75 |
+
+工作台普通搜索默认返回最多 20 个片段。想看同一文件里的上下文，可以保留片段。想比较不同来源，出现重复文件时可点“按文件重搜”。服务会在原有范围内重新检索。上表统计前十个位置，界面提示统计本次返回的全部结果。
+
+In two 0.55.0 runs, [local hybrid](../benchmarks/results/tex/paired/local-standard.json) gained 61 top-ten hits and lost 8 against lexical search. Adding the [compact reranker](../benchmarks/results/tex/paired/local-compact.json) to hybrid gained 31 and lost 17. Its larger benefit was at rank one, with 147 gains and 67 losses. P95 increased from 208 to 1,269 ms in that paired run. Both runs had identical ordered hybrid top tens. Timings reflect a shared machine.
+
+同一批题中，本地混合检索比关键词检索在前十条内多命中 61 题、丢失 8 题。加上轻量重排后，相对混合检索多命中 31 题、丢失 17 题，首条净增 80 题。重排增加耗时，更适合优先看首条的场景。
 
 ### Immediately repeated searches · 重复提问
 

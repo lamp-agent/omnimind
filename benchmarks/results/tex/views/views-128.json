@@ -1,0 +1,344 @@
+{
+  "access": {
+    "denied_citation_reads": 2,
+    "empty_out_of_scope_searches": 6
+  },
+  "candidate_cache_entries": 0,
+  "comparisons": [
+    {
+      "changed_top_10_posts": 118,
+      "evidence_10_minus_document_10_ms": {
+        "interval_95": [
+          -29.32622007,
+          -23.46021114
+        ],
+        "mean_delta": -26.39799683,
+        "resamples": 10000
+      },
+      "evidence_10_minus_document_10_ndcg_at_10": {
+        "interval_95": [
+          -0.01143196,
+          0.00669683
+        ],
+        "mean_delta": -0.0018014,
+        "resamples": 10000
+      },
+      "paired_hit_changes": {
+        "baseline": "document_10",
+        "comparison": "evidence_10",
+        "hit@1": {
+          "both_hit": 24,
+          "both_missed": 103,
+          "gained": 0,
+          "lost": 1
+        },
+        "hit@10": {
+          "both_hit": 44,
+          "both_missed": 82,
+          "gained": 1,
+          "lost": 1
+        }
+      },
+      "paired_ndcg_at_10_wins": {
+        "document_10": 5,
+        "evidence_10": 6,
+        "tie": 117
+      }
+    },
+    {
+      "changed_top_10_posts": 111,
+      "evidence_20_minus_document_10_ms": {
+        "interval_95": [
+          -29.67959733,
+          -22.38249458
+        ],
+        "mean_delta": -25.98905889,
+        "resamples": 10000
+      },
+      "evidence_20_minus_document_10_ndcg_at_10": {
+        "interval_95": [
+          -0.00821769,
+          0.0014692
+        ],
+        "mean_delta": -0.00238389,
+        "resamples": 10000
+      },
+      "paired_hit_changes": {
+        "baseline": "document_10",
+        "comparison": "evidence_20",
+        "hit@1": {
+          "both_hit": 25,
+          "both_missed": 103,
+          "gained": 0,
+          "lost": 0
+        },
+        "hit@10": {
+          "both_hit": 44,
+          "both_missed": 83,
+          "gained": 0,
+          "lost": 1
+        }
+      },
+      "paired_ndcg_at_10_wins": {
+        "document_10": 3,
+        "evidence_20": 4,
+        "tie": 121
+      }
+    },
+    {
+      "changed_top_10_posts": 0,
+      "document_20_minus_document_10_ms": {
+        "interval_95": [
+          -5.73806773,
+          2.22930532
+        ],
+        "mean_delta": -1.64682381,
+        "resamples": 10000
+      },
+      "document_20_minus_document_10_ndcg_at_10": {
+        "interval_95": [
+          0.0,
+          0.0
+        ],
+        "mean_delta": 0.0,
+        "resamples": 10000
+      },
+      "paired_hit_changes": {
+        "baseline": "document_10",
+        "comparison": "document_20",
+        "hit@1": {
+          "both_hit": 25,
+          "both_missed": 103,
+          "gained": 0,
+          "lost": 0
+        },
+        "hit@10": {
+          "both_hit": 45,
+          "both_missed": 83,
+          "gained": 0,
+          "lost": 0
+        }
+      },
+      "paired_ndcg_at_10_wins": {
+        "document_10": 0,
+        "document_20": 0,
+        "tie": 128
+      }
+    },
+    {
+      "changed_top_10_posts": 59,
+      "evidence_20_minus_evidence_10_ms": {
+        "interval_95": [
+          -2.46686593,
+          3.25133792
+        ],
+        "mean_delta": 0.40893794,
+        "resamples": 10000
+      },
+      "evidence_20_minus_evidence_10_ndcg_at_10": {
+        "interval_95": [
+          -0.00780941,
+          0.00744849
+        ],
+        "mean_delta": -0.00058249,
+        "resamples": 10000
+      },
+      "paired_hit_changes": {
+        "baseline": "evidence_10",
+        "comparison": "evidence_20",
+        "hit@1": {
+          "both_hit": 24,
+          "both_missed": 103,
+          "gained": 1,
+          "lost": 0
+        },
+        "hit@10": {
+          "both_hit": 44,
+          "both_missed": 83,
+          "gained": 0,
+          "lost": 1
+        }
+      },
+      "paired_ndcg_at_10_wins": {
+        "evidence_10": 4,
+        "evidence_20": 2,
+        "tie": 122
+      }
+    },
+    {
+      "changed_top_10_posts": 111,
+      "document_20_minus_evidence_20_ms": {
+        "interval_95": [
+          21.09513564,
+          27.51488214
+        ],
+        "mean_delta": 24.34223508,
+        "resamples": 10000
+      },
+      "document_20_minus_evidence_20_ndcg_at_10": {
+        "interval_95": [
+          -0.0014692,
+          0.00821769
+        ],
+        "mean_delta": 0.00238389,
+        "resamples": 10000
+      },
+      "paired_hit_changes": {
+        "baseline": "evidence_20",
+        "comparison": "document_20",
+        "hit@1": {
+          "both_hit": 25,
+          "both_missed": 103,
+          "gained": 0,
+          "lost": 0
+        },
+        "hit@10": {
+          "both_hit": 44,
+          "both_missed": 83,
+          "gained": 1,
+          "lost": 0
+        }
+      },
+      "paired_ndcg_at_10_wins": {
+        "document_20": 3,
+        "evidence_20": 4,
+        "tie": 121
+      }
+    }
+  ],
+  "corpus": "full",
+  "device": "cpu",
+  "encoder": "local-v2",
+  "index": {
+    "complete": true,
+    "elapsed_s": 8.399,
+    "new_documents": 0,
+    "resumed_documents": 68184,
+    "segments": 133232
+  },
+  "methods": {
+    "document_10": {
+      "hit@1": 0.1953125,
+      "hit@10": 0.3515625,
+      "hit@5": 0.3125,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 166.5968,
+        "p95_ms": 222.1268
+      },
+      "mrr@10": 0.24733073,
+      "ndcg@10": 0.24291326,
+      "recall@10": 0.30234375
+    },
+    "document_20": {
+      "hit@1": 0.1953125,
+      "hit@10": 0.3515625,
+      "hit@5": 0.3125,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 163.5893,
+        "p95_ms": 220.8411
+      },
+      "mrr@10": 0.24733073,
+      "ndcg@10": 0.24291326,
+      "recall@10": 0.30234375
+    },
+    "evidence_10": {
+      "hit@1": 0.1875,
+      "hit@10": 0.3515625,
+      "hit@5": 0.3046875,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 140.6902,
+        "p95_ms": 187.9114
+      },
+      "mrr@10": 0.24476687,
+      "ndcg@10": 0.24111186,
+      "recall@10": 0.30234375
+    },
+    "evidence_20": {
+      "hit@1": 0.1953125,
+      "hit@10": 0.34375,
+      "hit@5": 0.3046875,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 137.401,
+        "p95_ms": 185.9463
+      },
+      "mrr@10": 0.24626426,
+      "ndcg@10": 0.24052937,
+      "recall@10": 0.29453125
+    }
+  },
+  "omnimind": "0.62.0",
+  "panel": {
+    "document_order_sha256": "38090b672479523624e834ee0b9a5f988926b23a916148b5f09bd6bcc027e2b5",
+    "documents": 68184,
+    "queries": 128,
+    "question_order_and_labels_sha256": "b83dcf102bc823132dc83fe55d0777a5da6cae619538545e26ab06a8c9091920",
+    "relevant_pairs": 171
+  },
+  "protocol": "omnimind-beir-tex-v1",
+  "python": "3.12.3",
+  "query_cache_mib": 0,
+  "query_set": "sample",
+  "rankings_sha256": {
+    "document_10": "960bca6302917311733fee671be3e89925c40060ae25384a877e81691dbe2e0d",
+    "document_20": "960bca6302917311733fee671be3e89925c40060ae25384a877e81691dbe2e0d",
+    "evidence_10": "b9da98574e1bdd2f2e26322256646012bce64c2db3622b4741cee380b2a0d747",
+    "evidence_20": "8b54b77d92400198d3bb70872623825d1f3a2f7897c48f021ad8cd71819d24ee"
+  },
+  "rerank_cache_entries": 0,
+  "returned_slots_sha256": {
+    "document_10": "b33b30dda2903cbfd6560ff333e9f43e7a87e21dcf164bcd17de21f121a3f822",
+    "document_20": "eee867b31d3ab1528885f233a36e6488f59ec6031b8695ad0afadf36bd0b3662",
+    "evidence_10": "1d59877a17123acd29a7636b9dc0b96e72f6b0735357a054e9a7d82ed5815f54",
+    "evidence_20": "4a8238c519a847396eb709736fa294c537b378c4bbf37465d9bea29e970f551b"
+  },
+  "sha256": {
+    "corpus-00000-of-00001.parquet": "8a74ec254c98f6f10fbf593612c9eadc94bce735628c6b45a309a8376ba8a012",
+    "queries-00000-of-00001.parquet": "56cd33284d76af58153f5ad3a21f21bbf8d0a49bc579cb521bea51174cc585bb",
+    "test.tsv": "ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04"
+  },
+  "sources": [
+    "https://huggingface.co/datasets/BeIR/cqadupstack/tree/e84b7220ce5a4e6c49aeb568983b0ec5a7584c2c/tex",
+    "https://huggingface.co/datasets/BeIR/cqadupstack-qrels/tree/13595a9f221256a9a21e91c8b0fed3563382b6a7/tex"
+  ],
+  "sqlite": "3.45.1",
+  "vector_cache_mib": 1024,
+  "views": {
+    "document_10": {
+      "citations_checked": 128,
+      "mean_posts_at_10": 10.0,
+      "mean_response_bytes": 11770.48,
+      "mean_returned": 10.0,
+      "mean_slots_at_10": 10.0,
+      "queries_with_repeats_at_10": 0
+    },
+    "document_20": {
+      "citations_checked": 128,
+      "mean_posts_at_10": 10.0,
+      "mean_response_bytes": 23536.88,
+      "mean_returned": 20.0,
+      "mean_slots_at_10": 10.0,
+      "queries_with_repeats_at_10": 0
+    },
+    "evidence_10": {
+      "citations_checked": 128,
+      "mean_posts_at_10": 9.50781,
+      "mean_response_bytes": 11711.97,
+      "mean_returned": 10.0,
+      "mean_slots_at_10": 10.0,
+      "queries_with_repeats_at_10": 45
+    },
+    "evidence_20": {
+      "citations_checked": 128,
+      "mean_posts_at_10": 9.50781,
+      "mean_response_bytes": 23625.74,
+      "mean_returned": 20.0,
+      "mean_slots_at_10": 10.0,
+      "queries_with_repeats_at_10": 45
+    }
+  },
+  "views_protocol": "omnimind-tex-asgi-slots-v1"
+}

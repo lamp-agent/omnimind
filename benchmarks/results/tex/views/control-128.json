@@ -1,0 +1,121 @@
+{
+  "access": {
+    "denied_citation_reads": 2,
+    "empty_out_of_scope_searches": 6
+  },
+  "candidate_cache_entries": 0,
+  "corpus": "full",
+  "device": "cpu",
+  "encoder": "local-v2",
+  "hybrid_minus_lexical_ms": {
+    "interval_95": [
+      123.55074055,
+      162.33959976
+    ],
+    "mean_delta": 137.59049219,
+    "resamples": 10000
+  },
+  "hybrid_minus_lexical_ndcg_at_10": {
+    "interval_95": [
+      0.00143154,
+      0.02967786
+    ],
+    "mean_delta": 0.01469253,
+    "resamples": 10000
+  },
+  "index": {
+    "complete": true,
+    "elapsed_s": 61.309,
+    "new_documents": 0,
+    "resumed_documents": 68184,
+    "segments": 133232
+  },
+  "methods": {
+    "dense": {
+      "hit@1": 0.1484375,
+      "hit@10": 0.2578125,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 131.5484,
+        "p95_ms": 169.2937
+      },
+      "mrr@10": 0.17711124,
+      "ndcg@10": 0.17637064,
+      "recall@10": 0.21744792
+    },
+    "hybrid": {
+      "hit@1": 0.1953125,
+      "hit@10": 0.3515625,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 170.5407,
+        "p95_ms": 228.0919
+      },
+      "mrr@10": 0.24733073,
+      "ndcg@10": 0.24291326,
+      "recall@10": 0.30234375
+    },
+    "lexical": {
+      "hit@1": 0.1875,
+      "hit@10": 0.3359375,
+      "latency": {
+        "calls": 128,
+        "p50_ms": 46.415,
+        "p95_ms": 80.2338
+      },
+      "mrr@10": 0.23485243,
+      "ndcg@10": 0.22822073,
+      "recall@10": 0.28671875
+    }
+  },
+  "omnimind": "0.62.0",
+  "paired_hit_changes": {
+    "baseline": "lexical",
+    "comparison": "hybrid",
+    "hit@1": {
+      "both_hit": 22,
+      "both_missed": 101,
+      "gained": 3,
+      "lost": 2
+    },
+    "hit@10": {
+      "both_hit": 42,
+      "both_missed": 82,
+      "gained": 3,
+      "lost": 1
+    }
+  },
+  "paired_ndcg_at_10_wins": {
+    "hybrid": 13,
+    "lexical": 5,
+    "tie": 110
+  },
+  "panel": {
+    "document_order_sha256": "38090b672479523624e834ee0b9a5f988926b23a916148b5f09bd6bcc027e2b5",
+    "documents": 68184,
+    "queries": 128,
+    "question_order_and_labels_sha256": "b83dcf102bc823132dc83fe55d0777a5da6cae619538545e26ab06a8c9091920",
+    "relevant_pairs": 171
+  },
+  "protocol": "omnimind-beir-tex-v1",
+  "python": "3.12.3",
+  "query_cache_mib": 0,
+  "query_set": "sample",
+  "rankings_sha256": {
+    "dense": "d5ce56cc813f32fe030b1415acb71f03e96dbd2b546e581a02f7792914f7544e",
+    "hybrid": "960bca6302917311733fee671be3e89925c40060ae25384a877e81691dbe2e0d",
+    "lexical": "73ffc66039e094cd0f7208c1b183b7d4b36dda9ebb756e7cbdd9cf7c658e59a2"
+  },
+  "rerank_cache_entries": 0,
+  "sha256": {
+    "corpus-00000-of-00001.parquet": "8a74ec254c98f6f10fbf593612c9eadc94bce735628c6b45a309a8376ba8a012",
+    "queries-00000-of-00001.parquet": "56cd33284d76af58153f5ad3a21f21bbf8d0a49bc579cb521bea51174cc585bb",
+    "test.tsv": "ec6952e95a549782a8d3b304ef0effaf12f24c567a7cbc0ae9f6d6328a43ff04"
+  },
+  "sources": [
+    "https://huggingface.co/datasets/BeIR/cqadupstack/tree/e84b7220ce5a4e6c49aeb568983b0ec5a7584c2c/tex",
+    "https://huggingface.co/datasets/BeIR/cqadupstack-qrels/tree/13595a9f221256a9a21e91c8b0fed3563382b6a7/tex"
+  ],
+  "sqlite": "3.45.1",
+  "vector_cache_mib": 1024
+}

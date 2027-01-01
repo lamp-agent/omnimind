@@ -1,0 +1,128 @@
+{
+  "suite": "reader-sites-v1",
+  "fixture_sha256": "5da946e77c7b80fddd328a058e8e31e016177502c65d3d68f8e81ad409db3131",
+  "omnimind": "0.66.0",
+  "reader": "default",
+  "documents": 16,
+  "questions": 32,
+  "encoder": "local-v2",
+  "hops": 1,
+  "answer_seconds_including_first_load": 0.138,
+  "counts": {
+    "en": {
+      "single": {
+        "n": 8,
+        "sources_at_8": 8,
+        "all_facts_supported": 7,
+        "only_expected_sources_and_all_facts": 7,
+        "false_refusals": 1,
+        "exact_short_answer": 0,
+        "by_kind": {
+          "site": {
+            "n": 8,
+            "sources_at_8": 8,
+            "all_facts_supported": 7,
+            "only_expected_sources_and_all_facts": 7,
+            "false_refusals": 1,
+            "exact_short_answer": 0
+          }
+        }
+      },
+      "missing": {
+        "n": 8,
+        "correct_refusals": 8,
+        "by_kind": {
+          "site": {
+            "n": 8,
+            "correct_refusals": 8
+          }
+        }
+      },
+      "multi": {
+        "by_kind": {}
+      }
+    },
+    "zh": {
+      "single": {
+        "n": 8,
+        "sources_at_8": 8,
+        "all_facts_supported": 7,
+        "only_expected_sources_and_all_facts": 7,
+        "false_refusals": 1,
+        "exact_short_answer": 0,
+        "by_kind": {
+          "site": {
+            "n": 8,
+            "sources_at_8": 8,
+            "all_facts_supported": 7,
+            "only_expected_sources_and_all_facts": 7,
+            "false_refusals": 1,
+            "exact_short_answer": 0
+          }
+        }
+      },
+      "missing": {
+        "n": 8,
+        "correct_refusals": 7,
+        "by_kind": {
+          "site": {
+            "n": 8,
+            "correct_refusals": 7
+          }
+        }
+      },
+      "multi": {
+        "by_kind": {}
+      }
+    },
+    "combined": {
+      "single": {
+        "n": 16,
+        "sources_at_8": 16,
+        "all_facts_supported": 14,
+        "only_expected_sources_and_all_facts": 14,
+        "false_refusals": 2,
+        "exact_short_answer": 0
+      },
+      "missing": {
+        "n": 16,
+        "correct_refusals": 15
+      },
+      "multi": {}
+    }
+  },
+  "outcomes": {
+    "s01": true,
+    "s02": true,
+    "s03": true,
+    "s04": true,
+    "s05": false,
+    "s06": true,
+    "s07": true,
+    "s08": true,
+    "s09": true,
+    "s10": true,
+    "s11": true,
+    "s12": true,
+    "s13": true,
+    "s14": true,
+    "s15": true,
+    "s16": true,
+    "s17": true,
+    "s18": true,
+    "s19": true,
+    "s20": true,
+    "s21": true,
+    "s22": true,
+    "s23": false,
+    "s24": true,
+    "s25": true,
+    "s26": true,
+    "s27": true,
+    "s28": true,
+    "s29": false,
+    "s30": true,
+    "s31": true,
+    "s32": true
+  }
+}

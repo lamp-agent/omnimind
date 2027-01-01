@@ -101,6 +101,27 @@ python -m benchmarks.reader_checks --panel sites --output work/reader-sites.json
 
 这组题单独建库，共 16 份虚构资料。中英文各 16 问，每种语言一半有答案，一半缺少必要信息。只用普通问题和原文进行检索。若某项规定只出现在另一处网点，引用那里的原文仍然算误答。有答案时分别统计能找到来源、有原文支持、只引用指定来源和误拒答。短答还必须与目标值一致。分组看这几项，能分辨哪里缺资料、哪里串用了别处的资料。
 
+### What changes across versions · 不同版本的得失
+
+The [per-question results](../benchmarks/results/readers/locations/) use the 0.66.0 evaluation script with each version's `src` on `PYTHONPATH`. A supported answer must include all target facts with citations restricted to the expected sources. A missing answer earns credit only for declining. Each cell links to a report. The last column compares the same questions in 0.63.0 and 0.66.0.
+
+| Set · 题组 | 0.63.0 | 0.64.0 | 0.65.0 | 0.66.0 | Gained / lost · 新增 / 丢失 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Business | [44/64](../benchmarks/results/readers/locations/0.63.0-business.json) | [48/64](../benchmarks/results/readers/locations/0.64.0-business.json) | [49/64](../benchmarks/results/readers/locations/0.65.0-business.json) | [49/64](../benchmarks/results/readers/locations/0.66.0-business.json) | 5 / 0 |
+| Sites | [16/32](../benchmarks/results/readers/locations/0.63.0-sites.json) | [16/32](../benchmarks/results/readers/locations/0.64.0-sites.json) | [29/32](../benchmarks/results/readers/locations/0.65.0-sites.json) | [29/32](../benchmarks/results/readers/locations/0.66.0-sites.json) | 14 / 1 |
+| Sites holdout | [32/64](../benchmarks/results/readers/locations/0.63.0-sites-holdout.json) | [34/64](../benchmarks/results/readers/locations/0.64.0-sites-holdout.json) | [36/64](../benchmarks/results/readers/locations/0.65.0-sites-holdout.json) | [38/64](../benchmarks/results/readers/locations/0.66.0-sites-holdout.json) | 13 / 7 |
+| Sites release | [30/64](../benchmarks/results/readers/locations/0.63.0-sites-release.json) | [28/64](../benchmarks/results/readers/locations/0.64.0-sites-release.json) | [30/64](../benchmarks/results/readers/locations/0.65.0-sites-release.json) | [31/64](../benchmarks/results/readers/locations/0.66.0-sites-release.json) | 5 / 4 |
+
+The first site set informed development, as did aggregate results on the second. The [last set](../benchmarks/fixtures/sites-release.json) was reserved for evaluation. In 0.66.0 all 32 answerable cases retrieved the expected source within eight results, but only 11 passed the answer and citation check, down from 15. Correct refusals rose from 15 to 20 of 32. The resulting 31/64 falls short of the 32/64 obtained by declining every question. Check the cited branch and date before acting on a response.
+
+单独看最后一组新题，0.66.0 能在前八条里找回全部 32 道有答案问题的目标来源。最终有 11 道答全且只引用指定来源，19 道误拒答，另 2 道混入了其他来源。缺资料的 32 道中，正确拒答从 15 道增至 20 道。前两组网点题用于改进方法，最后一组留作检验。业务题增加的 5 分全来自正确拒答，跨记录题四个版本均为 8/8。
+
+Run the same command with `--panel business`, `sites`, `sites-holdout` or `sites-release` and a new output path per run.
+
+```sh
+python -m benchmarks.reader_checks --panel sites-release --outcomes --output work/sites-release.json
+```
+
 ## Reproduction
 
 From a developer checkout, run each command in its own process. The report
